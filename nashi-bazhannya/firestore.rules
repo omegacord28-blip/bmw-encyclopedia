@@ -1,0 +1,110 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function familyData(code) {
+      return get(/databases/$(database)/documents/families/$(code)).data;
+    }
+
+    // Користувач займає одне з двох місць у парі.
+    function isMember(code) {
+      return signedIn()
+        && (familyData(code).husbandUid == request.auth.uid
+            || familyData(code).wifeUid == request.auth.uid);
+    }
+
+    // Роль користувача за його місцем у парі (викликати лише після isMember).
+    function myRole(code) {
+      return familyData(code).husbandUid == request.auth.uid ? 'husband' : 'wife';
+    }
+
+    // ---------------- Пара ----------------
+    match /families/{code} {
+
+      // Читати конкретну пару за кодом може будь-який авторизований, перелік заборонено.
+      allow get: if signedIn();
+      allow list: if false;
+
+      // Створити пару можна, тільки поставивши себе на одне місце (друге — null).
+      allow create: if signedIn()
+        && code.matches('[ABCDEFGHJKLMNPQRSTUVWXYZ2-9]{6}')
+        && request.resource.data.keys().hasOnly(['husbandUid', 'wifeUid', 'createdAt'])
+        && request.resource.data.keys().hasAll(['husbandUid', 'wifeUid', 'createdAt'])
+        && request.resource.data.createdAt is timestamp
+        && (
+          (request.resource.data.husbandUid == request.auth.uid && request.resource.data.wifeUid == null)
+          || (request.resource.data.wifeUid == request.auth.uid && request.resource.data.husbandUid == null)
+        );
+
+      // Оновити пару можна, тільки зайнявши порожнє місце (і не обидва місця одразу).
+      allow update: if signedIn()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (
+            resource.data.husbandUid == null
+            && request.resource.data.husbandUid == request.auth.uid
+            && request.resource.data.wifeUid == resource.data.wifeUid
+            && resource.data.wifeUid != request.auth.uid
+          )
+          ||
+          (
+            resource.data.wifeUid == null
+            && request.resource.data.wifeUid == request.auth.uid
+            && request.resource.data.husbandUid == resource.data.husbandUid
+            && resource.data.husbandUid != request.auth.uid
+          )
+        );
+
+      allow delete: if false;
+
+      // ---------------- Бажання ----------------
+      match /wishes/{wishId} {
+
+        // Читають обоє учасників пари.
+        allow read: if isMember(code);
+
+        // Створює тільки власник; роль має збігатися з його місцем у парі.
+        allow create: if isMember(code)
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerRole == myRole(code)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 200;
+
+        allow update: if isMember(code) && (
+          // Власник редагує своє бажання (але не ставить «виконано» сам собі).
+          (
+            resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.ownerRole == resource.data.ownerRole
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 200
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['done', 'doneAt'])
+          )
+          ||
+          // Партнер може змінювати тільки done і doneAt.
+          (
+            resource.data.ownerUid != request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneAt'])
+            && request.resource.data.done is bool
+          )
+        );
+
+        // Видаляє тільки власник.
+        allow delete: if isMember(code) && resource.data.ownerUid == request.auth.uid;
+      }
+
+      // ---------------- Приватні нотатки ----------------
+      // Читати й писати може тільки той, чий це uid. Партнер не бачить ніколи.
+      match /private/{uid}/notes/{wishId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+  }
+}
