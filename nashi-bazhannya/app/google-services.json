@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "000000000000",
-    "project_id": "placeholder-replace-me",
-    "storage_bucket": "placeholder-replace-me.appspot.com"
+    "project_number": "917328180155",
+    "project_id": "familly-69094",
+    "storage_bucket": "familly-69094.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+        "mobilesdk_app_id": "1:917328180155:android:20ce2e2b7d1be6cd22ca9e",
         "android_client_info": {
           "package_name": "com.family.wishes"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyPLACEHOLDER_REPLACE_ME_000000000000"
+          "current_key": "AIzaSyDXImBxmDIwbHQXdHJs7xNGW_CFCc2e5gQ"
         }
       ],
       "services": {
