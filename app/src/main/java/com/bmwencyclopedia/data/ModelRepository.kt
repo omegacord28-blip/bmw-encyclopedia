@@ -3,7 +3,7 @@ package com.bmwencyclopedia.data
 import android.content.Context
 import kotlinx.serialization.json.Json
 
-/** Завантажує всі моделі з assets/models/*.json. */
+/** Завантажує всі моделі з папки assets/models. */
 class ModelRepository(context: Context) {
 
     private val json = Json { ignoreUnknownKeys = true }
