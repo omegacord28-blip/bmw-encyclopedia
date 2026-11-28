@@ -1,0 +1,133 @@
+class_name NpcCar
+extends AnimatableBody3D
+## AI car that follows RoadGraph edges (right-hand traffic). It is kinematic
+## (cheap) but solid: the player's car and the pedestrian collide with it.
+## Stops for red/yellow lights, stop signs and anything in front of it.
+
+const ACCEL := 3.0
+const BRAKE := 4.5
+const CAR_LEN := 4.6
+const Y := 0.22
+
+var edge_idx := 0
+var dir := 1
+var s := 0.0
+var speed := 0.0
+var dead := false
+var stuck_time := 0.0
+
+var _edge: RoadGraph.Edge
+var _fwd := Vector2(0, -1)
+var _nrm := Vector2(1, 0)
+var _lat := 0.0
+var _cleared_node := -1
+var _stop_wait := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func _init() -> void:
+	name = "NpcCar"
+	_rng.randomize()
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.9, 0.8, 4.2)
+	cs.shape = box
+	cs.position = Vector3(0.0, 0.55, 0.0)
+	add_child(cs)
+	CarModel.add_body(self, CarModel.PALETTE[_rng.randi() % CarModel.PALETTE.size()])
+	CarModel.add_static_wheels(self)
+
+
+func place(graph: RoadGraph, edge: int, direction: int, dist: float) -> void:
+	_set_edge(graph, edge, direction)
+	s = dist
+	speed = _edge.speed * 0.6
+	var t := _edge.tangent_at(s) * dir
+	_fwd = t
+	_nrm = Vector2(-t.y, t.x)
+	_lat = _edge.lane_offset()
+	_apply()
+
+
+func pos2() -> Vector2:
+	return Vector2(global_position.x, global_position.z)
+
+
+func _set_edge(graph: RoadGraph, edge: int, direction: int) -> void:
+	edge_idx = edge
+	_edge = graph.edges[edge]
+	dir = direction
+
+
+## `others`: xz positions of everything this car must not drive into; `skip` is own index in it.
+func step(delta: float, graph: RoadGraph, lights: TrafficLights, others: PackedVector2Array, skip: int) -> void:
+	var rem := (_edge.length - s) if dir > 0 else s
+	var end_id := _edge.b if dir > 0 else _edge.a
+	var node: RoadGraph.GNode = graph.nodes[end_id]
+	var to_line := rem - node.stop_off
+	var target := _edge.speed
+
+	# traffic light: stop for red; for yellow only if we can stop comfortably
+	if node.sig >= 0 and to_line > -1.0:
+		var st := lights.state_for(edge_idx, dir)
+		var stop_dist := speed * speed / (2.0 * 6.0) + 1.0
+		if st == TrafficLights.RED or (st == TrafficLights.YELLOW and to_line > stop_dist):
+			target = minf(target, sqrt(2.0 * BRAKE * maxf(to_line, 0.0)))
+	elif node.stop and _cleared_node != end_id and to_line > -1.0:
+		target = minf(target, sqrt(2.0 * BRAKE * maxf(to_line, 0.0)))
+		if speed < 0.3 and to_line < 2.0:
+			_stop_wait += delta
+			if _stop_wait > 1.5:
+				_cleared_node = end_id
+				_stop_wait = 0.0
+	# keep distance to whatever is ahead
+	var me := pos2()
+	var right := Vector2(-_fwd.y, _fwd.x)
+	for i in others.size():
+		if i == skip:
+			continue
+		var d := others[i] - me
+		var fd := d.dot(_fwd)
+		if fd > 0.5 and fd < 35.0 and absf(d.dot(right)) < 2.2:
+			target = minf(target, sqrt(2.0 * BRAKE * maxf(fd - CAR_LEN - 1.0, 0.0)))
+
+	speed = move_toward(speed, target, (ACCEL if target > speed else BRAKE * 1.6) * delta)
+	stuck_time = stuck_time + delta if speed < 0.2 else 0.0
+
+	s += dir * speed * delta
+	if dir > 0 and s >= _edge.length:
+		_enter_node(graph, end_id, s - _edge.length)
+	elif dir < 0 and s <= 0.0:
+		_enter_node(graph, end_id, -s)
+
+	var t := _edge.tangent_at(s) * dir
+	var k := 1.0 - exp(-8.0 * delta)
+	_fwd = _safe_norm(_fwd.lerp(t, k), t)
+	var nt := Vector2(-t.y, t.x)
+	_nrm = _safe_norm(_nrm.lerp(nt, k), nt)
+	_lat = move_toward(_lat, _edge.lane_offset(), 3.0 * delta)
+	_apply()
+
+
+func _enter_node(graph: RoadGraph, node_id: int, over: float) -> void:
+	var options := graph.exits(node_id, edge_idx)
+	if options.is_empty():
+		dead = true
+		return
+	var pick := options[_rng.randi() % options.size()]
+	_set_edge(graph, pick.x, pick.y)
+	s = clampf(over if dir > 0 else _edge.length - over, 0.0, _edge.length)
+
+
+func _apply() -> void:
+	var c := _edge.point_at(s) + _nrm * _lat
+	var yaw := atan2(-_fwd.x, -_fwd.y)
+	var t := Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, Y, c.y))
+	if is_inside_tree():
+		global_transform = t
+	else:
+		transform = t   # parent (TrafficManager) sits at the origin
+
+
+static func _safe_norm(v: Vector2, fallback: Vector2) -> Vector2:
+	return v.normalized() if v.length() > 0.01 else fallback

@@ -56,6 +56,14 @@ class TestPipeline(unittest.TestCase):
                 for r in c["r"]:
                     self.assertGreaterEqual(len(r["p"]), 2)
                     self.assertTrue(all(0 <= j < len(r["p"]) for j in r.get("j", [])))
+            g = json.load(open(os.path.join(out, "graph.osmc")))
+            pos = {n[0]: (n[1], n[2]) for n in g["nodes"]}
+            self.assertGreater(len(g["edges"]), 50)
+            for e in g["edges"]:  # edges start/end exactly on their nodes
+                self.assertEqual(tuple(e["p"][0]), pos[e["a"]])
+                self.assertEqual(tuple(e["p"][-1]), pos[e["b"]])
+            self.assertGreater(sum(1 for n in g["nodes"] if n[3] >= 0), 5)   # signalised nodes
+            self.assertGreater(sum(1 for n in g["nodes"] if n[4] == 1), 5)   # stop signs
             streets = json.load(open(os.path.join(out, "streets.osmc")))
             self.assertTrue(any(s["n"] == "Sample Boulevard" for s in streets))
 

@@ -1,5 +1,5 @@
 extends Node3D
-## Stage 2: walk, enter/exit a car, drive; third-person camera; touch controls.
+## Stage 3: walk, drive, traffic lights with synced cycles, NPC traffic on the OSM road graph.
 
 enum State { ON_FOOT, IN_CAR }
 
@@ -12,6 +12,9 @@ var _loader: ChunkLoader
 var _hud: Hud
 var _player: Player
 var _car: Car
+var _graph: RoadGraph
+var _lights: TrafficLights
+var _traffic: TrafficManager
 var _hud_timer := 0.0
 var _spawn_car := Transform3D.IDENTITY
 var _meta: Dictionary = {}
@@ -43,6 +46,19 @@ func _ready() -> void:
 	_loader.name = "ChunkLoader"
 	add_child(_loader)
 	_loader.setup(_meta, _player)
+
+	_graph = RoadGraph.new()
+	if _graph.load_world():
+		_lights = TrafficLights.new()
+		_lights.name = "TrafficLights"
+		add_child(_lights)
+		_lights.setup(_graph)
+		_traffic = TrafficManager.new()
+		_traffic.name = "Traffic"
+		add_child(_traffic)
+		_traffic.setup(_graph, _lights, _player, _car, _player)
+	else:
+		push_warning("graph.osmc missing: no traffic. Re-run tools/convert.py")
 
 	_find_spawn()
 	_reset_actors()
@@ -125,6 +141,9 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("cam_next"):
 		_cam.cycle_mode()
 	_player.visible = _state == State.ON_FOOT and _cam.mode != 2
+	if _traffic != null:
+		_traffic.reference = _loader.target
+		_traffic.player_on_foot = _state == State.ON_FOOT
 
 	_hud_timer -= delta
 	if _hud_timer > 0.0:
@@ -135,8 +154,9 @@ func _process(delta: float) -> void:
 	var can_exit := _car.linear_velocity.length() <= MAX_EXIT_SPEED
 	_hud.set_context(_state == State.IN_CAR,
 		(_state == State.ON_FOOT and near_car) or (_state == State.IN_CAR and can_exit))
-	_hud.update_info("%d FPS  |  chunks %d (+%d)  |  x %.0f z %.0f" % [
-		Engine.get_frames_per_second(), _loader.loaded_count(), _loader.pending_count(),
+	var npc_n := _traffic.npc_count() if _traffic != null else 0
+	_hud.update_info("%d FPS  |  chunks %d (+%d)  |  cars %d  |  x %.0f z %.0f" % [
+		Engine.get_frames_per_second(), _loader.loaded_count(), _loader.pending_count(), npc_n,
 		active.global_position.x, active.global_position.z],
 		_loader.street_at(active.global_position), _car.speed_kmh())
 

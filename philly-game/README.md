@@ -9,8 +9,8 @@ No third-party game names, logos or assets.
 | Stage | Content | Status |
 |---|---|---|
 | 1 | OSM → chunks pipeline, static city, streaming + LOD | done |
-| 2 | Character, `VehicleBody3D` car, enter/exit, third-person camera, touch controls | **done (this commit)** |
-| 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | |
+| 2 | Character, `VehicleBody3D` car, enter/exit, third-person camera, touch controls | done |
+| 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | **done (this commit)** |
 | 4 | Pedestrians, minimap with street names, day/night | |
 | 5 | Missions: delivery, timed races | |
 
@@ -55,8 +55,23 @@ Building height = `height` → `building:levels × 3.2 m` → 7 m. Road width = 
 ```bash
 godot --headless --import
 godot --headless -s tests/smoke_stage2.gd     # walk, enter, drive, steer, brake, exit, building collision
+godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: light cycle, NPC flow, no red-light running
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
+
+## Traffic (stage 3)
+
+- `convert.py` also writes `graph.osmc`: nodes (junctions/ends, with signal group and stop-sign flag) and
+  edges (polylines between junctions, width, oneway, road class). Driveways (`service`) are excluded.
+- `TrafficLights`: every `highway=traffic_signals` node within 35 m of another forms one *group* (one
+  intersection). Approaches are split into 2 axes by direction; cycle = 12 s green, 3 s yellow, 2 s all-red
+  per axis (34 s period), so crossing axes are never open together. Heads: 1 static mesh + 3 MultiMeshes.
+- `TrafficManager` keeps 14 `NpcCar`s alive in a 110–260 m ring around the player (despawn at 340 m or when stuck).
+  NPCs are kinematic (`AnimatableBody3D`, solid for the player), drive on the right, choose random exits at
+  junctions, stop at the stop line for red (and yellow if they can stop), stop 1.5 s at stop signs, and keep distance
+  to cars/the player ahead.
+- Not done: right-of-way at unsignalised junctions and left turns (cars can overlap there), NPC lane changes,
+  pedestrian crossings reacting to lights (stage 4).
 
 ## Physics notes
 

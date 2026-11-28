@@ -8,6 +8,7 @@ Output (JSON text, extension .osmc so Godot does not run its own JSON importer
 and the files are exported to the APK as raw bytes):
     meta.osmc                   centre, bbox, chunk list, attribution
     streets.osmc                named street polylines (minimap, signposts)
+    graph.osmc                  road graph for NPC traffic (nodes: id,x,z,signal group,stop; edges)
     chunks/c_<cx>_<cz>.osmc     one file per 250x250 m chunk
 
 Coordinates: local metres, x = east, z = SOUTH (so -z is north, the Godot
@@ -240,6 +241,32 @@ def area_kind(tags):
     return None
 
 
+# ----------------------------------------------------------------- road graph
+def build_graph(road_ways, node_use, sig_group, stop_ids):
+    """Directed-capable road graph for NPC traffic. Edges run between junction /
+    end nodes (nodes shared by >= 2 drivable ways); `o`=1 means a->b only.
+    Driveways (highway=service) are left out."""
+    nodes, edges = {}, []
+    for r in road_ways:
+        prm = r["prm"]
+        if prm["hw"] not in DRIVABLE or prm["hw"] == "service":
+            continue
+        ids, pts = r["ids"], r["pts"]
+        if any(i is None for i in ids):
+            continue
+        cut = [0] + [k for k in range(1, len(ids) - 1) if node_use[ids[k]] >= 2] + [len(ids) - 1]
+        for c0, c1 in zip(cut, cut[1:]):
+            seg = pts[c0:c1 + 1]
+            a, b = ids[c0], ids[c1]
+            if c1 <= c0 or len(seg) < 2 or (a == b and len(seg) < 3):
+                continue
+            edges.append({"a": a, "b": b, "p": [list(p) for p in seg], "w": prm["w"],
+                          "l": prm["l"], "o": 1 if prm["o"] else 0, "hw": prm["hw"], "n": r["name"]})
+            for nid, p in ((a, seg[0]), (b, seg[-1])):
+                nodes[nid] = [nid, p[0], p[1], sig_group.get(nid, -1), 1 if nid in stop_ids else 0]
+    return {"nodes": list(nodes.values()), "edges": edges}
+
+
 # ----------------------------------------------------------------- main conversion
 def convert(raw, bbox_arg=None):
     elements = raw.get("elements", [])
@@ -386,6 +413,7 @@ def convert(raw, bbox_arg=None):
 
     # --- pass 3: nodes (signals, stops, crossings, POI points)
     signals = []
+    stop_ids = set()
     for nd in nodes:
         tg = nd.get("tags", {})
         x, z = proj(nd["lat"], nd["lon"])
@@ -393,6 +421,7 @@ def convert(raw, bbox_arg=None):
         if hw == "traffic_signals":
             signals.append({"id": nd["id"], "x": x, "z": z})
         elif hw == "stop":
+            stop_ids.add(nd["id"])
             dx, dz, w = tangent(nd["id"])
             chunks[chunk_of(x, z)]["st"].append({"i": nd["id"], "x": x, "z": z, "dx": dx, "dz": dz, "w": w})
             stats["stops"] += 1
@@ -425,6 +454,11 @@ def convert(raw, bbox_arg=None):
         stats["signals"] += 1
     stats["signal_groups"] = next_group
 
+    sig_group = {signals[i]["id"]: group_of[i] for i in range(len(signals))}
+    graph = build_graph(road_ways, node_use, sig_group, stop_ids)
+    stats["graph_nodes"] = len(graph["nodes"])
+    stats["graph_edges"] = len(graph["edges"])
+
     meta = {
         "version": 1,
         "chunk_size": CHUNK_SIZE,
@@ -435,10 +469,10 @@ def convert(raw, bbox_arg=None):
         "chunks": sorted([k[0], k[1], len(v["b"])] for k, v in chunks.items()),
         "stats": dict(stats),
     }
-    return meta, chunks, streets
+    return meta, chunks, streets, graph
 
 
-def write_world(out_dir, meta, chunks, streets):
+def write_world(out_dir, meta, chunks, streets, graph):
     cdir = os.path.join(out_dir, "chunks")
     os.makedirs(cdir, exist_ok=True)
     for old in glob.glob(os.path.join(cdir, "c_*" + EXT)):
@@ -451,6 +485,7 @@ def write_world(out_dir, meta, chunks, streets):
     for (cx, cz), data in chunks.items():
         dump(os.path.join(cdir, f"c_{cx}_{cz}{EXT}"), {"cx": cx, "cz": cz, **data})
     dump(os.path.join(out_dir, "streets" + EXT), streets)
+    dump(os.path.join(out_dir, "graph" + EXT), graph)
     dump(os.path.join(out_dir, "meta" + EXT), meta)
 
 
@@ -463,8 +498,8 @@ def main():
     with open(args.input, encoding="utf-8") as f:
         raw = json.load(f)
     bbox = [float(v) for v in args.bbox.split(",")] if args.bbox else None
-    meta, chunks, streets = convert(raw, bbox)
-    write_world(args.out, meta, chunks, streets)
+    meta, chunks, streets, graph = convert(raw, bbox)
+    write_world(args.out, meta, chunks, streets, graph)
     print(f"{len(chunks)} chunks -> {args.out}", file=sys.stderr)
     for k, v in sorted(meta["stats"].items()):
         print(f"  {k}: {v}", file=sys.stderr)

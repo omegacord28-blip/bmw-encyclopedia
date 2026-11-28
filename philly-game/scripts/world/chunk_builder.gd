@@ -124,8 +124,6 @@ static func build(data: Dictionary, center: Vector3, chunk_size: float) -> Node3
 	for b: Dictionary in data.get("b", []):
 		_add_building(hi, b, ox, oz, true)
 		_add_building(lo, b, ox, oz, false)
-	for s: Dictionary in data.get("sg", []):
-		_add_signal(props, s, ox, oz)
 	for s: Dictionary in data.get("st", []):
 		_add_stop_sign(props, s, ox, oz)
 	for p: Dictionary in data.get("poi", []):
@@ -457,19 +455,6 @@ static func _add_pitched_roof(buf: Buf, poly: PackedVector2Array, h: float, rh: 
 
 
 # ------------------------------------------------------------------ props
-static func _add_signal(buf: Buf, s: Dictionary, ox: float, oz: float) -> void:
-	## Static for now (red); stage 3 replaces this with animated lights per group.
-	var dir := Vector2(float(s.get("dx", 0.0)), float(s.get("dz", 0.0)))
-	var pos := _v2([s["x"], s["z"]], ox, oz)
-	if dir.length() > 0.1:
-		var nrm := Vector2(-dir.normalized().y, dir.normalized().x)
-		pos += nrm * (float(s.get("w", 7.0)) * 0.5 + 1.2)
-	var base := _v3(pos, Y_SIDEWALK)
-	_box(buf, base, Vector3(0.15, 4.5, 0.15), Color(0.2, 0.2, 0.22))
-	_box(buf, base + Vector3(0, 4.5, 0), Vector3(0.45, 1.2, 0.35), Color(0.1, 0.1, 0.1))
-	_box(buf, base + Vector3(0, 5.3, 0), Vector3(0.3, 0.3, 0.38), Color(0.9, 0.1, 0.1))
-
-
 static func _add_stop_sign(buf: Buf, s: Dictionary, ox: float, oz: float) -> void:
 	var dir := Vector2(float(s.get("dx", 0.0)), float(s.get("dz", 0.0)))
 	var pos := _v2([s["x"], s["z"]], ox, oz)

@@ -32,27 +32,11 @@ func _init() -> void:
 	cs.position = Vector3(0.0, 0.55, 0.0)
 	add_child(cs)
 
-	_add_box(Vector3(1.9, 0.6, 4.2), Vector3(0.0, 0.5, 0.0), Color(0.12, 0.28, 0.65))
-	_add_box(Vector3(1.6, 0.55, 2.1), Vector3(0.0, 1.05, 0.25), Color(0.65, 0.78, 0.9))
-	_add_box(Vector3(1.5, 0.08, 0.1), Vector3(0.0, 0.62, -2.1), Color(1.0, 0.95, 0.7))   # headlights bar (front, -Z)
-	_add_box(Vector3(1.5, 0.08, 0.1), Vector3(0.0, 0.62, 2.1), Color(0.8, 0.1, 0.1))    # tail lights
+	CarModel.add_body(self, CarModel.PALETTE[0])
 
 	for x in [-0.95, 0.95]:
 		for z in [-1.3, 1.3]:
 			_add_wheel(Vector3(x, 0.35, z), z < 0.0)
-
-
-func _add_box(size: Vector3, pos: Vector3, col: Color) -> void:
-	var m := BoxMesh.new()
-	m.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = 0.6
-	m.material = mat
-	var mi := MeshInstance3D.new()
-	mi.mesh = m
-	mi.position = pos
-	add_child(mi)
 
 
 func _add_wheel(pos: Vector3, front: bool) -> void:
@@ -69,16 +53,7 @@ func _add_wheel(pos: Vector3, front: bool) -> void:
 	w.wheel_roll_influence = 0.3
 	w.use_as_traction = true
 	w.use_as_steering = front
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.35
-	cyl.bottom_radius = 0.35
-	cyl.height = 0.25
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.05, 0.05, 0.05)
-	cyl.material = mat
-	var mi := MeshInstance3D.new()
-	mi.mesh = cyl
-	mi.rotation_degrees.z = 90.0
+	var mi := CarModel.wheel_mesh()
 	w.add_child(mi)
 	add_child(w)
 
