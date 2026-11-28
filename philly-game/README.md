@@ -10,8 +10,8 @@ No third-party game names, logos or assets.
 |---|---|---|
 | 1 | OSM → chunks pipeline, static city, streaming + LOD | done |
 | 2 | Character, `VehicleBody3D` car, enter/exit, third-person camera, touch controls | done |
-| 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | **done (this commit)** |
-| 4 | Pedestrians, minimap with street names, day/night | |
+| 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | done |
+| 4 | Pedestrians, minimap with street names, day/night | **done (this commit)** |
 | 5 | Missions: delivery, timed races | |
 
 ## Data pipeline (Python 3, stdlib only)
@@ -56,6 +56,7 @@ Building height = `height` → `building:levels × 3.2 m` → 7 m. Road width = 
 godot --headless --import
 godot --headless -s tests/smoke_stage2.gd     # walk, enter, drive, steer, brake, exit, building collision
 godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: light cycle, NPC flow, no red-light running
+godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -72,6 +73,16 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
   to cars/the player ahead.
 - Not done: right-of-way at unsignalised junctions and left turns (cars can overlap there), NPC lane changes,
   pedestrian crossings reacting to lights (stage 4).
+
+## Pedestrians, minimap, day/night (stage 4)
+
+- `PedestrianManager`: up to 40 pedestrians, 2 draw calls (MultiMesh). They walk the sidewalk strip of graph
+  edges (`sw=1`), always taking the corner on their own side, so they circle blocks; they never enter the roadway.
+  They are ghosts (no collision) and do not use crossings yet.
+- `Minimap` (top-left): heading-up, drawn from `streets.osmc`, line width by road class, up to 7
+  non-overlapping real street names, arrow for the player. Radius grows with car speed.
+- `DayNight`: 10 real minutes per 24 h; sun, sky, fog and ambient colours follow the sun height, warm light at
+  dusk/dawn, player-car headlights switch on at night. Key `T` / the `+3h` button skip 3 hours.
 
 ## Physics notes
 
@@ -90,7 +101,8 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 
 - Rendering is not tested headlessly: look/feel and FPS on a real phone are unverified.
 - Driving values (power, grip, steering) are first guesses; tune in `scripts/actors/car.gd`.
-- No car-vs-pedestrian damage, no NPCs yet (stage 3/4).
+- No car-vs-pedestrian interaction; NPC cars have no right-of-way logic at unsignalised junctions.
+- Night is dark except headlights and signals (no street lamps or lit windows yet).
 - Chunk building is on the main thread (hiccups possible on weak phones) → worker thread.
 - Occlusion culling is enabled in project settings but no occluders are baked yet.
 - Multipolygon buildings: only self-closed outer rings, holes ignored.

@@ -72,3 +72,8 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	if Vector2(velocity.x, velocity.z).length() > 0.5:
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(-velocity.x, -velocity.z), 12.0 * delta)
+
+
+## Yaw the character faces (same convention as the car's heading).
+func facing() -> float:
+	return _visual.rotation.y

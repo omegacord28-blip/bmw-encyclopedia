@@ -5,6 +5,7 @@ extends CanvasLayer
 
 signal interact_pressed
 signal camera_pressed
+signal time_pressed
 
 var move_stick := VirtualJoystick.new()
 var look_stick := VirtualJoystick.new()
@@ -12,23 +13,27 @@ var gas_btn := TouchButton.new("GAS", 75.0)
 var brake_btn := TouchButton.new("BRAKE", 60.0)
 var interact_btn := TouchButton.new("Enter", 58.0)
 var cam_btn := TouchButton.new("Cam", 46.0)
+var time_btn := TouchButton.new("+3h", 40.0)
+var minimap := Minimap.new()
 
 var _info := Label.new()
 var _street := Label.new()
 var _notice := Label.new()
 var _speed := Label.new()
+var _clock := Label.new()
 var _credits := Credits.new()
 var _credits_btn := Button.new()
 var _in_car := false
 
 
 func _ready() -> void:
-	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn,
-			_info, _street, _notice, _speed, _credits_btn, _credits]:
+	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn,
+			minimap, _clock, _info, _street, _notice, _speed, _credits_btn, _credits]:
 		add_child(c)
 	_style(_info, 22, 6)
 	_style(_street, 34, 8)
 	_style(_speed, 54, 8)
+	_style(_clock, 30, 6)
 	_style(_notice, 24, 6)
 	_notice.add_theme_color_override("font_color", Color(1, 0.8, 0.2))
 
@@ -37,6 +42,7 @@ func _ready() -> void:
 	_credits_btn.pressed.connect(func() -> void: _credits.visible = not _credits.visible)
 	interact_btn.tapped.connect(func() -> void: interact_pressed.emit())
 	cam_btn.tapped.connect(func() -> void: camera_pressed.emit())
+	time_btn.tapped.connect(func() -> void: time_pressed.emit())
 
 	get_viewport().size_changed.connect(_layout)
 	set_context(false, false)
@@ -61,6 +67,9 @@ func _layout() -> void:
 	_place(brake_btn, Vector2(s.x - 300, s.y - 110))
 	_place(interact_btn, Vector2(s.x - 90, s.y - 340))
 	_place(cam_btn, Vector2(s.x - 70, 135))
+	_place(time_btn, Vector2(s.x - 70, 232))
+	minimap.position = Vector2(14, 104)
+	_clock.position = Vector2(s.x * 0.5 - 40, 60)
 	_credits_btn.position = Vector2(s.x - 170, 14)
 	_info.position = Vector2(14, 10)
 	_street.position = Vector2(s.x * 0.5 - 200, 14)
@@ -78,6 +87,10 @@ func set_context(in_car: bool, can_interact: bool) -> void:
 	_speed.visible = in_car
 	interact_btn.visible = can_interact
 	interact_btn.set_label("Exit" if in_car else "Enter")
+
+
+func set_clock(text: String) -> void:
+	_clock.text = text
 
 
 func set_notice(text: String) -> void:

@@ -15,6 +15,7 @@ var steer_in := 0.0
 var driven := false
 
 var _flip_time := 0.0
+var _lights: Array[SpotLight3D] = []
 
 
 func _init() -> void:
@@ -33,6 +34,16 @@ func _init() -> void:
 	add_child(cs)
 
 	CarModel.add_body(self, CarModel.PALETTE[0])
+	for x in [-0.65, 0.65]:
+		var l := SpotLight3D.new()
+		l.position = Vector3(x, 0.7, -2.2)
+		l.rotation_degrees.x = -4.0
+		l.spot_range = 40.0
+		l.spot_angle = 30.0
+		l.light_energy = 3.0
+		l.visible = false
+		add_child(l)
+		_lights.append(l)
 
 	for x in [-0.95, 0.95]:
 		for z in [-1.3, 1.3]:
@@ -56,6 +67,11 @@ func _add_wheel(pos: Vector3, front: bool) -> void:
 	var mi := CarModel.wheel_mesh()
 	w.add_child(mi)
 	add_child(w)
+
+
+func set_headlights(on: bool) -> void:
+	for l in _lights:
+		l.visible = on
 
 
 func forward_speed() -> float:

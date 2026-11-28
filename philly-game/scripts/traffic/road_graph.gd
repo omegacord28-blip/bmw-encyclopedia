@@ -22,6 +22,7 @@ class Edge:
 	var oneway := false
 	var speed := 8.0
 	var street := ""
+	var sidewalk := true
 
 	func _segment(s: float) -> int:
 		for i in range(1, cum.size()):
@@ -78,6 +79,7 @@ func load_world() -> bool:
 		ed.oneway = int(e["o"]) == 1
 		ed.speed = SPEED.get(String(e["hw"]), 8.0)
 		ed.street = String(e["n"])
+		ed.sidewalk = int(e.get("sw", 1)) == 1
 		var acc := 0.0
 		for i in e["p"].size():
 			var p := Vector2(e["p"][i][0], e["p"][i][1])
@@ -119,4 +121,20 @@ func exits(node_id: int, from_edge: int) -> Array[Vector2i]:
 		var fe := edges[from_edge]
 		if not fe.oneway:
 			out.append(Vector2i(from_edge, 1 if fe.a == node_id else -1))
+	return out
+
+
+## Where a pedestrian may continue when it reaches `node_id` (only edges with sidewalks).
+## Empty = dead end: the caller turns around.
+func walk_exits(node_id: int, from_edge: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var g: GNode = nodes[node_id]
+	for ei in g.edges:
+		var e := edges[ei]
+		if ei == from_edge or not e.sidewalk:
+			continue
+		if e.a == node_id:
+			out.append(Vector2i(ei, 1))
+		if e.b == node_id:
+			out.append(Vector2i(ei, -1))
 	return out

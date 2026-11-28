@@ -1,5 +1,5 @@
 extends Node3D
-## Stage 3: walk, drive, traffic lights with synced cycles, NPC traffic on the OSM road graph.
+## Stage 4: walk, drive, traffic, pedestrians, minimap, day/night.
 
 enum State { ON_FOOT, IN_CAR }
 
@@ -15,6 +15,12 @@ var _car: Car
 var _graph: RoadGraph
 var _lights: TrafficLights
 var _traffic: TrafficManager
+var _peds: PedestrianManager
+var _daynight: DayNight
+var _env: Environment
+var _sun: DirectionalLight3D
+var _sky_mat: ProceduralSkyMaterial
+var _map_timer := 0.0
 var _hud_timer := 0.0
 var _spawn_car := Transform3D.IDENTITY
 var _meta: Dictionary = {}
@@ -23,6 +29,10 @@ var _meta: Dictionary = {}
 func _ready() -> void:
 	_setup_inputs()
 	_setup_environment()
+	_daynight = DayNight.new()
+	_daynight.name = "DayNight"
+	add_child(_daynight)
+	_daynight.setup(_env, _sun, _sky_mat)
 
 	_hud = Hud.new()
 	add_child(_hud)
@@ -57,9 +67,16 @@ func _ready() -> void:
 		_traffic.name = "Traffic"
 		add_child(_traffic)
 		_traffic.setup(_graph, _lights, _player, _car, _player)
+		_peds = PedestrianManager.new()
+		_peds.name = "Pedestrians"
+		add_child(_peds)
+		_peds.setup(_graph, _player)
 	else:
 		push_warning("graph.osmc missing: no traffic. Re-run tools/convert.py")
 
+	_daynight.car = _car
+	_hud.minimap.setup(WorldData.load_streets())
+	_hud.time_pressed.connect(func() -> void: _daynight.advance(3.0))
 	_find_spawn()
 	_reset_actors()
 	_cam.exclude = [_player.get_rid(), _car.get_rid()]
@@ -144,6 +161,18 @@ func _process(delta: float) -> void:
 	if _traffic != null:
 		_traffic.reference = _loader.target
 		_traffic.player_on_foot = _state == State.ON_FOOT
+	if _peds != null:
+		_peds.reference = _loader.target
+	if Input.is_action_just_pressed("time_skip"):
+		_daynight.advance(3.0)
+	_map_timer -= delta
+	if _map_timer <= 0.0:
+		_map_timer = 0.066
+		var act: Node3D = _player if _state == State.ON_FOOT else _car
+		var heading := _player.facing() if _state == State.ON_FOOT else _car.heading()
+		var radius := 120.0 + 100.0 * clampf(_car.speed_kmh() / 90.0, 0.0, 1.0) * (1.0 if _state == State.IN_CAR else 0.0)
+		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius)
+		_hud.set_clock(_daynight.clock_text())
 
 	_hud_timer -= delta
 	if _hud_timer > 0.0:
@@ -183,14 +212,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _setup_environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
+	_sky_mat = ProceduralSkyMaterial.new()
 	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	sky.sky_material = _sky_mat
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
 	env.fog_enabled = true
 	env.fog_density = 0.0015
 	env.fog_light_color = Color(0.72, 0.78, 0.86)
@@ -198,16 +226,15 @@ func _setup_environment() -> void:
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
-	sun.shadow_enabled = false   # shadows are too costly for the mobile target
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.shadow_enabled = false   # shadows are too costly for the mobile target
+	add_child(_sun)
 
 
 func _setup_inputs() -> void:
 	var keys := {
 		"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D,
-		"interact": KEY_F, "cam_next": KEY_C,
+		"interact": KEY_F, "cam_next": KEY_C, "time_skip": KEY_T,
 	}
 	for action: String in keys:
 		if not InputMap.has_action(action):

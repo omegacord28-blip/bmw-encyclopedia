@@ -261,7 +261,8 @@ def build_graph(road_ways, node_use, sig_group, stop_ids):
             if c1 <= c0 or len(seg) < 2 or (a == b and len(seg) < 3):
                 continue
             edges.append({"a": a, "b": b, "p": [list(p) for p in seg], "w": prm["w"],
-                          "l": prm["l"], "o": 1 if prm["o"] else 0, "hw": prm["hw"], "n": r["name"]})
+                          "l": prm["l"], "o": 1 if prm["o"] else 0, "sw": prm["sw"], "hw": prm["hw"],
+                          "n": r["name"]})
             for nid, p in ((a, seg[0]), (b, seg[-1])):
                 nodes[nid] = [nid, p[0], p[1], sig_group.get(nid, -1), 1 if nid in stop_ids else 0]
     return {"nodes": list(nodes.values()), "edges": edges}
