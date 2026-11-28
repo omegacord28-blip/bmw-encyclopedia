@@ -2,6 +2,8 @@ extends Node
 ## Global state: settings, references to the main objects, save data.
 
 signal settings_changed
+signal noise(pos: Vector3, radius: float, source: String)
+signal alarm(pos: Vector3)
 
 const SETTINGS_PATH := "user://settings.cfg"
 const SAVE_PATH := "user://save.json"
@@ -19,6 +21,8 @@ var hud = null
 var main = null
 
 var is_mobile: bool = false
+var collected: Dictionary = {}     # persistent ids of picked-up items
+var killed: Dictionary = {}        # persistent ids of dead enemies
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -80,3 +84,23 @@ func read_save() -> Dictionary:
 func delete_save() -> void:
 	if has_save():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+
+# ---- shared combat helpers ------------------------------------------------
+func explosion_damage(pos: Vector3, radius: float, dmg: float, source: String = "") -> void:
+	Fx.explosion(pos, radius)
+	noise.emit(pos, 140.0, "explosion")
+	for n in get_tree().get_nodes_in_group("damageable"):
+		if not is_instance_valid(n):
+			continue
+		var np: Vector3 = (n as Node3D).global_position + Vector3(0, 1.0, 0)
+		var d := np.distance_to(pos)
+		if d > radius:
+			continue
+		var f := 1.0 - d / radius
+		n.take_hit(dmg * f, np, (np - pos).normalized(), false, source)
+	if player and is_instance_valid(player):
+		var pp: Vector3 = player.global_position + Vector3(0, 1.0, 0)
+		var pd := pp.distance_to(pos)
+		if pd < radius:
+			player.take_damage(dmg * 0.8 * (1.0 - pd / radius), pos)
+			player.shake(0.25 * (1.0 - pd / radius) + 0.05)

@@ -18,8 +18,44 @@ func _ready() -> void:
 	hud = HUD.new()
 	hud.name = "HUD"
 	add_child(hud)
+	player.damaged.connect(func(_a, from): hud.damage_flash(from))
+	player.died.connect(_on_player_died)
+	_spawn_training_range()
+	_spawn_pickups()
 	if not Game.is_mobile:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	hud.message("Острів Ілха-Верде. Тренувальні мішені — на пляжі.", 5.0)
+
+func _spawn_training_range() -> void:
+	var base := world.landing_spawn()
+	for i in 4:
+		var t := TargetDummy.new()
+		add_child(t)
+		var x := -9.0 + i * 6.0
+		t.global_position = world.ground_pos(base.x + x, base.z - 22.0 - (i % 2) * 14.0)
+		t.rotation.y = 0.0
+
+func _spawn_pickups() -> void:
+	var b := world.landing_spawn()
+	var spots := [
+		["weapon", "rifle", 90, Vector3(3, 0, -4)],
+		["weapon", "shotgun", 18, Vector3(-3, 0, -5)],
+		["weapon", "sniper", 15, Vector3(6, 0, -6)],
+		["health", "", 50, Vector3(-6, 0, -8)],
+		["armor", "", 50, Vector3(8, 0, -9)],
+		["grenade", "", 2, Vector3(0, 0, -7)],
+		["ammo", "", 30, Vector3(-1, 0, -9)],
+	]
+	var i := 0
+	for s in spots:
+		var pos := world.ground_pos(b.x + s[3].x, b.z + s[3].z)
+		Pickup.spawn(pos, s[0], s[1], s[2], "start_%d" % i)
+		i += 1
+
+func _on_player_died() -> void:
+	hud.banner("ВИ ЗАГИНУЛИ", 3.0)
+	await get_tree().create_timer(3.0).timeout
+	get_tree().reload_current_scene()
 
 # ---- developer hook: ISLAND_SHOT=/path.png [ISLAND_POS="x,y,z,yaw,pitch"] [ISLAND_TOD=hour]
 var _shot_frames: int = 0
@@ -43,6 +79,13 @@ func _process(_d: float) -> void:
 		if tod != "":
 			world.tod = float(tod)
 			Game.day_night = false
+		var w := OS.get_environment("ISLAND_WEAPON")
+		if w != "":
+			player.weapons.give_weapon(w, 60)
+	if _shot_frames == 60 and OS.get_environment("ISLAND_FIRE") != "":
+		Ctl.held["fire"] = true
+	if _shot_frames == 70:
+		Ctl.held["fire"] = false
 	if _shot_frames == 90:
 		get_viewport().get_texture().get_image().save_png(path)
 		get_tree().quit()

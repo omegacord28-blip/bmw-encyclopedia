@@ -31,6 +31,9 @@ var breath: float = 45.0
 var noise_level: float = 0.0        # how audible the player is right now (metres)
 var _head_h: float = 1.6
 var _w: IslandWorld
+var weapons: WeaponSystem
+var _shake: float = 0.0
+var interact_target: Node = null
 
 func _ready() -> void:
 	Game.player = self
@@ -55,6 +58,10 @@ func _ready() -> void:
 	cam.far = Game.view_far()
 	head.add_child(cam)
 	cam.current = true
+	weapons = WeaponSystem.new()
+	weapons.name = "Weapons"
+	add_child(weapons)
+	weapons.setup(self)
 
 func is_alive() -> bool:
 	return not dead
@@ -161,3 +168,15 @@ func heal(v: float) -> void:
 
 func add_armor(v: float) -> void:
 	armor = minf(100.0, armor + v)
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+func _process(delta: float) -> void:
+	if _shake > 0.001:
+		cam.h_offset = randf_range(-1.0, 1.0) * _shake * 0.15
+		cam.v_offset = randf_range(-1.0, 1.0) * _shake * 0.15
+		_shake = maxf(0.0, _shake - delta * 1.6)
+	else:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0

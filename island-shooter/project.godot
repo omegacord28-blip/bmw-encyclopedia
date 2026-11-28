@@ -13,6 +13,7 @@ config/icon="res://icon.svg"
 Game="*res://scripts/game.gd"
 Ctl="*res://scripts/controls.gd"
 Assets="*res://scripts/assets.gd"
+Sfx="*res://scripts/sfx.gd"
 
 [display]
 

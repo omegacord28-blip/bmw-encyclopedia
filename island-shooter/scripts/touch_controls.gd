@@ -12,6 +12,7 @@ const BUTTONS := {
 	"swap": {"off": Vector2(-420, -160), "r": 40.0, "label": "ЗБРОЯ"},
 	"grenade": {"off": Vector2(-440, -270), "r": 40.0, "label": "ГРАНАТА"},
 	"interact": {"off": Vector2(-250, -345), "r": 50.0, "label": "СІСТИ"},
+	"pause": {"top": 0.5, "off": Vector2(0, 36), "r": 26.0, "label": "II"},
 }
 
 var _touches: Dictionary = {}     # finger index -> {"kind":..., ...}
@@ -31,6 +32,8 @@ func _ready() -> void:
 
 func _btn_center(name: String) -> Vector2:
 	var off: Vector2 = BUTTONS[name]["off"]
+	if BUTTONS[name].has("top"):
+		return Vector2(size.x * float(BUTTONS[name]["top"]) + off.x, off.y)
 	return Vector2(size.x + off.x, size.y + off.y)
 
 func _hit_button(p: Vector2) -> String:
