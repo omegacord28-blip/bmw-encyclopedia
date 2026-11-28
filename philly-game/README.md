@@ -14,7 +14,8 @@ No third-party game names, logos or assets.
 | 4 | Pedestrians, minimap with street names, day/night | done |
 | 5 | Missions: delivery, timed races | done |
 | 6 | Navigation: turn-by-turn routing with Dijkstra, minimap click to set destination | done |
-| 7 | Sound: engine (pitch-modulated), music, ambient hum (all synth) | **done (this commit)** |
+| 7 | Sound: engine (pitch-modulated), music, ambient hum (all synth) | done |
+| 8 | Extended missions: taxi service, multi-point delivery | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -62,6 +63,7 @@ godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minima
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_stage6.gd     # route planning, guidance, destination
 godot --headless -s tests/smoke_stage7.gd     # audio generation, engine sound, music
+godot --headless -s tests/smoke_stage8.gd     # taxi mission, multi-delivery mission
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -121,6 +123,19 @@ Two offers are always on the map near you (3D light columns + minimap dots, both
   - Engine volume -80 dB (silent) → -16 + clamp(speed / 40, 0, 14) dB (loud at high speed).
   - Music and ambient loop independently; all 3 layers mix into Master bus.
 - Not done: UI sounds (button clicks, mission alerts), dynamic ambient mixing (less traffic at night), music variation.
+
+## Extended missions (stage 8)
+
+Four mission types available on the minimap. Each pays on completion (tracked in `user://save.json`).
+
+- **Yellow – Delivery** (stage 5): Walk or drive. Pick up at marker A, deliver to marker B. Time = route / 9 m/s + 25 s. Pay $150 + $2/s left.
+- **Blue – Race** (stage 5): Car only. 5 checkpoints. Time = route / 10.5 m/s + 12 s. Pay $300 + $5/s left; best time tracked.
+- **Orange – Taxi** (stage 8): Car only. Pick up passenger at A, drive to B. Time = route / 8.5 m/s + 30 s. Pay $200 + $2/s left. Passenger stays in car.
+- **Brown – Multi-delivery** (stage 8): Car only. Pick up at start, deliver to 3–5 stops in any order (no order penalty). Time = total_route / 8 m/s + 20 s. Pay $250 + $2/s left.
+
+Minimap: each mission type shows its color. When active, markers update to show current objective (yellow) and future stops (grey).
+
+- Not done: police/chase mode, passenger dialogues, re-routing on missed turns, interior vehicle views.
 
 ## Physics notes
 
