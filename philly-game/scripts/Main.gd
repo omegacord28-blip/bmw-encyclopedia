@@ -1,5 +1,5 @@
 extends Node3D
-## Stage 6: navigation with turn-by-turn guidance on the road graph.
+## Stage 5: walk, drive, traffic, pedestrians, minimap, day/night, missions.
 
 enum State { ON_FOOT, IN_CAR }
 
@@ -18,7 +18,6 @@ var _traffic: TrafficManager
 var _peds: PedestrianManager
 var _mission: MissionManager
 var _daynight: DayNight
-var _navigator: Navigator
 var _env: Environment
 var _sun: DirectionalLight3D
 var _sky_mat: ProceduralSkyMaterial
@@ -26,7 +25,6 @@ var _map_timer := 0.0
 var _hud_timer := 0.0
 var _spawn_car := Transform3D.IDENTITY
 var _meta: Dictionary = {}
-var _last_car_pos := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -62,7 +60,6 @@ func _ready() -> void:
 
 	_graph = RoadGraph.new()
 	if _graph.load_world():
-		_navigator = Navigator.new(_graph)
 		_lights = TrafficLights.new()
 		_lights.name = "TrafficLights"
 		add_child(_lights)
@@ -88,7 +85,6 @@ func _ready() -> void:
 	_daynight.car = _car
 	_hud.minimap.setup(WorldData.load_streets())
 	_hud.time_pressed.connect(func() -> void: _daynight.advance(3.0))
-	_hud.set_destination.connect(set_navigation_destination)
 	_find_spawn()
 	_reset_actors()
 	_cam.exclude = [_player.get_rid(), _car.get_rid()]
@@ -202,11 +198,6 @@ func _process(delta: float) -> void:
 		active.global_position.x, active.global_position.z],
 		_loader.street_at(active.global_position), _car.speed_kmh())
 
-	if _navigator != null and _state == State.IN_CAR:
-		var guidance := _navigator.guidance()
-		if guidance["next_turn"]:
-			_hud.set_navigation(guidance["next_turn"], int(guidance["distance_to_turn"]))
-
 
 func _physics_process(delta: float) -> void:
 	if _player == null:
@@ -232,13 +223,6 @@ func _physics_process(delta: float) -> void:
 		if _car.global_position.y < -30.0:
 			_reset_actors()
 
-		if _navigator != null:
-			var dist := _last_car_pos.distance_to(_car.global_position)
-			if _navigator.advance(dist):
-				_hud.toast("Destination reached!", 2.0)
-				_navigator = Navigator.new(_graph)
-			_last_car_pos = _car.global_position
-
 
 func _setup_environment() -> void:
 	_sky_mat = ProceduralSkyMaterial.new()
@@ -258,17 +242,6 @@ func _setup_environment() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = false   # shadows are too costly for the mobile target
 	add_child(_sun)
-
-
-func set_navigation_destination(world_pos: Vector2) -> void:
-	if _navigator == null or _state != State.IN_CAR:
-		return
-	var dest := Vector3(world_pos.x, _car.global_position.y, world_pos.y)
-	if _navigator.plan_to(_car.global_position, dest):
-		_hud.toast("Route set: %.0f m" % _navigator.distance_remaining(), 2.0)
-		_last_car_pos = _car.global_position
-	else:
-		_hud.toast("No route found", 2.0)
 
 
 func _setup_inputs() -> void:
