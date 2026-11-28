@@ -18,6 +18,11 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_WTEST") != "":
+		if _f == 60: Ctl.touch_move = Vector2(0, 1)
+		if _f % 60 == 0: print("WALK f=", _f, " pos=", player.global_position.snapped(Vector3.ONE*0.1), " vel=", player.velocity.snapped(Vector3.ONE*0.1), " floor=", player.is_on_floor(), " move=", Ctl.move)
+		if _f == 300: get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_MTEST") != "":
 		_mission(player, world)
 		return

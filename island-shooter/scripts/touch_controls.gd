@@ -20,6 +20,8 @@ var _stick_origin := Vector2.ZERO
 var _stick_pos := Vector2.ZERO
 var _stick_active := false
 var interact_visible := false
+var _last_ev := "немає подій"
+var _ev_count: int = 0
 var interact_label := "СІСТИ"
 var _btn_down: Dictionary = {}
 var aim_on := false
@@ -46,6 +48,9 @@ func _hit_button(p: Vector2) -> String:
 	return ""
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_ev_count += 1
+		_last_ev = "%s #%d pos=(%d,%d)" % ["touch" if event is InputEventScreenTouch else "drag", event.index, event.position.x, event.position.y]
 	if get_tree().paused or not is_visible_in_tree():
 		return
 	if event is InputEventScreenTouch:
@@ -68,7 +73,7 @@ func _press(idx: int, p: Vector2) -> void:
 				Ctl.press("interact")
 			_: Ctl.press(b)
 		return
-	if p.x < size.x * 0.4 and p.y > size.y * 0.25 and not _stick_active:
+	if p.x < size.x * 0.5 and p.y > size.y * 0.15 and not _stick_active:
 		_touches[idx] = {"kind": "stick"}
 		_stick_active = true
 		_stick_origin = p
@@ -118,6 +123,7 @@ func _process(_d: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	draw_string(ThemeDB.fallback_font, Vector2(20, size.y - 8), "сенсор: %d подій | %s | екран %dx%d | стік (%.2f, %.2f) | палець: %d" % [_ev_count, _last_ev, size.x, size.y, Ctl.touch_move.x, Ctl.touch_move.y, _touches.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 0.5, 0.8))
 	if not (Game.is_mobile or not Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
 		return
 	var font := ThemeDB.fallback_font
