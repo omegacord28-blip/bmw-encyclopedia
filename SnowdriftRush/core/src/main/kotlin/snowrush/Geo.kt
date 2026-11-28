@@ -17,15 +17,12 @@ import kotlin.math.sqrt
  */
 class Geo {
     companion object {
-        const val STRIDE = 4
+        const val STRIDE = 7   // position(3) + normal(3) + packed colour(1); lighting is done in the shader
         val ATTRS = VertexAttributes(
             VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+            VertexAttribute(VertexAttributes.Usage.Normal, 3, "a_normal"),
             VertexAttribute(VertexAttributes.Usage.ColorPacked, 4, "a_color"),
         )
-        // light from above-left-behind; shadow side tinted blue
-        private const val LX = -0.38f; private const val LY = 0.82f; private const val LZ = 0.43f
-        private const val SH_R = 0.50f; private const val SH_G = 0.58f; private const val SH_B = 0.80f
-        private const val LI_R = 1.00f; private const val LI_G = 0.98f; private const val LI_B = 0.93f
 
         fun rgb(hex: Int) = floatArrayOf(((hex shr 16) and 255) / 255f, ((hex shr 8) and 255) / 255f, (hex and 255) / 255f)
     }
@@ -37,34 +34,49 @@ class Geo {
     var minZ = Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
     var lit = true         // false => vertex colour used as-is
 
-    private fun put(x: Float, y: Float, z: Float, bits: Float) {
+    private fun put(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, bits: Float) {
         if ((count + 1) * STRIDE > data.size) data = data.copyOf(data.size * 2)
         val o = count * STRIDE
-        data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = bits
+        data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = nx; data[o + 4] = ny; data[o + 5] = nz; data[o + 6] = bits
         count++
         if (x < minX) minX = x; if (x > maxX) maxX = x
         if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
     }
 
-    /** One triangle; front side is counter-clockwise. */
+    /** One flat-shaded triangle; front side is counter-clockwise. */
     fun tri(
         ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
         r: Float, g: Float, b: Float, a: Float = 1f,
     ) {
-        var cr = r; var cg = g; var cb = b
+        var nx = 0f; var ny = 0f; var nz = 0f
         if (lit) {
             val ux = bx - ax; val uy = by - ay; val uz = bz - az
             val vx = cx - ax; val vy = cy - ay; val vz = cz - az
-            var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
+            nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx
             val l = sqrt(nx * nx + ny * ny + nz * nz)
             if (l > 1e-6f) { nx /= l; ny /= l; nz /= l }
-            val d = max(0f, nx * LX + ny * LY + nz * LZ)
-            cr *= SH_R + (LI_R - SH_R) * d
-            cg *= SH_G + (LI_G - SH_G) * d
-            cb *= SH_B + (LI_B - SH_B) * d
         }
-        val bits = Color.toFloatBits(cr.coerceIn(0f, 1f), cg.coerceIn(0f, 1f), cb.coerceIn(0f, 1f), a)
-        put(ax, ay, az, bits); put(bx, by, bz, bits); put(cx, cy, cz, bits)
+        val bits = Color.toFloatBits(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f), a)
+        put(ax, ay, az, nx, ny, nz, bits); put(bx, by, bz, nx, ny, nz, bits); put(cx, cy, cz, nx, ny, nz, bits)
+    }
+
+    /** Triangle with explicit (smooth) vertex normals: n = 9 floats. */
+    fun triN(
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
+        n: FloatArray, r: Float, g: Float, b: Float, a: Float = 1f,
+    ) {
+        val bits = Color.toFloatBits(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f), a)
+        put(ax, ay, az, n[0], n[1], n[2], bits); put(bx, by, bz, n[3], n[4], n[5], bits); put(cx, cy, cz, n[6], n[7], n[8], bits)
+    }
+
+    /** Unlit triangle with a colour per vertex: c = 9 floats (rgb x3). Used for the sky. */
+    fun triVC(
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
+        c: FloatArray, a: Float = 1f,
+    ) {
+        put(ax, ay, az, 0f, 0f, 0f, Color.toFloatBits(c[0], c[1], c[2], a))
+        put(bx, by, bz, 0f, 0f, 0f, Color.toFloatBits(c[3], c[4], c[5], a))
+        put(cx, cy, cz, 0f, 0f, 0f, Color.toFloatBits(c[6], c[7], c[8], a))
     }
 
     /** Triangle forced to face away from the point (ox, oy, oz) - for closed convex solids. */
@@ -194,7 +206,7 @@ class Geo {
     fun append(other: Geo) {
         for (i in 0 until other.count) {
             val o = i * STRIDE
-            put(other.data[o], other.data[o + 1], other.data[o + 2], other.data[o + 3])
+            put(other.data[o], other.data[o + 1], other.data[o + 2], other.data[o + 3], other.data[o + 4], other.data[o + 5], other.data[o + 6])
         }
     }
 }

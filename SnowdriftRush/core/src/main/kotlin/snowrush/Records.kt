@@ -12,7 +12,7 @@ class Settings(private val prefs: Preferences) {
         get() = prefs.getBoolean("sound", true)
         set(v) { prefs.putBoolean("sound", v); prefs.flush() }
     var pixelated: Boolean
-        get() = prefs.getBoolean("pixel", true)
+        get() = prefs.getBoolean("pixel", false)
         set(v) { prefs.putBoolean("pixel", v); prefs.flush() }
     var vibration: Boolean
         get() = prefs.getBoolean("vibration", true)

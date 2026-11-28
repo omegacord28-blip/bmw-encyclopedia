@@ -13,7 +13,7 @@ class AndroidLauncher : AndroidApplication() {
             useAccelerometer = true      // tilt steering
             useCompass = false
             useGyroscope = false
-            numSamples = 0               // PS1 look: no anti-aliasing
+            numSamples = 2               // light MSAA for the modern graphics mode
             r = 8; g = 8; b = 8; a = 0
             depth = 24
             useWakelock = true

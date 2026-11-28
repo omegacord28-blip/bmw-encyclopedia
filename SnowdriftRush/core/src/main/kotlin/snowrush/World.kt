@@ -21,9 +21,9 @@ class Chunk(val mesh: Mesh, val cx: Float, val cz: Float, val radius: Float)
  * Builds all static, procedural scenery: ground, road strips, trees, rocks, flags, gates.
  * The work is split in stages so the loading screen can show progress.
  */
-class World(private val track: Track) : Disposable {
+class World(private val track: Track, private val modern: Boolean = false) : Disposable {
+    private val cell = if (modern) 6f else 8f
     companion object {
-        const val CELL = 8f
         const val BLOCK = 96f
         private val SNOW = Geo.rgb(0xF6F9FF)
         private val ICE = Geo.rgb(0x96D6F5)
@@ -62,33 +62,49 @@ class World(private val track: Track) : Disposable {
     }
 
     private fun buildGround() {
-        val x0 = floor((track.minX - 270f) / CELL) * CELL
-        val x1 = ceil((track.maxX + 270f) / CELL) * CELL
-        val z0 = floor((track.minZ - 270f) / CELL) * CELL
-        val z1 = ceil((track.maxZ + 270f) / CELL) * CELL
-        val nx = ((x1 - x0) / CELL).toInt(); val nz = ((z1 - z0) / CELL).toInt()
+        val x0 = floor((track.minX - 270f) / cell) * cell
+        val x1 = ceil((track.maxX + 270f) / cell) * cell
+        val z0 = floor((track.minZ - 270f) / cell) * cell
+        val z1 = ceil((track.maxZ + 270f) / cell) * cell
+        val nx = ((x1 - x0) / cell).toInt(); val nz = ((z1 - z0) / cell).toInt()
         val hts = FloatArray((nx + 1) * (nz + 1))
         pos.valid = false
         for (j in 0..nz) for (i in 0..nx) {
-            hts[j * (nx + 1) + i] = groundHeight(x0 + i * CELL, z0 + j * CELL)
+            hts[j * (nx + 1) + i] = groundHeight(x0 + i * cell, z0 + j * cell)
+        }
+        fun nrm(i: Int, j: Int): FloatArray {
+            val i0 = max(0, i - 1); val i1 = min(nx, i + 1); val j0 = max(0, j - 1); val j1 = min(nz, j + 1)
+            val dx = (hts[j * (nx + 1) + i1] - hts[j * (nx + 1) + i0]) / ((i1 - i0) * cell)
+            val dz = (hts[j1 * (nx + 1) + i] - hts[j0 * (nx + 1) + i]) / ((j1 - j0) * cell)
+            val l = kotlin.math.sqrt(dx * dx + 1f + dz * dz)
+            return floatArrayOf(-dx / l, 1f / l, -dz / l)
         }
         for (j in 0 until nz) for (i in 0 until nx) {
-            val xa = x0 + i * CELL; val za = z0 + j * CELL
-            val xb = xa + CELL; val zb = za + CELL
+            val xa = x0 + i * cell; val za = z0 + j * cell
+            val xb = xa + cell; val zb = za + cell
             val h00 = hts[j * (nx + 1) + i]; val h10 = hts[j * (nx + 1) + i + 1]
             val h01 = hts[(j + 1) * (nx + 1) + i]; val h11 = hts[(j + 1) * (nx + 1) + i + 1]
-            val g = bin(xa + CELL / 2, za + CELL / 2)
+            val g = bin(xa + cell / 2, za + cell / 2)
             val v = hash(i, j)
             val tint = 0.94f + 0.06f * v
             val bl = if (v > 0.8f) 0.93f else 1f
             val r = 0.80f * tint * bl; val gg = 0.86f * tint * bl; val b = 0.96f * tint
-            // diagonal alternates so the facets do not line up
-            if ((i + j) % 2 == 0) {
+            val r2 = r * 0.98f; val g2 = gg * 0.98f
+            if (modern) {
+                val n00 = nrm(i, j); val n10 = nrm(i + 1, j); val n01 = nrm(i, j + 1); val n11 = nrm(i + 1, j + 1)
+                if ((i + j) % 2 == 0) {
+                    g.triN(xa, h00, za, xa, h01, zb, xb, h10, za, n00 + n01 + n10, r, gg, b)
+                    g.triN(xb, h10, za, xa, h01, zb, xb, h11, zb, n10 + n01 + n11, r2, g2, b)
+                } else {
+                    g.triN(xa, h00, za, xa, h01, zb, xb, h11, zb, n00 + n01 + n11, r, gg, b)
+                    g.triN(xa, h00, za, xb, h11, zb, xb, h10, za, n00 + n11 + n10, r2, g2, b)
+                }
+            } else if ((i + j) % 2 == 0) {
                 g.tri(xa, h00, za, xa, h01, zb, xb, h10, za, r, gg, b)
-                g.tri(xb, h10, za, xa, h01, zb, xb, h11, zb, r * 0.98f, gg * 0.98f, b)
+                g.tri(xb, h10, za, xa, h01, zb, xb, h11, zb, r2, g2, b)
             } else {
                 g.tri(xa, h00, za, xa, h01, zb, xb, h11, zb, r, gg, b)
-                g.tri(xa, h00, za, xb, h11, zb, xb, h10, za, r * 0.98f, gg * 0.98f, b)
+                g.tri(xa, h00, za, xb, h11, zb, xb, h10, za, r2, g2, b)
             }
         }
     }
@@ -138,6 +154,29 @@ class World(private val track: Track) : Disposable {
                 ys[r][k] = track.roadHeight(s, d)
             }
         }
+        // smooth vertex normals (road quads only; cliff faces stay flat)
+        val vn = Array(nr) { FloatArray(LAT * 3) }
+        val cliff = Array(nr - 1) { BooleanArray(LAT - 1) }
+        if (modern) {
+            for (r in 0 until nr - 1) for (k in 0 until LAT - 1) {
+                val ex = xs[r + 1][k + 1] - xs[r][k]; val ey = ys[r + 1][k + 1] - ys[r][k]; val ez = zs[r + 1][k + 1] - zs[r][k]
+                val fx = xs[r + 1][k] - xs[r][k + 1]; val fy = ys[r + 1][k] - ys[r][k + 1]; val fz = zs[r + 1][k] - zs[r][k + 1]
+                var nx = ey * fz - ez * fy; var ny = ez * fx - ex * fz; var nz = ex * fy - ey * fx
+                val l = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+                if (l < 1e-5f) continue
+                if (ny < 0f) { nx = -nx; ny = -ny; nz = -nz }
+                if (ny / l < 0.45f) { cliff[r][k] = true; continue }
+                for (rr in r..r + 1) for (kk in k..k + 1) {
+                    vn[rr][kk * 3] += nx / l; vn[rr][kk * 3 + 1] += ny / l; vn[rr][kk * 3 + 2] += nz / l
+                }
+            }
+            for (r in 0 until nr) for (k in 0 until LAT) {
+                val x = vn[r][k * 3]; val y = vn[r][k * 3 + 1]; val z = vn[r][k * 3 + 2]
+                val l = kotlin.math.sqrt(x * x + y * y + z * z)
+                if (l < 1e-5f) { vn[r][k * 3 + 1] = 1f } else { vn[r][k * 3] = x / l; vn[r][k * 3 + 1] = y / l; vn[r][k * 3 + 2] = z / l }
+            }
+        }
+        fun nv(r: Int, k: Int) = floatArrayOf(vn[r][k * 3], vn[r][k * 3 + 1], vn[r][k * 3 + 2])
         for (r in 0 until nr - 1) {
             val sMid = (rows[r] + rows[r + 1]) * 0.5f
             val stripe = if ((floor(sMid / 4f).toInt() and 1) == 0) 1f else 0.965f
@@ -156,13 +195,18 @@ class World(private val track: Track) : Disposable {
                 if (surf == Surface.SNOW && abs(dm) in 1.5f..5.5f && iw < 0.5f) m *= 0.94f
                 if (onMound && surf == Surface.SNOW) m *= 0.985f
                 val g = bin(xs[r][k], zs[r][k])
-                // (row r, k), (row r, k+1), (row r+1, k), (row r+1, k+1): up-facing winding
                 val ax = xs[r][k]; val ay = ys[r][k]; val az = zs[r][k]
                 val bx = xs[r][k + 1]; val by = ys[r][k + 1]; val bz = zs[r][k + 1]
                 val cx = xs[r + 1][k]; val cy = ys[r + 1][k]; val cz = zs[r + 1][k]
                 val dx = xs[r + 1][k + 1]; val dy = ys[r + 1][k + 1]; val dz = zs[r + 1][k + 1]
-                g.tri2Up(ax, ay, az, bx, by, bz, cx, cy, cz, c[0] * m, c[1] * m, c[2] * m)
-                g.tri2Up(bx, by, bz, dx, dy, dz, cx, cy, cz, c[0] * m, c[1] * m, c[2] * m)
+                if (modern && !cliff[r][k]) {
+                    // (a,b,c) and (b,d,c) are up-facing for this vertex order
+                    g.triN(ax, ay, az, bx, by, bz, cx, cy, cz, nv(r, k) + nv(r, k + 1) + nv(r + 1, k), c[0] * m, c[1] * m, c[2] * m)
+                    g.triN(bx, by, bz, dx, dy, dz, cx, cy, cz, nv(r, k + 1) + nv(r + 1, k + 1) + nv(r + 1, k), c[0] * m, c[1] * m, c[2] * m)
+                } else {
+                    g.tri2Up(ax, ay, az, bx, by, bz, cx, cy, cz, c[0] * m, c[1] * m, c[2] * m)
+                    g.tri2Up(bx, by, bz, dx, dy, dz, cx, cy, cz, c[0] * m, c[1] * m, c[2] * m)
+                }
             }
         }
         // start / finish line (checkers) just above the road
@@ -223,7 +267,7 @@ class World(private val track: Track) : Disposable {
                 base[1] + (0.93f - base[1]) * f * 0.55f,
                 base[2] + (0.97f - base[2]) * f * 0.55f,
             )
-            g.cone(x, y + (1.0f + t * 1.5f) * sc, z, (2.1f - t * 0.55f) * sc, 2.7f * sc, 7, col, rot = t * 0.4f + variant)
+            g.cone(x, y + (1.0f + t * 1.5f) * sc, z, (2.1f - t * 0.55f) * sc, 2.7f * sc, if (modern) 11 else 7, col, rot = t * 0.4f + variant)
         }
     }
 

@@ -73,6 +73,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     private var lastCountShown = 0
     private var finishPlace = 0
     private var wasAir = false
+    private var afterLoad = Screen.MENU
 
     // ---- test hooks (used by the desktop screenshot runner) ----
     var debugAutopilot = false
@@ -82,7 +83,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     val currentScreen get() = screen
     val currentRace get() = race
     fun debugStartRace() { startRace() }
-    fun debugSetPixel(v: Boolean) { settings.pixelated = v }
+    fun debugSetPixel(v: Boolean) { if (settings.pixelated != v) { settings.pixelated = v; renderer.rebuildWorld() } }
     fun debugTeleport(s: Float, d: Float, speed: Float) {
         val p = race?.player ?: return
         p.place(track, s, d)
@@ -152,8 +153,8 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.rect(batch, bx, by, bw * renderer.loadProgress, sh * 0.04f, CYAN)
         endUi()
         if (renderer.loadStep()) {
-            screen = Screen.MENU
-            buildMainMenu()
+            if (afterLoad == Screen.SETTINGS) buildSettings() else buildMainMenu()
+            afterLoad = Screen.MENU
         }
     }
 
@@ -191,7 +192,10 @@ class SnowGame : ApplicationListener, RaceEvents {
             MenuButton({ "ЗВУК: " + if (settings.sound) "УВІМК." else "ВИМК." }) {
                 settings.sound = !settings.sound; sound.enabled = settings.sound; sound.click()
             },
-            MenuButton({ "ГРАФІКА: " + if (settings.pixelated) "PS1 240P" else "ЧІТКА" }) { settings.pixelated = !settings.pixelated; sound.click() },
+            MenuButton({ "ГРАФІКА: " + if (settings.pixelated) "РЕТРО PS1" else "СУЧАСНА" }) {
+                settings.pixelated = !settings.pixelated; sound.click()
+                renderer.rebuildWorld(); afterLoad = Screen.SETTINGS; screen = Screen.LOADING
+            },
             MenuButton({ "ВІБРАЦІЯ: " + if (settings.vibration) "УВІМК." else "ВИМК." }) { settings.vibration = !settings.vibration; sound.click() },
             MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() },
         )
