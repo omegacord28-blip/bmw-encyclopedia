@@ -59,7 +59,7 @@ func _ready() -> void:
 		hud.message("Збереження завантажено", 2.5)
 	if not Game.is_mobile:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)

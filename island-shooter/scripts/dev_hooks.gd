@@ -18,6 +18,9 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_TTEST") != "":
+		_touch(player)
+		return
 	if OS.get_environment("ISLAND_WTEST") != "":
 		if _f == 60: Ctl.touch_move = Vector2(0, 1)
 		if _f % 60 == 0: print("WALK f=", _f, " pos=", player.global_position.snapped(Vector3.ONE*0.1), " vel=", player.velocity.snapped(Vector3.ONE*0.1), " floor=", player.is_on_floor(), " move=", Ctl.move)
@@ -137,3 +140,38 @@ func _mission(player: Player, world: IslandWorld) -> void:
 		Game.set_meta("reloaded", true)
 		Game.pending_load = Game.read_save()
 		get_tree().reload_current_scene()
+
+func _ev_touch(idx: int, pos: Vector2, pressed: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = idx
+	e.position = pos
+	e.pressed = pressed
+	Input.parse_input_event(e)
+
+func _ev_drag(idx: int, pos: Vector2, rel: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = idx
+	e.position = pos
+	e.relative = rel
+	Input.parse_input_event(e)
+
+func _touch(player: Player) -> void:
+	var vs := get_viewport().get_visible_rect().size
+	if _f == 30:
+		print("TOUCH viewport=", vs, " hud_touch_vs=", Game.hud.touch._vs)
+		_ev_touch(0, Vector2(190, vs.y - 170), true)
+	if _f == 34:
+		_ev_drag(0, Vector2(190, vs.y - 260), Vector2(0, -90))
+	if _f == 36:
+		# fire button (bottom-right) with a second finger, plus look swipe
+		_ev_touch(1, Vector2(vs.x - 150, vs.y - 150), true)
+	if _f == 40:
+		_ev_touch(2, Vector2(vs.x * 0.7, vs.y * 0.4), true)
+		_ev_drag(2, Vector2(vs.x * 0.7 + 60, vs.y * 0.4), Vector2(60, 0))
+	if _f == 90:
+		print("TOUCH move=", Ctl.touch_move, " fire=", Ctl.held["fire"], " pos=", player.global_position.snapped(Vector3.ONE * 0.1), " yaw=", snappedf(player.rotation.y, 0.01), " ammo=", player.weapons.info()["mag"])
+		_ev_touch(1, Vector2(vs.x - 150, vs.y - 150), false)
+		_ev_touch(0, Vector2(190, vs.y - 260), false)
+	if _f == 100:
+		print("TOUCH released: move=", Ctl.touch_move, " fire=", Ctl.held["fire"])
+		get_tree().quit()
