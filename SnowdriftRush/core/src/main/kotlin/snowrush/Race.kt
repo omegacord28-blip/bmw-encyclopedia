@@ -19,7 +19,7 @@ class AiDriver(private val track: Track, private val sled: Sled, private val ski
     private var mistakeLeft = 0f
     private var mistakeSteer = 0f
     private var mistakeBrake = false
-    private var forkSide = if (rng.nextBoolean()) 1f else -1f
+    private var forkSide = if (sled.type == Vehicle.BIKE) 1f else if (rng.nextBoolean()) 1f else -1f
     private var turboTimer = 0f
 
     private fun maxSpeedForRadius(r: Float): Float {
@@ -34,7 +34,7 @@ class AiDriver(private val track: Track, private val sled: Sled, private val ski
         if (laneTimer <= 0f) {
             laneTarget = (rng.nextFloat() * 2f - 1f) * 4.5f
             laneTimer = 3f + rng.nextFloat() * 5f
-            if (rng.nextFloat() < 0.15f) forkSide = -forkSide
+            if (rng.nextFloat() < 0.15f && sled.type != Vehicle.BIKE) forkSide = -forkSide
         }
         lane += (laneTarget - lane) * min(1f, dt * 0.8f)
 

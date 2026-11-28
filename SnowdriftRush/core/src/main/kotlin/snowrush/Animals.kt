@@ -29,11 +29,14 @@ class Animal(val species: Species, var x: Float, var z: Float) {
     var tx = 0f; var tz = 0f
     val pos = TrackPos()
     var fleeing = false
+    var howlTimer = 8f
 }
 
 /** Wildlife beside the road: wanders, freezes, bolts away from approaching sleds. Pure logic (no GL). */
 class Fauna(private val track: Track, seed: Long) {
     val animals = ArrayList<Animal>()
+    /** kind: 0 howl, 1 bark, 2 squeak, 3 growl */
+    var onEvent: ((Animal, Int) -> Unit)? = null
     private val rng = Random(seed * 31L + 7L)
 
     init {
@@ -51,6 +54,7 @@ class Fauna(private val track: Track, seed: Long) {
                 val a = Animal(sp, x, z)
                 a.heading = rng.nextFloat() * 2f * PI.toFloat()
                 a.timer = rng.nextFloat() * 4f
+                a.howlTimer = 6f + rng.nextFloat() * 35f
                 a.y = track.heightAt(x, z, a.pos)
                 animals.add(a); placed++
             }
@@ -78,6 +82,16 @@ class Fauna(private val track: Track, seed: Long) {
             val speedHint = 1f
             if (dist < sp.scare && a.state != 2) {
                 a.state = 2; a.timer = 2.5f + rng.nextFloat() * 1.5f
+                when (sp) {
+                    Species.FOX -> if (rng.nextFloat() < 0.5f) onEvent?.invoke(a, 1)
+                    Species.HARE -> if (rng.nextFloat() < 0.6f) onEvent?.invoke(a, 2)
+                    Species.BEAR -> onEvent?.invoke(a, 3)
+                    else -> {}
+                }
+            }
+            if (sp == Species.WOLF && a.state != 2) {
+                a.howlTimer -= dt
+                if (a.howlTimer <= 0f) { a.howlTimer = 25f + rng.nextFloat() * 30f; onEvent?.invoke(a, 0) }
             }
             a.timer -= dt
             when (a.state) {

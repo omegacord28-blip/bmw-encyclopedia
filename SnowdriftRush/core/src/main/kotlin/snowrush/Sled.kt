@@ -296,7 +296,8 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             val er = wrapPi(roll + slopeSide)
             pitch = slopeAlong + ep
             roll = -slopeSide + er
-            val bad = (abs(ep) > 0.85f * type.crashTol || abs(er) > 0.95f * type.crashTol) && invuln <= 0f
+            val tol = if (isPlayer) type.crashTol else 1f
+            val bad = (abs(ep) > 0.85f * tol || abs(er) > 0.95f * tol) && invuln <= 0f
             if (bad) {
                 startCrash(ev)
             } else {

@@ -44,4 +44,16 @@ class SoundTest {
         val out = render(fx, 0.4f)
         assertTrue(rms(out) > 0.01f && out.all { abs(it) <= 1f }, "effects audible and bounded")
     }
+
+    @Test
+    fun wildlifeAndWindAreAudible() {
+        val se = SoundEngine().apply { ambient = true; engineActive = false }
+        val w = render(se, 2.5f)
+        assertTrue(rms(w, SoundEngine.RATE) > 0.001f, "wind should be faintly audible")
+        for (f in listOf<(SoundEngine) -> Unit>({ it.howl(1f) }, { it.bark(1f) }, { it.squeak(1f) }, { it.growl(1f) })) {
+            val e = SoundEngine(); f(e)
+            val out = render(e, 1.0f)
+            assertTrue(rms(out) > 0.01f && out.all { abs(it) <= 1f }, "animal call audible and bounded")
+        }
+    }
 }

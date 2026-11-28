@@ -49,6 +49,9 @@ class Records(private val prefs: Preferences, private val id: String = "") {
     var races: Int
         get() = prefs.getInteger(k("races"), 0)
         private set(v) { prefs.putInteger(k("races"), v) }
+    var champs: Int
+        get() = prefs.getInteger(k("champs"), 0)
+        set(v) { prefs.putInteger(k("champs"), v); prefs.flush() }
     var wins: Int
         get() = prefs.getInteger(k("wins"), 0)
         private set(v) { prefs.putInteger(k("wins"), v) }

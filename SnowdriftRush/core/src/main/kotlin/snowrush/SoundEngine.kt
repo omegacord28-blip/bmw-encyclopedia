@@ -24,6 +24,7 @@ class SoundEngine {
         val f0: Float, val f1: Float,
         val dur: Float, val vol: Float,
         var delay: Float = 0f,
+        val vibDepth: Float = 0f, val vibRate: Float = 0f, val swell: Boolean = false,
     ) { var t = 0f; var phase = 0f; var lp = 0f }
 
     // ---- state written by the game thread ----
@@ -34,6 +35,8 @@ class SoundEngine {
     @Volatile var engineLoad = 0f       // 0..1 throttle
     @Volatile var turbo = false
     @Volatile var slide = 0f            // 0..1 skid hiss
+    @Volatile var ice = false           // brighter, ringing skid on ice
+    @Volatile var ambient = false       // wind in the trees
 
     private val fx = ConcurrentLinkedQueue<Fx>()
     private val active = ArrayList<Fx>()
@@ -94,6 +97,26 @@ class SoundEngine {
         val notes = floatArrayOf(523f, 659f, 784f, 1046f)
         for ((i, n) in notes.withIndex()) fx.add(Fx(1, n, n, 0.2f, 0.3f, i * 0.16f))
     }
+    // ---- wildlife (vol 0..1 from distance) ----
+    fun howl(vol: Float) {
+        fx.add(Fx(0, 300f, 480f, 1.5f, 0.5f * vol, 0f, 7f, 5.5f, true))
+        fx.add(Fx(0, 600f, 960f, 1.5f, 0.14f * vol, 0f, 10f, 5.5f, true))
+        fx.add(Fx(0, 480f, 330f, 1.9f, 0.5f * vol, 1.4f, 9f, 5f, true))
+        fx.add(Fx(0, 960f, 660f, 1.9f, 0.14f * vol, 1.4f, 12f, 5f, true))
+    }
+    fun bark(vol: Float) {
+        for (i in 0..1) {
+            fx.add(Fx(2, 1100f, 500f, 0.12f, 0.55f * vol, i * 0.22f))
+            fx.add(Fx(1, 620f, 380f, 0.1f, 0.22f * vol, i * 0.22f))
+        }
+    }
+    fun squeak(vol: Float) { fx.add(Fx(0, 1900f, 2700f, 0.14f, 0.3f * vol)); fx.add(Fx(0, 2400f, 2000f, 0.1f, 0.2f * vol, 0.15f)) }
+    fun growl(vol: Float) {
+        fx.add(Fx(2, 160f, 90f, 0.9f, 0.55f * vol, 0f, 0f, 0f, true))
+        fx.add(Fx(0, 75f, 60f, 0.9f, 0.55f * vol, 0f, 8f, 22f, true))
+    }
+    fun crunch(vol: Float) { fx.add(Fx(2, 1400f, 500f, 0.1f, 0.35f * vol)) }
+
     fun turboStart() {
         fx.add(Fx(2, 300f, 2400f, 0.45f, 0.5f))
     }
@@ -105,6 +128,7 @@ class SoundEngine {
     private var gain = 0f           // smoothed engine volume
     private var freq = 40f          // smoothed engine frequency
     private var hiss = 0f
+    private var windG = 0f; private var windLp = 0f; private var windT = 0f; private var ringPh = 0f
 
     private fun loop() {
         val buf = FloatArray(CHUNK)
@@ -150,8 +174,15 @@ class SoundEngine {
                 s += sin(whistle * 2f * PI.toFloat()) * 0.05f + noise * 0.05f
             }
             hiss += ((if (enabled) sl else 0f) - hiss) * 0.0004f
-            lp2 += (noise - lp2) * 0.35f
-            s += lp2 * hiss * 0.25f
+            lp2 += (noise - lp2) * (if (ice) 0.8f else 0.35f)
+            s += lp2 * hiss * (if (ice) 0.4f else 0.25f)
+            if (ice) { ringPh += 2100f * dt; if (ringPh >= 1f) ringPh -= 1f; s += sin(ringPh * 2f * PI.toFloat()) * hiss * 0.04f }
+            // wind: slow gusts of low-passed noise
+            windT += dt
+            val gust = 0.5f + 0.5f * sin(windT * 0.35f) * sin(windT * 0.13f + 1f)
+            windG += ((if (ambient && enabled) 0.03f + 0.05f * gust else 0f) - windG) * 0.0003f
+            windLp += (noise - windLp) * 0.03f
+            s += windLp * windG * 5f
             buf[i] = s
         }
         if (enabled) {
@@ -163,8 +194,8 @@ class SoundEngine {
                     if (f.delay > 0f) { f.delay -= dt; continue }
                     val p = f.t / f.dur
                     if (p >= 1f) { finished = true; break }
-                    val fr = f.f0 + (f.f1 - f.f0) * p
-                    val env = (1f - p) * (1f - p) * min(1f, f.t * 400f)
+                    val fr = f.f0 + (f.f1 - f.f0) * p + (if (f.vibDepth > 0f) f.vibDepth * sin(f.t * f.vibRate * 2f * PI.toFloat()) else 0f)
+                    val env = if (f.swell) sin(p * PI.toFloat()) else (1f - p) * (1f - p) * min(1f, f.t * 400f)
                     val v: Float = when (f.wave) {
                         0 -> sin(f.phase * 2f * PI.toFloat())
                         1 -> if (f.phase < 0.5f) 0.8f else -0.8f

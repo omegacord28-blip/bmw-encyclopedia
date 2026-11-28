@@ -77,6 +77,11 @@ class SnowGame : ApplicationListener, RaceEvents {
     private var lastCountShown = 0
     private var finishPlace = 0
     private var wasAir = false
+    private class Champ { var round = 0; val points = IntArray(6); val gain = IntArray(6); var applied = false }
+    private var champ: Champ? = null
+    private var standings = false
+    private val champTracks = intArrayOf(0, 1, 2)
+    private val POINTS = intArrayOf(10, 8, 6, 4, 3, 2)
     private var afterLoad = Screen.MENU
 
     // ---- test hooks (used by the desktop screenshot runner) ----
@@ -88,6 +93,11 @@ class SnowGame : ApplicationListener, RaceEvents {
     val currentRace get() = race
     fun debugStartRace() { startRace() }
     fun debugSetPixel(v: Boolean) {}
+    fun debugStandings() {
+        val c = Champ(); c.round = 2; c.applied = true
+        val pts = intArrayOf(24, 26, 18, 14, 9, 6); for (i in 0 until 6) { c.points[i] = pts[i]; c.gain[i] = intArrayOf(6, 10, 8, 4, 3, 2)[i] }
+        champ = c; screen = Screen.RESULTS; showStandings()
+    }
     fun debugSetVehicle(v: Int) { settings.vehicle = v }
     fun debugSetQuality(q: Int) { settings.quality = q }
     fun debugTeleport(s: Float, d: Float, speed: Float) {
@@ -221,7 +231,8 @@ class SnowGame : ApplicationListener, RaceEvents {
     private fun buildMainMenu() {
         screen = Screen.MENU
         menuButtons = arrayListOf(
-            MenuButton({ "ГОНКА" }) { sound.click(); buildTracks() },
+            MenuButton({ "ГОНКА" }) { sound.click(); champ = null; buildTracks() },
+            MenuButton({ "ЧЕМПІОНАТ" }) { sound.click(); champ = Champ(); chooseTrack(champTracks[0]) },
             MenuButton({ "НАЛАШТУВАННЯ" }) { sound.click(); buildSettings() },
             MenuButton({ "РЕКОРДИ" }) { sound.click(); buildRecords() },
         )
@@ -301,7 +312,7 @@ class SnowGame : ApplicationListener, RaceEvents {
                 val ry = ty - font.height(title * 1.5f) - title * 3f
                 font.drawShadow(batch, "RUSH", sw / 2f - font.width("RUSH", title * 1.5f) / 2f, ry, title * 1.5f, ORANGE)
                 font.drawShadow(batch, "ГОНКИ НА СНІГОХОДАХ", sw / 2f - font.width("ГОНКИ НА СНІГОХОДАХ", s * 1.3f) / 2f, ry - s * 12f, s * 1.3f, CYAN)
-                layoutMenuButtons(sh * 0.50f, sh * 0.62f, sh * 0.105f, sh * 0.03f)
+                layoutMenuButtons(sh * 0.52f, sh * 0.62f, sh * 0.095f, sh * 0.02f)
             }
             Screen.TRACKS -> {
                 font.drawShadow(batch, "ОБЕРІТЬ ТРАСУ", sw / 2f - font.width("ОБЕРІТЬ ТРАСУ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
@@ -390,6 +401,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.draw(batch, "НАЙКРАЩЕ КОЛО", px + s * 6, y, s, GREY); font.drawRight(batch, formatTime(records.bestLap), px + pw - s * 6, y, s, GOLD); y -= line
         font.draw(batch, "НАЙКРАЩА ГОНКА", px + s * 6, y, s, GREY); font.drawRight(batch, formatTime(records.bestRace), px + pw - s * 6, y, s, GOLD); y -= line
         font.draw(batch, "РЕКОРД ТРЮКІВ", px + s * 6, y, s, GREY); font.drawRight(batch, records.bestTricks.toString(), px + pw - s * 6, y, s, GOLD); y -= line
+        font.draw(batch, "ЧЕМПІОНАТІВ ВИГРАНО", px + s * 6, y, s, GREY); font.drawRight(batch, recs[0].champs.toString(), px + pw - s * 6, y, s, GOLD); y -= line
         font.draw(batch, "ГОНОК / ПЕРЕМОГ", px + s * 6, y, s, GREY); font.drawRight(batch, "${records.races} / ${records.wins}", px + pw - s * 6, y, s, GOLD); y -= line * 1.4f
         font.draw(batch, "ТОП ГОНОК", px + s * 6, y, s, CYAN); y -= line
         val top = records.top()
@@ -409,6 +421,11 @@ class SnowGame : ApplicationListener, RaceEvents {
         r.events = this
         race = r
         bot = null
+        r.fauna.onEvent = { a, k ->
+            val dx = a.x - r.player.x; val dz = a.z - r.player.z
+            val vol = (1f - Math.sqrt((dx * dx + dz * dz).toDouble()).toFloat() / 140f).coerceIn(0f, 1f)
+            if (vol > 0.05f) when (k) { 0 -> sound.howl(vol); 1 -> sound.bark(vol); 2 -> sound.squeak(vol); else -> sound.growl(vol) }
+        }
         paused = false
         results = null; outcome = null; resultSubmitted = false
         popups.clear()
@@ -500,6 +517,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             renderer.chase.fov = 55f
         } else if (!paused) {
             renderer.chase.update(dt, p, p.crashed)
+            fixCamera(p)
         }
         renderer.cam.position.set(renderer.chase.pos)
         if (!paused) renderer.updateParticles(dt, r)
@@ -508,7 +526,9 @@ class SnowGame : ApplicationListener, RaceEvents {
         sound.enginePitch = (p.speed / Tune.TURBO_MAX_SPEED).coerceIn(0f, 1f)
         sound.engineLoad = if (p.crashed) 0f else if (r.state == RaceState.COUNTDOWN) (if (r.input.throttle > 0f) 1f else 0.2f) else r.input.throttle
         sound.turbo = p.turboActive
-        sound.slide = if (p.onGround) p.slideAmount * min(1f, p.speed / 20f) else 0f
+        sound.ambient = !paused
+        sound.ice = p.onGround && p.surface == Surface.ICE && p.speed > 8f
+        sound.slide = if (p.onGround) max(p.slideAmount * min(1f, p.speed / 20f), p.powder * min(1f, p.speed / 25f) * 0.7f) else 0f
 
         // finish -> results
         if (r.state == RaceState.FINISHED && screen == Screen.RACE && r.resultTimer > 2.2f) enterResults(r)
@@ -522,6 +542,15 @@ class SnowGame : ApplicationListener, RaceEvents {
             drawResults(tp)
         }
         endUi()
+    }
+
+    /** Keeps the chase camera out of tree crowns and above the snow. */
+    private fun fixCamera(p: Sled) {
+        val c = renderer.chase.pos
+        var n = 0
+        while (n < 8 && track.treeHit(c.x, c.z, 1.6f) != null) { c.x += (p.x - c.x) * 0.25f; c.z += (p.z - c.z) * 0.25f; n++ }
+        val g = track.heightAt(c.x, c.z) + 1.1f
+        if (c.y < g) c.y = g
     }
 
     private fun setPaused(v: Boolean) {
@@ -553,11 +582,87 @@ class SnowGame : ApplicationListener, RaceEvents {
             outcome = records.submit(me.time, if (r.player.bestLap == Float.MAX_VALUE) 0f else r.player.bestLap, r.player.trickScore, me.place)
         }
         screen = Screen.RESULTS
-        menuButtons = arrayListOf(
-            MenuButton({ "ЩЕ РАЗ" }) { sound.click(); startRace() },
-            MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); goMenu() },
-        )
+        standings = false
+        val c = champ
+        if (c != null) {
+            if (!c.applied) {
+                c.applied = true
+                for (row in rows) {
+                    val idx = Race.NAMES.indexOf(row.name)
+                    val gain = POINTS.getOrElse(row.place - 1) { 0 }
+                    if (idx >= 0) { c.gain[idx] = gain; c.points[idx] += gain }
+                }
+            }
+            menuButtons = arrayListOf(
+                MenuButton({ "ДАЛІ" }) { sound.click(); showStandings() },
+                MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); champ = null; goMenu() },
+            )
+        } else {
+            menuButtons = arrayListOf(
+                MenuButton({ "ЩЕ РАЗ" }) { sound.click(); startRace() },
+                MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); goMenu() },
+            )
+        }
         sound.finish()
+    }
+
+    private fun showStandings() {
+        val c = champ ?: return
+        standings = true
+        val last = c.round >= champTracks.size - 1
+        if (last) {
+            val best = c.points.indices.maxByOrNull { c.points[it] } ?: 0
+            if (best == 0) { recs[0].champs = recs[0].champs + 1 }
+            menuButtons = arrayListOf(MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); champ = null; goMenu() })
+        } else {
+            menuButtons = arrayListOf(
+                MenuButton({ "НАСТУПНА ГОНКА" }) {
+                    c.round++; c.applied = false; standings = false; chooseTrack(champTracks[c.round])
+                },
+                MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); champ = null; goMenu() },
+            )
+        }
+    }
+
+    private fun drawStandings(tp: Pair<Float, Float>?) {
+        val c = champ ?: return
+        font.rect(batch, 0f, 0f, sw.toFloat(), sh.toFloat(), Color(0f, 0.02f, 0.06f, 0.6f))
+        val last = c.round >= champTracks.size - 1
+        val s = ts(1.35f)
+        val t = ts(2.0f)
+        val title = if (last) "ПІДСУМКИ ЧЕМПІОНАТУ" else "ЧЕМПІОНАТ: ГОНКА ${c.round + 1} З ${champTracks.size}"
+        font.drawShadow(batch, title, sw / 2f - font.width(title, t) / 2f, sh * 0.89f, t, GOLD)
+        val order = c.points.indices.sortedByDescending { c.points[it] }
+        val pw = sh * 1.05f; val px = (sw - pw) / 2f
+        val line = s * 11f
+        val top = sh * 0.80f
+        font.round(batch, px, top - line * 7.4f, pw, line * 7.7f, sh * 0.03f, PANEL)
+        var y = top - line * 0.2f
+        font.draw(batch, "#", px + s * 6, y, s, GREY); font.draw(batch, "ГОНЩИК", px + s * 22, y, s, GREY)
+        font.drawRight(batch, "ЗА ГОНКУ", px + pw * 0.68f, y, s, GREY); font.drawRight(batch, "РАЗОМ", px + pw - s * 6, y, s, GREY)
+        y -= line * 1.1f
+        for ((i, idx) in order.withIndex()) {
+            val me = idx == 0
+            val col = if (me) GOLD else WHITE
+            if (me) font.round(batch, px + 6, y - s * 2, pw - 12, line, line * 0.3f, Color(0.3f, 0.5f, 0.9f, 0.45f))
+            font.draw(batch, "${i + 1}", px + s * 6, y, s, col)
+            font.draw(batch, Race.NAMES[idx], px + s * 22, y, s, col)
+            font.drawRight(batch, "+" + c.gain[idx], px + pw * 0.68f, y, s, col)
+            font.drawRight(batch, c.points[idx].toString(), px + pw - s * 6, y, s, col)
+            y -= line
+        }
+        if (last) {
+            val champName = if (order[0] == 0) "ВИ ЧЕМПІОН!" else "ЧЕМПІОН: " + Race.NAMES[order[0]]
+            font.drawCentered(batch, champName, sw / 2f, top - line * 8.8f, s * 1.5f, if ((time * 3).toInt() % 2 == 0) GOLD else WHITE)
+        }
+        val bw = sh * 0.55f; val bh = sh * 0.09f; val gap = sh * 0.03f
+        var bx = (sw - (menuButtons.size * bw + (menuButtons.size - 1) * gap)) / 2f
+        for (b in menuButtons) { b.w = bw; b.h = bh; b.x = bx; b.y = sh * 0.035f; bx += bw + gap }
+        for (b in ArrayList(menuButtons)) {
+            val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
+            drawMenuButton(b)
+            if (hot) { b.action(); break }
+        }
     }
 
     // ---- HUD -----------------------------------------------------------------------------------------
@@ -706,6 +811,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
 
     private fun drawResults(tp: Pair<Float, Float>?) {
+        if (standings) { drawStandings(tp); return }
         val rows = results ?: return
         font.rect(batch, 0f, 0f, sw.toFloat(), sh.toFloat(), Color(0f, 0.02f, 0.06f, 0.55f))
         val s = ts(1.25f)
