@@ -14,6 +14,9 @@ class Settings(private val prefs: Preferences) {
     var pixelated: Boolean
         get() = prefs.getBoolean("pixel", false)
         set(v) { prefs.putBoolean("pixel", v); prefs.flush() }
+    var lastTrack: Int
+        get() = prefs.getInteger("lastTrack", 0)
+        set(v) { prefs.putInteger("lastTrack", v); prefs.flush() }
     var vibration: Boolean
         get() = prefs.getBoolean("vibration", true)
         set(v) { prefs.putBoolean("vibration", v); prefs.flush() }
@@ -22,31 +25,32 @@ class Settings(private val prefs: Preferences) {
 class RaceEntry(val time: Float, val place: Int, val tricks: Int)
 
 /** Best lap, best race, best trick score and a top-5 table of race times. */
-class Records(private val prefs: Preferences) {
+class Records(private val prefs: Preferences, private val id: String = "") {
+    private fun k(name: String) = if (id.isEmpty()) name else "${id}_$name"
     companion object {
         const val TOP = 5
         fun open(): Preferences = Gdx.app.getPreferences("snowdrift_rush")
     }
 
     var bestLap: Float
-        get() = prefs.getFloat("bestLap", 0f)
-        private set(v) { prefs.putFloat("bestLap", v) }
+        get() = prefs.getFloat(k("bestLap"), 0f)
+        private set(v) { prefs.putFloat(k("bestLap"), v) }
     var bestRace: Float
-        get() = prefs.getFloat("bestRace", 0f)
-        private set(v) { prefs.putFloat("bestRace", v) }
+        get() = prefs.getFloat(k("bestRace"), 0f)
+        private set(v) { prefs.putFloat(k("bestRace"), v) }
     var bestTricks: Int
-        get() = prefs.getInteger("bestTricks", 0)
-        private set(v) { prefs.putInteger("bestTricks", v) }
+        get() = prefs.getInteger(k("bestTricks"), 0)
+        private set(v) { prefs.putInteger(k("bestTricks"), v) }
     var races: Int
-        get() = prefs.getInteger("races", 0)
-        private set(v) { prefs.putInteger("races", v) }
+        get() = prefs.getInteger(k("races"), 0)
+        private set(v) { prefs.putInteger(k("races"), v) }
     var wins: Int
-        get() = prefs.getInteger("wins", 0)
-        private set(v) { prefs.putInteger("wins", v) }
+        get() = prefs.getInteger(k("wins"), 0)
+        private set(v) { prefs.putInteger(k("wins"), v) }
 
     fun top(): List<RaceEntry> = (0 until TOP).mapNotNull { i ->
-        val t = prefs.getFloat("top${i}_time", 0f)
-        if (t <= 0f) null else RaceEntry(t, prefs.getInteger("top${i}_place", 6), prefs.getInteger("top${i}_tricks", 0))
+        val t = prefs.getFloat(k("top${i}_time"), 0f)
+        if (t <= 0f) null else RaceEntry(t, prefs.getInteger(k("top${i}_place"), 6), prefs.getInteger(k("top${i}_tricks"), 0))
     }
 
     class Outcome(val newBestLap: Boolean, val newBestRace: Boolean, val newBestTricks: Boolean, val rank: Int)
@@ -67,11 +71,11 @@ class Records(private val prefs: Preferences) {
         while (list.size > TOP) list.removeAt(list.size - 1)
         for (i in 0 until TOP) {
             if (i < list.size) {
-                prefs.putFloat("top${i}_time", list[i].time)
-                prefs.putInteger("top${i}_place", list[i].place)
-                prefs.putInteger("top${i}_tricks", list[i].tricks)
+                prefs.putFloat(k("top${i}_time"), list[i].time)
+                prefs.putInteger(k("top${i}_place"), list[i].place)
+                prefs.putInteger(k("top${i}_tricks"), list[i].tricks)
             } else {
-                prefs.putFloat("top${i}_time", 0f)
+                prefs.putFloat(k("top${i}_time"), 0f)
             }
         }
         prefs.flush()

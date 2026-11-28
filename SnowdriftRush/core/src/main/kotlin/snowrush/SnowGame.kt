@@ -13,7 +13,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class Screen { LOADING, MENU, SETTINGS, RECORDS, RACE, RESULTS }
+enum class Screen { LOADING, MENU, TRACKS, SETTINGS, RECORDS, RACE, RESULTS }
 
 /** An on-screen rectangular touch button. */
 class Pad(val id: Int, val label: String) {
@@ -44,8 +44,12 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     // ---- services ----
     private lateinit var settings: Settings
-    private lateinit var records: Records
+    private lateinit var recs: Array<Records>
+    private val records get() = recs[if (screen == Screen.RECORDS) recordsIdx else trackIdx]
     private lateinit var track: Track
+    private var trackIdx = 0
+    private var recordsIdx = 0
+    private val trackCache = arrayOfNulls<Track>(TrackDefs.ALL.size)
     private lateinit var renderer: Renderer
     private lateinit var font: PixelFont
     private lateinit var batch: SpriteBatch
@@ -90,6 +94,8 @@ class SnowGame : ApplicationListener, RaceEvents {
         p.vx = cos(p.heading) * speed; p.vz = sin(p.heading) * speed
         renderer.chase.snapTo(p)
     }
+    fun debugSetTrack(i: Int) { if (i != trackIdx) { chooseTrack(i); afterLoad = Screen.MENU } }
+    fun debugOpenTracks() { buildTracks() }
     fun debugOpenSettings() { buildSettings() }
     fun debugOpenRecords() { buildRecords() }
 
@@ -97,15 +103,16 @@ class SnowGame : ApplicationListener, RaceEvents {
     override fun create() {
         val prefs = Records.open()
         settings = Settings(prefs)
-        records = Records(prefs)
-        track = Track()
+        recs = Array(TrackDefs.ALL.size) { Records(prefs, TrackDefs.ALL[it].id) }
+        settings.lastTrack.let { if (it in TrackDefs.ALL.indices) trackIdx = it }
+        track = trackOf(trackIdx)
         renderer = Renderer(track, settings)
         renderer.create()
         font = PixelFont().also { it.build() }
         batch = SpriteBatch()
         sound = SoundEngine().also { it.start() }
         sound.enabled = settings.sound
-        menuRace = Race(track, 3, seed = 11L)
+        menuRace = Race(track, track.def.laps, seed = 11L)
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
         screen = Screen.LOADING
     }
@@ -134,7 +141,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         time += dt
         when (screen) {
             Screen.LOADING -> drawLoading()
-            Screen.MENU, Screen.SETTINGS, Screen.RECORDS -> updateMenu(dt)
+            Screen.MENU, Screen.TRACKS, Screen.SETTINGS, Screen.RECORDS -> updateMenu(dt)
             Screen.RACE, Screen.RESULTS -> updateRace(dt)
         }
         lastTouched = Gdx.input.isTouched
@@ -153,7 +160,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.rect(batch, bx, by, bw * renderer.loadProgress, sh * 0.04f, CYAN)
         endUi()
         if (renderer.loadStep()) {
-            if (afterLoad == Screen.SETTINGS) buildSettings() else buildMainMenu()
+            when (afterLoad) { Screen.SETTINGS -> buildSettings(); Screen.RACE -> startRace(); else -> buildMainMenu() }
             afterLoad = Screen.MENU
         }
     }
@@ -173,16 +180,37 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     private fun endUi() { batch.end() }
 
+    private fun trackOf(i: Int): Track = trackCache[i] ?: Track(TrackDefs.ALL[i]).also { trackCache[i] = it }
+
+    private fun chooseTrack(i: Int) {
+        sound.click()
+        if (i == trackIdx) { startRace(); return }
+        trackIdx = i
+        settings.lastTrack = i
+        track = trackOf(i)
+        renderer.setTrack(track)
+        menuRace = Race(track, track.def.laps, seed = 11L)
+        afterLoad = Screen.RACE
+        screen = Screen.LOADING
+    }
+
     // ================================================================================================
     // Menus
     // ================================================================================================
     private fun buildMainMenu() {
         screen = Screen.MENU
         menuButtons = arrayListOf(
-            MenuButton({ "ГОНКА" }) { sound.click(); startRace() },
+            MenuButton({ "ГОНКА" }) { sound.click(); buildTracks() },
             MenuButton({ "НАЛАШТУВАННЯ" }) { sound.click(); buildSettings() },
             MenuButton({ "РЕКОРДИ" }) { sound.click(); buildRecords() },
         )
+    }
+
+    private fun buildTracks() {
+        screen = Screen.TRACKS
+        menuButtons = ArrayList()
+        for (i in TrackDefs.ALL.indices) menuButtons.add(MenuButton({ TrackDefs.ALL[i].name }) { chooseTrack(i) })
+        menuButtons.add(MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() })
     }
 
     private fun buildSettings() {
@@ -203,7 +231,10 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     private fun buildRecords() {
         screen = Screen.RECORDS
-        menuButtons = arrayListOf(MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() })
+        menuButtons = arrayListOf(
+            MenuButton({ "ТРАСА: " + TrackDefs.ALL[recordsIdx].name }) { sound.click(); recordsIdx = (recordsIdx + 1) % TrackDefs.ALL.size },
+            MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() },
+        )
     }
 
     private fun layoutMenuButtons(top: Float, bw: Float, bh: Float, gap: Float, bottomAlign: Boolean = false) {
@@ -249,26 +280,55 @@ class SnowGame : ApplicationListener, RaceEvents {
                 font.drawShadow(batch, "ГОНКИ НА СНІГОХОДАХ", sw / 2f - font.width("ГОНКИ НА СНІГОХОДАХ", s * 1.3f) / 2f, ry - s * 12f, s * 1.3f, CYAN)
                 layoutMenuButtons(sh * 0.50f, sh * 0.62f, sh * 0.105f, sh * 0.03f)
             }
+            Screen.TRACKS -> {
+                font.drawShadow(batch, "ОБЕРІТЬ ТРАСУ", sw / 2f - font.width("ОБЕРІТЬ ТРАСУ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
+                val ch = sh * 0.17f
+                var y = sh * 0.80f
+                for ((i, b) in menuButtons.withIndex()) {
+                    b.w = sh * 0.95f; b.x = (sw - b.w) / 2f
+                    if (i < TrackDefs.ALL.size) { b.h = ch; b.y = y - ch; y -= ch + sh * 0.025f }
+                    else { b.h = sh * 0.09f; b.y = sh * 0.03f }
+                }
+            }
             Screen.SETTINGS -> {
                 font.drawShadow(batch, "НАЛАШТУВАННЯ", sw / 2f - font.width("НАЛАШТУВАННЯ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
                 layoutMenuButtons(sh * 0.78f, sh * 0.70f, sh * 0.095f, sh * 0.025f)
             }
             Screen.RECORDS -> {
                 drawRecords()
-                layoutMenuButtons(sh * 0.2f, sh * 0.5f, sh * 0.10f, 0f, true)
+                layoutMenuButtons(sh * 0.3f, sh * 0.62f, sh * 0.09f, sh * 0.02f, true)
+                menuButtons.last().w = sh * 0.5f; menuButtons.last().x = (sw - sh * 0.5f) / 2f
             }
             else -> {}
         }
         val tp = touchPoint()
         for (b in menuButtons) {
             val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
-            drawMenuButton(b)
+            val ti = menuButtons.indexOf(b)
+            if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else drawMenuButton(b)
             if (hot) { b.action(); break }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) && screen == Screen.MENU) { startRace() }
         font.drawRight(batch, "V1.0", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
         endUi()
+    }
+
+    private fun drawTrackCard(b: MenuButton, i: Int) {
+        val def = TrackDefs.ALL[i]
+        val s = ts(1.4f)
+        val sel = i == trackIdx
+        font.rect(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, if (sel) GOLD else Color(0.7f, 0.9f, 1f, 0.7f))
+        font.rect(batch, b.x, b.y, b.w, b.h, PANEL)
+        font.rect(batch, b.x, b.y + b.h * 0.5f, b.w, b.h * 0.5f, Color(0.15f, 0.3f, 0.5f, 0.35f))
+        val pad = b.h * 0.12f
+        font.draw(batch, def.name, b.x + pad, b.y + b.h - pad - font.height(s), s, WHITE)
+        font.draw(batch, def.desc, b.x + pad, b.y + b.h * 0.5f - font.height(s * 0.75f) / 2f, s * 0.75f, CYAN)
+        val rec = recs[i]
+        font.draw(batch, "КРАЩЕ КОЛО " + formatTime(rec.bestLap) + "   ${def.laps} КОЛА", b.x + pad, b.y + pad, s * 0.75f, GOLD)
+        val big = def.rampK.maxOrNull() ?: 1f
+        val jump = "СТРИБКИ: " + "*".repeat(((big - 0.5f) * 1.6f).toInt().coerceIn(1, 5))
+        font.drawRight(batch, jump, b.x + b.w - pad, b.y + b.h - pad - font.height(s * 0.75f), s * 0.75f, ORANGE)
     }
 
     private fun drawMenuButton(b: MenuButton) {
@@ -306,7 +366,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     // Race
     // ================================================================================================
     private fun startRace() {
-        val r = Race(track, 3)
+        val r = Race(track, track.def.laps)
         r.events = this
         race = r
         bot = null

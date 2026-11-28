@@ -122,7 +122,7 @@ interface RaceEvents : SledEvents {
 }
 
 /** Owns the six sleds and runs the whole race simulation with a fixed time step. */
-class Race(val track: Track, val laps: Int = 3, val seed: Long = System.nanoTime(), var events: RaceEvents? = null) {
+class Race(val track: Track, val laps: Int = track.def.laps, val seed: Long = System.nanoTime(), var events: RaceEvents? = null) {
     companion object {
         val NAMES = arrayOf("ТИ", "ВОВК", "ЛИСА", "ЯСЕН", "КРИГА", "БУРАН")
         val BODY = intArrayOf(0xE8401C, 0x2C6BE0, 0x2FA84F, 0xE8C21C, 0x8A3FD0, 0xE8E8F0)

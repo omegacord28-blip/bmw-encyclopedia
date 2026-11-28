@@ -115,8 +115,8 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
         for (i in 0..track.n) list.add(min(i * track.ds, track.length))
         for (r in track.ramps) {
             list.add(r.s0); list.add(r.sLip - 0.02f); list.add(r.sLip + 0.02f)
-            var s = r.s0 + Ramp.MOUND_START
-            while (s <= r.s0 + Ramp.MOUND_END) { list.add(s); s += 2f }
+            var s = r.s0 + r.moundStart
+            while (s <= r.s0 + r.moundEnd) { list.add(s); s += 2f }
         }
         var s = track.forkS0
         while (s <= track.forkS1) { list.add(s); s += 2f }
@@ -181,7 +181,7 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
             val sMid = (rows[r] + rows[r + 1]) * 0.5f
             val stripe = if ((floor(sMid / 4f).toInt() and 1) == 0) 1f else 0.965f
             val onRamp = track.ramps.any { sMid >= it.s0 && sMid <= it.sLip }
-            val onMound = track.ramps.any { sMid >= it.s0 + Ramp.MOUND_START && sMid <= it.sEnd }
+            val onMound = track.ramps.any { sMid >= it.s0 + it.moundStart && sMid <= it.sEnd }
             for (k in 0 until LAT - 1) {
                 val dm = (dd[r][k] + dd[r][k + 1] + dd[r + 1][k] + dd[r + 1][k + 1]) * 0.25f
                 val w0 = abs(dd[r][k + 1] - dd[r][k]) + abs(dd[r + 1][k + 1] - dd[r + 1][k])

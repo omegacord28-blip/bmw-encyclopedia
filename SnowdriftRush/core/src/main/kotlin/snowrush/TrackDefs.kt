@@ -1,0 +1,76 @@
+package snowrush
+
+/** Everything that makes one circuit different from another. Features are fractions of the lap. */
+class TrackDef(
+    val id: String,
+    val name: String,
+    val desc: String,
+    val control: FloatArray,        // closed Catmull-Rom loop, x,z pairs
+    val scale: Float,
+    val laps: Int,
+    val rampU: FloatArray,          // start of each ramp (fraction of the lap)
+    val rampK: FloatArray,          // size multiplier of each ramp (1 = classic)
+    val forkU: FloatArray? = null,  // start/end of the fork, or none
+    val patches: List<Patch> = emptyList(),
+    val noiseAmp: Float = 1f,       // terrain hilliness
+    val noisePhase: Float = 0f,
+    val rollerAmp: Float = 0.9f,
+)
+
+object TrackDefs {
+    private fun pts(vararg p: Int) = FloatArray(p.size) { p[it].toFloat() }
+
+    val CLASSIC = TrackDef(
+        id = "", name = "КЛАСИКА", desc = "ПАГОРБИ, РОЗВИЛКА, 5 ТРАМПЛІНІВ",
+        control = floatArrayOf(
+            0f, 0f, 160f, -6f, 320f, -30f, 450f, -110f, 520f, -230f, 480f, -350f, 360f, -410f,
+            250f, -380f, 190f, -290f, 110f, -250f, 20f, -300f, -70f, -390f, -190f, -420f,
+            -300f, -360f, -340f, -240f, -300f, -130f, -200f, -60f, -100f, -20f,
+        ),
+        scale = 0.8f, laps = 3,
+        rampU = floatArrayOf(0.04f, 0.16f, 0.29f, 0.55f, 0.82f),
+        rampK = floatArrayOf(1f, 1f, 1f, 1f, 1f),
+        forkU = floatArrayOf(0.88f, 0.965f),
+        patches = listOf(
+            Patch(0.09f, 0.125f, Surface.ICE, 0),
+            Patch(0.70f, 0.74f, Surface.ICE, 0),
+            Patch(0.36f, 0.40f, Surface.DEEP, -1),
+            Patch(0.605f, 0.625f, Surface.DEEP, 0),
+            Patch(0.755f, 0.79f, Surface.DEEP, 1),
+        ),
+    )
+
+    val BIG_AIR = TrackDef(
+        id = "bigair", name = "ВЕЛИКИЙ СТРИБОК", desc = "ДОВГІ ПРЯМІ І ВЕЛИЧЕЗНІ ТРАМПЛІНИ",
+        control = pts(0, 0, 175, 0, 350, 0, 525, 0, 700, 0, 800, -70, 830, -180, 770, -270, 670, -320, 500, -320,
+            330, -320, 160, -320, 40, -290, -50, -220, -80, -120, -60, -40),
+        scale = 0.9f, laps = 3,
+        rampU = floatArrayOf(0.05f, 0.14f, 0.22f, 0.57f, 0.68f),
+        rampK = floatArrayOf(1.6f, 1.9f, 2.2f, 2.0f, 2.4f),
+        patches = listOf(
+            Patch(0.35f, 0.40f, Surface.ICE, 0),
+            Patch(0.42f, 0.46f, Surface.DEEP, -1),
+            Patch(0.84f, 0.88f, Surface.ICE, 0),
+            Patch(0.91f, 0.94f, Surface.DEEP, 1),
+        ),
+        noiseAmp = 0.55f, noisePhase = 2.1f, rollerAmp = 0.5f,
+    )
+
+    val CANYON = TrackDef(
+        id = "canyon", name = "КРИЖАНИЙ КАНЬЙОН", desc = "ЛІД, КРУТІ ПАГОРБИ, МЕГА-СТРИБКИ",
+        control = pts(0, 0, 150, 0, 300, 0, 450, 0, 560, -70, 580, -170, 520, -260, 400, -300, 330, -230, 250, -170,
+            160, -230, 90, -310, -20, -330, -110, -270, -130, -160, -90, -60),
+        scale = 1.2f, laps = 2,
+        rampU = floatArrayOf(0.03f, 0.12f),
+        rampK = floatArrayOf(2.6f, 2.8f),
+        patches = listOf(
+            Patch(0.26f, 0.36f, Surface.ICE, 0),
+            Patch(0.40f, 0.45f, Surface.DEEP, 0),
+            Patch(0.56f, 0.68f, Surface.ICE, 0),
+            Patch(0.80f, 0.85f, Surface.DEEP, -1),
+        ),
+        noiseAmp = 1.25f, noisePhase = 4.0f, rollerAmp = 1.1f,
+    )
+
+    val ALL = listOf(CLASSIC, BIG_AIR, CANYON)
+}

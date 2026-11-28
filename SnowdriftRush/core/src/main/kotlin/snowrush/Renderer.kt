@@ -71,7 +71,7 @@ class ChaseCam {
     }
 }
 
-class Renderer(private val track: Track, private val settings: Settings) : Disposable {
+class Renderer(private var track: Track, private val settings: Settings) : Disposable {
     companion object {
         const val FOG_NEAR = 55f
         const val FOG_FAR = 215f
@@ -188,6 +188,8 @@ void main() {
         trailMesh = Mesh(false, 1400 * 6, 0, Geo.ATTRS)
         blit = SpriteBatch()
     }
+
+    fun setTrack(t: Track) { track = t; rebuildWorld() }
 
     /** Rebuilds the scenery after the graphics mode changed (PS1 flat <-> modern smooth). */
     fun rebuildWorld() {

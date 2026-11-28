@@ -34,7 +34,7 @@ object ShotLauncher {
         var started = false
         val wrapper = object : ApplicationListener by game {
             override fun render() {
-                if (frame == 0) game.debugSetPixel(pixel)
+                if (frame == 0) { game.debugSetPixel(pixel); game.debugSetTrack((System.getenv("TRACK") ?: "0").toInt()) }
                 game.render()
                 frame++
                 val rc = game.currentRace
@@ -44,9 +44,9 @@ object ShotLauncher {
                 }
                 if (game.currentScreen == Screen.MENU && !started && frame == 30) {
                     take(dir, "menu", w, h)
-                    game.debugOpenSettings()
-                } else if (game.currentScreen == Screen.SETTINGS && !started && frame == 40) {
-                    take(dir, "settings", w, h)
+                    game.debugOpenTracks()
+                } else if (game.currentScreen == Screen.TRACKS && !started && frame == 40) {
+                    take(dir, "tracks", w, h)
                     game.debugOpenRecords()
                 } else if (game.currentScreen == Screen.RECORDS && !started && frame == 50) {
                     take(dir, "records", w, h)

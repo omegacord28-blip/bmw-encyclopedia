@@ -23,28 +23,26 @@ class TrackPos {
 /** Static, circular rock that blocks sleds. */
 class Rock(val x: Float, val z: Float, val r: Float)
 
-/** A take-off ramp followed by a landing mound. */
-class Ramp(val s0: Float) {
-    companion object {
-        const val UP = 11f          // length of the take-off slope
-        const val HEIGHT = 2.4f
-        const val MOUND_START = 26f
-        const val MOUND_PEAK = 34f
-        const val MOUND_END = 58f
-        const val MOUND_H = 1.5f
-    }
+/** A take-off ramp followed by a landing mound; [k] scales every dimension (1 = classic size). */
+class Ramp(val s0: Float, val k: Float = 1f) {
+    val up = 11f * k              // length of the take-off slope
+    val height = 2.4f * k
+    val moundStart = 26f * k
+    val moundPeak = 34f * k
+    val moundEnd = 58f * k
+    val moundH = 1.5f * k
 
-    val sLip get() = s0 + UP
-    val sEnd get() = s0 + MOUND_END
+    val sLip get() = s0 + up
+    val sEnd get() = s0 + moundEnd
 
     fun profile(s: Float): Float {
         val r = s - s0
         return when {
             r < 0f -> 0f
-            r <= UP -> HEIGHT * r / UP
-            r < MOUND_START -> 0f
-            r < MOUND_PEAK -> MOUND_H * smooth((r - MOUND_START) / (MOUND_PEAK - MOUND_START))
-            r < MOUND_END -> MOUND_H * (1f - smooth((r - MOUND_PEAK) / (MOUND_END - MOUND_PEAK)))
+            r <= up -> height * r / up
+            r < moundStart -> 0f
+            r < moundPeak -> moundH * smooth((r - moundStart) / (moundPeak - moundStart))
+            r < moundEnd -> moundH * (1f - smooth((r - moundPeak) / (moundEnd - moundPeak)))
             else -> 0f
         }
     }
@@ -61,7 +59,7 @@ fun smooth(x: Float): Float {
  * The circuit: a closed Catmull-Rom loop resampled at constant spacing.
  * All gameplay (physics, AI, rendering) queries the same analytic height / surface functions.
  */
-class Track {
+class Track(val def: TrackDef = TrackDefs.CLASSIC) {
     companion object {
         const val STEP = 4f
         const val HW0 = 8.5f            // normal half width of the road
@@ -70,13 +68,6 @@ class Track {
         const val ROW_PAD = 8f          // detailed strip extends this far beyond the road edge
         const val ROLLER_PERIODS = 39f  // integer => the bumps are periodic over the lap
         const val BLEND_END = 34f       // distance beyond the edge where terrain becomes pure noise
-
-        private const val SCALE = 0.8f
-        private val CONTROL = floatArrayOf(
-            0f, 0f, 160f, -6f, 320f, -30f, 450f, -110f, 520f, -230f, 480f, -350f, 360f, -410f,
-            250f, -380f, 190f, -290f, 110f, -250f, 20f, -300f, -70f, -390f, -190f, -420f,
-            -300f, -360f, -340f, -240f, -300f, -130f, -200f, -60f, -100f, -20f,
-        )
     }
 
     // ---- centre line samples -------------------------------------------------------------
@@ -104,6 +95,7 @@ class Track {
 
     init {
         // 1. dense Catmull-Rom points
+        val CONTROL = def.control; val SCALE = def.scale
         val cp = CONTROL.size / 2
         val dense = ArrayList<FloatArray>()
         val sub = 40
@@ -161,16 +153,10 @@ class Track {
         minX = cx.min(); maxX = cx.max(); minZ = cz.min(); maxZ = cz.max()
 
         // 3. features
-        ramps = listOf(0.04f, 0.16f, 0.29f, 0.55f, 0.82f).map { Ramp(it * length) }
-        forkS0 = 0.88f * length
-        forkS1 = 0.965f * length
-        patches = listOf(
-            Patch(0.09f, 0.125f, Surface.ICE, 0),
-            Patch(0.70f, 0.74f, Surface.ICE, 0),
-            Patch(0.36f, 0.40f, Surface.DEEP, -1),
-            Patch(0.605f, 0.625f, Surface.DEEP, 0),
-            Patch(0.755f, 0.79f, Surface.DEEP, 1),
-        )
+        ramps = def.rampU.indices.map { Ramp(def.rampU[it] * length, def.rampK[it]) }
+        forkS0 = if (def.forkU != null) def.forkU[0] * length else -1f
+        forkS1 = if (def.forkU != null) def.forkU[1] * length else -1f
+        patches = def.patches
 
         // 4. terrain under the centre line follows the global noise field, lightly smoothed
         val raw = FloatArray(n) { terrainNoise(cx[it], cz[it]) }
@@ -194,7 +180,7 @@ class Track {
             s += 5f
         }
         // tip boulders
-        for (sTip in floatArrayOf(forkS0 + 0.30f * (forkS1 - forkS0) - 3f, forkS1 - 0.30f * (forkS1 - forkS0) + 3f)) {
+        if (def.forkU != null) for (sTip in floatArrayOf(forkS0 + 0.30f * (forkS1 - forkS0) - 3f, forkS1 - 0.30f * (forkS1 - forkS0) + 3f)) {
             rocks.add(Rock(xAt(sTip, 0f), zAt(sTip, 0f), 2.8f))
         }
     }
@@ -261,13 +247,13 @@ class Track {
 
     // ---- terrain --------------------------------------------------------------------------
     fun terrainNoise(x: Float, z: Float): Float =
-        6.3f * sin(x * 0.0125f + 1.3f) * sin(z * 0.0105f + 1.9f) +
-            3.5f * sin(x * 0.027f + z * 0.021f + 2.0f) +
-            1.5f * sin(x * 0.052f - z * 0.047f + 0.7f) + 6f
+        def.noiseAmp * (6.3f * sin(x * 0.0125f + 1.3f + def.noisePhase) * sin(z * 0.0105f + 1.9f) +
+            3.5f * sin(x * 0.027f + z * 0.021f + 2.0f - def.noisePhase) +
+            1.5f * sin(x * 0.052f - z * 0.047f + 0.7f)) + 6f
 
     private fun baseAt(s: Float): Float {
         val w = wrap(s); val i = segOf(w); val t = w / ds - i
-        val rollerAmp = 0.9f * max(0f, sin(2f * PI.toFloat() * w / length * 3f + 1f))
+        val rollerAmp = def.rollerAmp * max(0f, sin(2f * PI.toFloat() * w / length * 3f + 1f))
         val rollers = rollerAmp * sin(2f * PI.toFloat() * w / length * ROLLER_PERIODS)
         return baseH[i] + (baseH[(i + 1) % n] - baseH[i]) * t + rollers
     }
