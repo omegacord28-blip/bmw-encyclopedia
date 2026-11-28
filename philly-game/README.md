@@ -13,7 +13,8 @@ No third-party game names, logos or assets.
 | 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | done |
 | 4 | Pedestrians, minimap with street names, day/night | done |
 | 5 | Missions: delivery, timed races | done |
-| 6 | Navigation: turn-by-turn routing with Dijkstra, minimap click to set destination | **done (this commit)** |
+| 6 | Navigation: turn-by-turn routing with Dijkstra, minimap click to set destination | done |
+| 7 | Sound: engine (pitch-modulated), music, ambient hum (all synth) | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -60,6 +61,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_stage6.gd     # route planning, guidance, destination
+godot --headless -s tests/smoke_stage7.gd     # audio generation, engine sound, music
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -107,6 +109,18 @@ Two offers are always on the map near you (3D light columns + minimap dots, both
   showing the next turn and distance. "Destination reached" toast plays when you arrive. Single-tap only; double-tap and
   hold are ignored.
 - Not done: route visualization on the minimap (needs graph reference in Minimap), re-route on missed turns, voice/haptic.
+
+## Sound (stage 7)
+
+- `AudioGenerator`: Procedurally generate all audio on-the-fly using `AudioStreamWAV`. No external sound files needed.
+  - `synth_engine_loop(duration)`: low frequency (80 Hz base + harmonics + noise) for engine rumble. Loops on demand.
+  - `synth_music_loop(duration)`: simple melodic loop (C major scale: C E G A G E).
+  - `synth_ambient_hum(duration)`: 3-tone ambient hum (55/110/220 Hz) for city background.
+- `SoundManager`: manages 3 `AudioStreamPlayer`s (engine, music, ambient).
+  - Engine pitch scaled by car speed: `0.6 + speed / 60` (idle to 1.4 at 60 km/h).
+  - Engine volume -80 dB (silent) → -16 + clamp(speed / 40, 0, 14) dB (loud at high speed).
+  - Music and ambient loop independently; all 3 layers mix into Master bus.
+- Not done: UI sounds (button clicks, mission alerts), dynamic ambient mixing (less traffic at night), music variation.
 
 ## Physics notes
 
