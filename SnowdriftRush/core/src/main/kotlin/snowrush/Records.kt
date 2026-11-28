@@ -11,9 +11,11 @@ class Settings(private val prefs: Preferences) {
     var sound: Boolean
         get() = prefs.getBoolean("sound", true)
         set(v) { prefs.putBoolean("sound", v); prefs.flush() }
-    var pixelated: Boolean
-        get() = prefs.getBoolean("pixel", false)
-        set(v) { prefs.putBoolean("pixel", v); prefs.flush() }
+    /** The old PS1 look is gone: always false (kept so old code paths compile). */
+    val pixelated: Boolean get() = false
+    var quality: Int
+        get() = prefs.getInteger("quality", 0)
+        set(v) { prefs.putInteger("quality", v); prefs.flush() }
     var lastTrack: Int
         get() = prefs.getInteger("lastTrack", 0)
         set(v) { prefs.putInteger("lastTrack", v); prefs.flush() }

@@ -4,6 +4,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Mesh
+import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.PerspectiveCamera
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
@@ -73,64 +74,29 @@ class ChaseCam {
 
 class Renderer(private var track: Track, private val settings: Settings) : Disposable {
     companion object {
+        const val SNOW_COUNT = 520
         const val FOG_NEAR = 55f
         const val FOG_FAR = 215f
         val FOG = floatArrayOf(0.78f, 0.86f, 0.93f)
-        const val PS1_HEIGHT = 240
-        const val SNOW_COUNT = 320
-
-        private const val VERT = """
-attribute vec3 a_position;
-attribute vec3 a_normal;
-attribute vec4 a_color;
-uniform mat4 u_proj;
-uniform mat4 u_model;
-uniform vec2 u_fog;
-uniform vec2 u_snap;
-uniform vec3 u_sunDir;
-uniform vec3 u_sunCol;
-uniform vec3 u_ambSky;
-uniform vec3 u_ambGnd;
-varying vec4 v_color;
-varying float v_fog;
-void main() {
-    vec4 p = u_proj * (u_model * vec4(a_position, 1.0));
-    if (u_snap.x > 0.0 && p.w > 0.01) {
-        vec2 ndc = p.xy / p.w;
-        vec2 px = floor((ndc * 0.5 + 0.5) * u_snap + 0.5);
-        p.xy = ((px / u_snap) * 2.0 - 1.0) * p.w;
-    }
-    gl_Position = p;
-    v_fog = clamp((p.w - u_fog.x) / (u_fog.y - u_fog.x), 0.0, 1.0);
-    vec3 col = a_color.rgb;
-    vec3 n = (u_model * vec4(a_normal, 0.0)).xyz;
-    float nl = length(n);
-    if (nl > 0.1) {
-        n /= nl;
-        float d = max(dot(n, u_sunDir), 0.0);
-        vec3 amb = mix(u_ambGnd, u_ambSky, n.y * 0.5 + 0.5);
-        col = min(col * (amb + u_sunCol * d), vec3(1.0));
-    }
-    v_color = vec4(col, a_color.a);
-}
-"""
-        private const val FRAG = """
-#ifdef GL_ES
-precision mediump float;
-#endif
-uniform vec3 u_fogColor;
-varying vec4 v_color;
-varying float v_fog;
-void main() {
-    gl_FragColor = vec4(mix(v_color.rgb, u_fogColor, v_fog), v_color.a);
-}
-"""
     }
 
     lateinit var shader: ShaderProgram
-    var world = World(track, !settings.pixelated)
+    var world = World(track, true)
         private set
-    private val sun = floatArrayOf(-0.38f, 0.82f, 0.43f)
+    private lateinit var shDepth: ShaderProgram
+    private lateinit var shSky: ShaderProgram
+    private lateinit var texSnow: Texture
+    private lateinit var texIce: Texture
+    private lateinit var texGlint: Texture
+    private var post: PostFx? = null
+    private var shadowMap: ShadowMap? = null
+    private val lightCam = OrthographicCamera(1f, 1f)
+    private val lightVP = Matrix4()
+    private val focus = Vector3()
+    private val quality get() = Quality.values()[settings.quality.coerceIn(0, Quality.values().size - 1)]
+    // low winter sun: long shadows, warm light
+    private val sun = floatArrayOf(-0.58f, 0.52f, 0.46f).let { v -> val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); floatArrayOf(v[0] / l, v[1] / l, v[2] / l) }
+    private val SHADOW_R = 95f
     private var stage = 0
     var ready = false
     val cam = PerspectiveCamera(62f, 16f, 9f)
@@ -142,10 +108,6 @@ void main() {
     private var shadow: Mesh? = null
     private var sky: Mesh? = null
     private var mountains: Mesh? = null
-    private var fbo: FrameBuffer? = null
-    private var fboW = 0; private var fboH = 0
-    private var blit: SpriteBatch? = null
-    private var lastPixel = true
     private var snowMesh: Mesh? = null
     private var trailMesh: Mesh? = null
     private class Trail { var x0 = 0f; var z0 = 0f; var x1 = 0f; var z1 = 0f; var y = 0f; var age = 99f }
@@ -176,8 +138,21 @@ void main() {
 
     fun create() {
         ShaderProgram.pedantic = false
-        shader = ShaderProgram(VERT, FRAG)
-        check(shader.isCompiled) { "shader: " + shader.log }
+        shader = ShaderProgram(Shaders.MAIN_VERT, Shaders.MAIN_FRAG)
+        check(shader.isCompiled) { "main shader: " + shader.log }
+        shDepth = ShaderProgram(Shaders.DEPTH_VERT, Shaders.DEPTH_FRAG)
+        check(shDepth.isCompiled) { "depth shader: " + shDepth.log }
+        shSky = ShaderProgram(Shaders.SKY_VERT, Shaders.SKY_FRAG)
+        check(shSky.isCompiled) { "sky shader: " + shSky.log }
+        fun tex(name: String, mip: Boolean): Texture {
+            val t = Texture(Gdx.files.internal(name), mip)
+            t.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat)
+            if (mip) { t.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear); try { t.setAnisotropicFilter(8f) } catch (_: Throwable) {} }
+            else t.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+            return t
+        }
+        texSnow = tex("snow.png", true); texIce = tex("ice.png", true); texGlint = tex("glint.png", false)
+        post = PostFx()
         sledMeshes = Array(Race.NAMES.size) { buildSled(Race.BODY[it], Race.SUIT[it]) }
         flame = buildFlame()
         shadow = buildShadow()
@@ -186,7 +161,6 @@ void main() {
         pMesh = Mesh(false, particles.size * 6, 0, Geo.ATTRS)
         snowMesh = Mesh(false, SNOW_COUNT * 6, 0, Geo.ATTRS)
         trailMesh = Mesh(false, 1400 * 6, 0, Geo.ATTRS)
-        blit = SpriteBatch()
     }
 
     fun setTrack(t: Track) { track = t; rebuildWorld() }
@@ -194,7 +168,7 @@ void main() {
     /** Rebuilds the scenery after the graphics mode changed (PS1 flat <-> modern smooth). */
     fun rebuildWorld() {
         world.dispose()
-        world = World(track, !settings.pixelated)
+        world = World(track, true)
         stage = 0
         ready = false
         sky?.dispose(); sky = buildSky()
@@ -310,60 +284,18 @@ void main() {
         return g.toMesh()
     }
 
+    /** Plain dome: the sky shader paints it (gradient, sun, clouds) from the view direction. */
     private fun buildSky(): Mesh? {
         val g = Geo(); g.lit = false
-        val modern = !settings.pixelated
-        val ring = arrayOf(
-            floatArrayOf(-0.5f, 0.78f, 0.86f, 0.93f),
-            floatArrayOf(0.0f, 0.80f, 0.87f, 0.93f),
-            floatArrayOf(0.18f, 0.68f, 0.81f, 0.94f),
-            floatArrayOf(0.45f, 0.52f, 0.70f, 0.92f),
-            floatArrayOf(0.85f, 0.38f, 0.58f, 0.88f),
-            floatArrayOf(1.55f, 0.28f, 0.47f, 0.82f),
-        )
-        val seg = if (modern) 32 else 20; val rad = 3000f
-        for (k in 0 until ring.size - 1) for (i in 0 until seg) {
+        val seg = 32; val rings = 14; val rad = 3000f
+        for (k in 0 until rings) for (i in 0 until seg) {
+            val e0 = -0.35f + (PI.toFloat() / 2f + 0.35f) * k / rings; val e1 = -0.35f + (PI.toFloat() / 2f + 0.35f) * (k + 1) / rings
             val a0 = i * 2f * PI.toFloat() / seg; val a1 = (i + 1) * 2f * PI.toFloat() / seg
-            val e0 = ring[k][0]; val e1 = ring[k + 1][0]
             fun p(a: Float, e: Float) = floatArrayOf(cos(a) * cos(e) * rad, sin(e) * rad, sin(a) * cos(e) * rad)
             val p00 = p(a0, e0); val p10 = p(a1, e0); val p01 = p(a0, e1); val p11 = p(a1, e1)
-            val c0 = ring[k]; val c1 = ring[k + 1]
-            if (modern) {
-                // smooth vertical gradient, warm glow towards the sun
-                fun col(c: FloatArray, a: Float): FloatArray {
-                    val dir = cos(a) * sun[0] + sin(a) * sun[2]
-                    val glow = max(0f, dir).let { it * it * it } * max(0f, 1f - c[0].coerceAtLeast(0f) * 0.2f)
-                    val k2 = if (c === ring[0] || c === ring[1]) 1f else 0.5f
-                    return floatArrayOf(c[1] + glow * 0.18f * k2, c[2] + glow * 0.10f * k2, c[3] - glow * 0.02f * k2)
-                }
-                val v00 = col(c0, a0); val v10 = col(c0, a1); val v01 = col(c1, a0); val v11 = col(c1, a1)
-                g.triVC(p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], p11[0], p11[1], p11[2], v00 + v10 + v11)
-                g.triVC(p00[0], p00[1], p00[2], p11[0], p11[1], p11[2], p01[0], p01[1], p01[2], v00 + v11 + v01)
-            } else {
-                val cr = (c0[1] + c1[1]) / 2f; val cg = (c0[2] + c1[2]) / 2f; val cb = (c0[3] + c1[3]) / 2f
-                g.tri2(p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], p11[0], p11[1], p11[2], cr, cg, cb)
-                g.tri2(p00[0], p00[1], p00[2], p11[0], p11[1], p11[2], p01[0], p01[1], p01[2], cr, cg, cb)
-            }
+            g.tri2(p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], p11[0], p11[1], p11[2], 1f, 1f, 1f)
+            g.tri2(p00[0], p00[1], p00[2], p11[0], p11[1], p11[2], p01[0], p01[1], p01[2], 1f, 1f, 1f)
         }
-        // the sun: bright disc with a soft halo (blended)
-        val sl = sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2])
-        val dx = sun[0] / sl; val dy = sun[1] / sl; val dz = sun[2] / sl
-        // basis perpendicular to the sun direction
-        var ux = -dz; var uy = 0f; var uz = dx
-        val ul = sqrt(ux * ux + uz * uz); ux /= ul; uz /= ul
-        val vx = dy * uz - dz * uy; val vy = dz * ux - dx * uz; val vz = dx * uy - dy * ux
-        val cx = dx * 2900f; val cy = dy * 2900f; val cz = dz * 2900f
-        fun disc(r: Float, cr: Float, cg: Float, cb: Float, a: Float) {
-            val n = 14
-            for (i in 0 until n) {
-                val t0 = i * 2f * PI.toFloat() / n; val t1 = (i + 1) * 2f * PI.toFloat() / n
-                val x0 = cx + (ux * cos(t0) + vx * sin(t0)) * r; val y0 = cy + (uy * cos(t0) + vy * sin(t0)) * r; val z0 = cz + (uz * cos(t0) + vz * sin(t0)) * r
-                val x1 = cx + (ux * cos(t1) + vx * sin(t1)) * r; val y1 = cy + (uy * cos(t1) + vy * sin(t1)) * r; val z1 = cz + (uz * cos(t1) + vz * sin(t1)) * r
-                g.tri2(cx, cy, cz, x0, y0, z0, x1, y1, z1, cr, cg, cb, a)
-            }
-        }
-        if (modern) disc(520f, 1f, 0.92f, 0.75f, 0.18f)
-        disc(if (modern) 210f else 150f, 1f, 0.97f, 0.85f, 1f)
         return g.toMesh()
     }
 
@@ -533,7 +465,7 @@ void main() {
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
-    private fun drawSnow(time: Float) {
+    private fun drawSnow(time: Float, q: Quality) {
         val right = tmpV.set(cam.direction).crs(cam.up).nor()
         val rx = right.x; val ry = right.y; val rz = right.z
         val ux = cam.up.x; val uy = cam.up.y; val uz = cam.up.z
@@ -541,7 +473,8 @@ void main() {
         val sz = if (settings.pixelated) 0.16f else 0.075f
         val bits = Color.toFloatBits(1f, 1f, 1f, if (settings.pixelated) 0.9f else 0.75f)
         var o = 0
-        for (i in 0 until SNOW_COUNT) {
+        val flakes = min(SNOW_COUNT, q.flakes)
+        for (i in 0 until flakes) {
             val h1 = (i * 0.6180339f) % 1f; val h2 = (i * 0.7548776f + 0.3f) % 1f; val h3 = (i * 0.5698403f + 0.7f) % 1f
             var x = (h1 * box + time * 1.6f + sin(time * 0.7f + i) * 0.6f) % box
             var z = (h3 * box - time * 0.8f) % box
@@ -555,11 +488,11 @@ void main() {
             v(px - rx * sz, py - ry * sz, pz - rz * sz); v(px + rx * sz, py + ry * sz, pz + rz * sz); v(px + ux * sz * 2f, py + uy * sz * 2f, pz + uz * sz * 2f)
             v(px - rx * sz, py - ry * sz, pz - rz * sz); v(px + ux * sz * 2f, py + uy * sz * 2f, pz + uz * sz * 2f); v(px + rx * sz, py + ry * sz, pz + rz * sz)
         }
-        snowMesh!!.setVertices(snowData, 0, SNOW_COUNT * 6 * Geo.STRIDE)
+        snowMesh!!.setVertices(snowData, 0, flakes * 6 * Geo.STRIDE)
         setModel(ident)
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glDepthMask(false)
-        snowMesh!!.render(shader, GL20.GL_TRIANGLES, 0, SNOW_COUNT * 6)
+        snowMesh!!.render(shader, GL20.GL_TRIANGLES, 0, flakes * 6)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
@@ -572,40 +505,93 @@ void main() {
         skyCam.viewportWidth = w.toFloat(); skyCam.viewportHeight = h.toFloat()
     }
 
-    private fun ensureTarget(sw: Int, sh: Int) {
-        val pixel = settings.pixelated
-        if (!pixel) {
-            fbo?.dispose(); fbo = null
-            fboW = sw; fboH = sh
-            return
-        }
-        val th = PS1_HEIGHT
-        val tw = max(64, Math.round(th * sw / sh.toFloat()))
-        if (fbo == null || fboW != tw || fboH != th) {
-            fbo?.dispose()
-            fbo = FrameBuffer(Pixmap.Format.RGBA8888, tw, th, true)
-            fbo!!.colorBufferTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
-            fboW = tw; fboH = th
-        }
-        lastPixel = true
+    // ---- frame --------------------------------------------------------------------------------------------
+    private fun lin(c: Float) = Math.pow(c.toDouble(), 2.2).toFloat()
+
+    private fun setLighting(world: Boolean, shadowOn: Boolean, camPos: Vector3, fogNear: Float, fogDensity: Float) {
+        val sh = shader
+        sh.bind()
+        sh.setUniformf("u_cam", camPos.x, camPos.y, camPos.z)
+        sh.setUniformf("u_sunDir", sun[0], sun[1], sun[2])
+        sh.setUniformf("u_sunCol", 2.9f, 2.35f, 1.75f)
+        sh.setUniformf("u_ambSky", 0.40f, 0.56f, 1.00f)
+        sh.setUniformf("u_ambGnd", 0.30f, 0.36f, 0.48f)
+        sh.setUniformf("u_fogColor", lin(0.66f), lin(0.80f), lin(0.95f))
+        sh.setUniformf("u_fogSun", lin(0.95f), lin(0.82f), lin(0.64f))
+        sh.setUniformf("u_fog", fogNear, fogDensity)
+        sh.setUniformf("u_world", if (world) 1f else 0f)
+        sh.setUniformf("u_shadowOn", if (shadowOn) 1f else 0f)
+        sh.setUniformf("u_shadowTexel", 1f / max(1, shadowMap?.size ?: 1024))
+        sh.setUniformf("u_exposure", 0.52f)
+        sh.setUniformMatrix("u_lightVP", lightVP)
+        texSnow.bind(0); sh.setUniformi("u_snowTex", 0)
+        texIce.bind(1); sh.setUniformi("u_iceTex", 1)
+        texGlint.bind(2); sh.setUniformi("u_glintTex", 2)
+        (shadowMap?.texture ?: texGlint).bind(3); sh.setUniformi("u_shadowTex", 3)
+        Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
     }
 
-    /** Renders the 3D scene (and blits it to the screen). Camera must have been positioned before. */
-    fun render(race: Race, sw: Int, sh: Int, time: Float) {
-        ensureTarget(sw, sh)
-        val f = fbo
-        if (f != null) { f.begin() } else Gdx.gl.glViewport(0, 0, sw, sh)
-        val vw = if (f != null) fboW else sw; val vh = if (f != null) fboH else sh
+    private fun renderShadows(race: Race) {
+        val q = quality
+        if (shadowMap?.size != q.shadowSize) { shadowMap?.dispose(); shadowMap = ShadowMap(q.shadowSize) }
+        val sm = shadowMap!!
+        val R = SHADOW_R
+        focus.set(cam.position.x + cam.direction.x * 38f, cam.position.y - 2f, cam.position.z + cam.direction.z * 38f)
+        lightCam.viewportWidth = 2f * R; lightCam.viewportHeight = 2f * R
+        lightCam.near = 1f; lightCam.far = 520f
+        lightCam.up.set(0f, 1f, 0f)
+        lightCam.direction.set(-sun[0], -sun[1], -sun[2])
+        lightCam.position.set(focus.x + sun[0] * 250f, focus.y + sun[1] * 250f, focus.z + sun[2] * 250f)
+        lightCam.update()
+        // snap the focus to the texel grid so shadows do not shimmer while moving
+        tmpV.set(focus).prj(lightCam.combined)
+        val texel = 2f / sm.size
+        val sx = Math.round(tmpV.x / texel) * texel - tmpV.x
+        val sy = Math.round(tmpV.y / texel) * texel - tmpV.y
+        val right = Vector3(lightCam.direction).crs(lightCam.up).nor()
+        val upv = Vector3(right).crs(lightCam.direction).nor()
+        lightCam.position.mulAdd(right, -sx * R).mulAdd(upv, -sy * R)
+        lightCam.update()
+        lightVP.set(lightCam.combined)
 
-        cam.viewportWidth = vw.toFloat(); cam.viewportHeight = vh.toFloat()
+        sm.fbo.begin()
+        Gdx.gl.glClearColor(1f, 1f, 1f, 1f)
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glDepthFunc(GL20.GL_LEQUAL)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+        Gdx.gl.glCullFace(GL20.GL_FRONT)
+        shDepth.bind()
+        shDepth.setUniformMatrix("u_lightVP", lightVP)
+        shDepth.setUniformMatrix("u_model", ident)
+        world.draw(shDepth, focus.x, focus.z, 0f, 0f, R * 1.5f)
+        for (s in race.sleds) {
+            val dx = s.x - focus.x; val dz = s.z - focus.z
+            if (dx * dx + dz * dz > R * R * 2.2f) continue
+            q1.setFromAxisRad(0f, 1f, 0f, -s.heading)
+            q2.setFromAxisRad(0f, 0f, 1f, s.pitch); q1.mul(q2)
+            q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
+            m.set(tmpV.set(s.x, s.y + 0.02f, s.z), q1)
+            shDepth.setUniformMatrix("u_model", m)
+            sledMeshes[s.id]?.render(shDepth, GL20.GL_TRIANGLES)
+        }
+        Gdx.gl.glCullFace(GL20.GL_BACK)
+        sm.fbo.end()
+    }
+
+    /** Renders the 3D scene with all post effects to the screen. The chase camera must be positioned first. */
+    fun render(race: Race, sw: Int, sh: Int, time: Float) {
+        val q = quality
+        val pf = post!!
         cam.fieldOfView = chase.fov
-        cam.near = 1.2f; cam.far = 380f
+        cam.near = 1.2f; cam.far = 420f
         cam.position.set(chase.pos)
         cam.up.set(0f, 1f, 0f)
         cam.lookAt(chase.look)
+        val tw = max(64, (sw * q.scale).toInt()); val th = max(64, (sh * q.scale).toInt())
+        cam.viewportWidth = tw.toFloat(); cam.viewportHeight = th.toFloat()
         cam.update()
-
-        skyCam.viewportWidth = vw.toFloat(); skyCam.viewportHeight = vh.toFloat()
+        skyCam.viewportWidth = tw.toFloat(); skyCam.viewportHeight = th.toFloat()
         skyCam.fieldOfView = chase.fov
         skyCam.near = 10f; skyCam.far = 6000f
         skyCam.position.set(0f, 0f, 0f)
@@ -613,73 +599,62 @@ void main() {
         skyCam.up.set(0f, 1f, 0f)
         skyCam.update()
 
-        Gdx.gl.glClearColor(FOG[0], FOG[1], FOG[2], 1f)
+        val useShadow = q.shadowSize > 0
+        if (useShadow) renderShadows(race)
+
+        pf.begin(sw, sh, q)
+        Gdx.gl.glClearColor(0.66f, 0.80f, 0.95f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
+
+        // ---- sky: procedural gradient, sun and clouds, then distant mountains ----
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        shSky.bind()
+        shSky.setUniformMatrix("u_proj", skyCam.combined)
+        shSky.setUniformf("u_sunDir", sun[0], sun[1], sun[2])
+        shSky.setUniformf("u_time", time)
+        shSky.setUniformf("u_exposure", 0.62f)
+        sky?.render(shSky, GL20.GL_TRIANGLES)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         Gdx.gl.glCullFace(GL20.GL_BACK)
         Gdx.gl.glFrontFace(GL20.GL_CCW)
-
-        shader.bind()
-        shader.setUniformf("u_fogColor", FOG[0], FOG[1], FOG[2])
-        if (settings.pixelated) shader.setUniformf("u_snap", vw.toFloat(), vh.toFloat()) else shader.setUniformf("u_snap", 0f, 0f)
-        val sl = sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2])
-        shader.setUniformf("u_sunDir", sun[0] / sl, sun[1] / sl, sun[2] / sl)
-        if (settings.pixelated) {
-            shader.setUniformf("u_sunCol", 0.50f, 0.40f, 0.13f)
-            shader.setUniformf("u_ambSky", 0.50f, 0.58f, 0.80f)
-            shader.setUniformf("u_ambGnd", 0.50f, 0.58f, 0.80f)
-        } else {
-            // warm sun, cool blue shadows, bluish bounce light from the snow below
-            shader.setUniformf("u_sunCol", 0.66f, 0.52f, 0.30f)
-            shader.setUniformf("u_ambSky", 0.44f, 0.56f, 0.82f)
-            shader.setUniformf("u_ambGnd", 0.52f, 0.58f, 0.74f)
-        }
-        val fogFar = if (settings.pixelated) FOG_FAR else 250f
-
-        // sky (no depth, no fog)
-        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
+        setLighting(false, false, tmpV.set(0f, 0f, 0f), 300f, 0.00022f)
         shader.setUniformMatrix("u_proj", skyCam.combined)
-        shader.setUniformf("u_fog", 1e7f, 2e7f)
         setModel(ident)
-        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
-        Gdx.gl.glEnable(GL20.GL_BLEND)
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
-        sky?.render(shader, GL20.GL_TRIANGLES)
-        Gdx.gl.glDisable(GL20.GL_BLEND)
-        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         mountains?.render(shader, GL20.GL_TRIANGLES)
 
-        // scene
+        // ---- scene ----
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthFunc(GL20.GL_LEQUAL)
+        setLighting(true, useShadow, cam.position, 45f, 0.0072f)
         shader.setUniformMatrix("u_proj", cam.combined)
-        shader.setUniformf("u_fog", FOG_NEAR, fogFar)
         setModel(ident)
         val fx = cam.direction.x; val fz = cam.direction.z
-        world.draw(shader, cam.position.x, cam.position.z, fx, fz, fogFar + 15f)
+        world.draw(shader, cam.position.x, cam.position.z, fx, fz, 285f)
 
+        shader.setUniformf("u_world", 0f)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
-        // ski tracks and shadows (blended, no depth write)
         drawTrails()
-        Gdx.gl.glDepthMask(false)
-        for (s in race.sleds) {
-            val dx = s.x - cam.position.x; val dz = s.z - cam.position.z
-            if (dx * dx + dz * dz > 230f * 230f) continue
-            val gy = track.heightAt(s.x, s.z) + 0.12f
-            q1.setFromAxisRad(0f, 1f, 0f, -s.heading)
-            if (s.onGround) {
-                q2.setFromAxisRad(0f, 0f, 1f, s.pitch); q1.mul(q2)
-                q3.setFromAxisRad(1f, 0f, 0f, s.roll * 0.5f); q1.mul(q3)
+        if (!useShadow) {
+            Gdx.gl.glDepthMask(false)
+            for (s in race.sleds) {
+                val dx = s.x - cam.position.x; val dz = s.z - cam.position.z
+                if (dx * dx + dz * dz > 230f * 230f) continue
+                val gy = track.heightAt(s.x, s.z) + 0.12f
+                q1.setFromAxisRad(0f, 1f, 0f, -s.heading)
+                if (s.onGround) {
+                    q2.setFromAxisRad(0f, 0f, 1f, s.pitch); q1.mul(q2)
+                    q3.setFromAxisRad(1f, 0f, 0f, s.roll * 0.5f); q1.mul(q3)
+                }
+                m.set(tmpV.set(s.x, if (s.onGround) s.y + 0.08f else gy, s.z), q1)
+                setModel(m)
+                shadow?.render(shader, GL20.GL_TRIANGLES)
             }
-            m.set(tmpV.set(s.x, if (s.onGround) s.y + 0.08f else gy, s.z), q1)
-            setModel(m)
-            shadow?.render(shader, GL20.GL_TRIANGLES)
+            Gdx.gl.glDepthMask(true)
         }
-        Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
 
-        // sleds
         for (s in race.sleds) {
             val dx = s.x - cam.position.x; val dz = s.z - cam.position.z
             if (dx * dx + dz * dz > 230f * 230f) continue
@@ -698,27 +673,14 @@ void main() {
             }
         }
 
-        // snow spray
         Gdx.gl.glEnable(GL20.GL_BLEND)
         drawParticles()
-        drawSnow(time)
+        drawSnow(time, q)
         Gdx.gl.glDisable(GL20.GL_BLEND)
 
-        // SpriteBatch quads are clockwise: culling must be off for everything 2D that follows
-        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
-        if (f != null) {
-            f.end()
-            Gdx.gl.glViewport(0, 0, sw, sh)
-            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
-            val b = blit!!
-            b.projectionMatrix.setToOrtho2D(0f, 0f, sw.toFloat(), sh.toFloat())
-            b.begin()
-            b.setColor(Color.WHITE)
-            b.disableBlending()
-            b.draw(f.colorBufferTexture, 0f, 0f, sw.toFloat(), sh.toFloat(), 0, 0, fboW, fboH, false, true)
-            b.end()
-        }
+        pf.end(sw, sh, q)
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glEnable(GL20.GL_BLEND)
     }
 
@@ -728,6 +690,7 @@ void main() {
         for (mm in sledMeshes) mm?.dispose()
         flame?.dispose(); shadow?.dispose(); sky?.dispose(); mountains?.dispose(); pMesh?.dispose()
         snowMesh?.dispose(); trailMesh?.dispose()
-        fbo?.dispose(); blit?.dispose()
+        post?.dispose(); shadowMap?.dispose(); shDepth.dispose(); shSky.dispose()
+        texSnow.dispose(); texIce.dispose(); texGlint.dispose()
     }
 }

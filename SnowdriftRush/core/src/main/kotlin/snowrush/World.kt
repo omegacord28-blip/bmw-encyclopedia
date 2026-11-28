@@ -25,9 +25,9 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
     private val cell = if (modern) 6f else 8f
     companion object {
         const val BLOCK = 96f
-        private val SNOW = Geo.rgb(0xF6F9FF)
+        private val SNOW = Geo.rgb(0xB2C3DD)
         private val ICE = Geo.rgb(0x96D6F5)
-        private val DEEP = Geo.rgb(0xC7D2E6)
+        private val DEEP = Geo.rgb(0xDAE3F2)
         private val ISLAND = Geo.rgb(0xB9C9E0)
         private val RAMP = Geo.rgb(0xC4DCF2)
     }
@@ -85,10 +85,11 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
             val h00 = hts[j * (nx + 1) + i]; val h10 = hts[j * (nx + 1) + i + 1]
             val h01 = hts[(j + 1) * (nx + 1) + i]; val h11 = hts[(j + 1) * (nx + 1) + i + 1]
             val g = bin(xa + cell / 2, za + cell / 2)
+            g.defaultAlpha = 0.5f
             val v = hash(i, j)
             val tint = 0.94f + 0.06f * v
             val bl = if (v > 0.8f) 0.93f else 1f
-            val r = 0.80f * tint * bl; val gg = 0.86f * tint * bl; val b = 0.96f * tint
+            val r = 0.93f * tint * bl; val gg = 0.96f * tint * bl; val b = 1.0f * tint
             val r2 = r * 0.98f; val g2 = gg * 0.98f
             if (modern) {
                 val n00 = nrm(i, j); val n10 = nrm(i + 1, j); val n01 = nrm(i, j + 1); val n11 = nrm(i + 1, j + 1)
@@ -106,6 +107,7 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
                 g.tri(xa, h00, za, xa, h01, zb, xb, h11, zb, r, gg, b)
                 g.tri(xa, h00, za, xb, h11, zb, xb, h10, za, r2, g2, b)
             }
+            g.defaultAlpha = 1f
         }
     }
 
@@ -195,6 +197,7 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
                 if (surf == Surface.SNOW && abs(dm) in 1.5f..5.5f && iw < 0.5f) m *= 0.94f
                 if (onMound && surf == Surface.SNOW) m *= 0.985f
                 val g = bin(xs[r][k], zs[r][k])
+                g.defaultAlpha = when { c === ISLAND -> 0.7f; surf == Surface.ICE -> 0.3f; surf == Surface.DEEP -> 0.7f; else -> 0.5f }
                 val ax = xs[r][k]; val ay = ys[r][k]; val az = zs[r][k]
                 val bx = xs[r][k + 1]; val by = ys[r][k + 1]; val bz = zs[r][k + 1]
                 val cx = xs[r + 1][k]; val cy = ys[r + 1][k]; val cz = zs[r + 1][k]
@@ -207,6 +210,7 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
                     g.tri2Up(ax, ay, az, bx, by, bz, cx, cy, cz, c[0] * m, c[1] * m, c[2] * m)
                     g.tri2Up(bx, by, bz, dx, dy, dz, cx, cy, cz, c[0] * m, c[1] * m, c[2] * m)
                 }
+                g.defaultAlpha = 1f
             }
         }
         // start / finish line (checkers) just above the road

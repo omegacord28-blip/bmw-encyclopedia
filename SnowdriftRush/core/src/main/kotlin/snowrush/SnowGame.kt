@@ -87,7 +87,8 @@ class SnowGame : ApplicationListener, RaceEvents {
     val currentScreen get() = screen
     val currentRace get() = race
     fun debugStartRace() { startRace() }
-    fun debugSetPixel(v: Boolean) { if (settings.pixelated != v) { settings.pixelated = v; renderer.rebuildWorld() } }
+    fun debugSetPixel(v: Boolean) {}
+    fun debugSetQuality(q: Int) { settings.quality = q }
     fun debugTeleport(s: Float, d: Float, speed: Float) {
         val p = race?.player ?: return
         p.place(track, s, d)
@@ -220,9 +221,8 @@ class SnowGame : ApplicationListener, RaceEvents {
             MenuButton({ "ЗВУК: " + if (settings.sound) "УВІМК." else "ВИМК." }) {
                 settings.sound = !settings.sound; sound.enabled = settings.sound; sound.click()
             },
-            MenuButton({ "ГРАФІКА: " + if (settings.pixelated) "РЕТРО PS1" else "СУЧАСНА" }) {
-                settings.pixelated = !settings.pixelated; sound.click()
-                renderer.rebuildWorld(); afterLoad = Screen.SETTINGS; screen = Screen.LOADING
+            MenuButton({ "ЯКІСТЬ: " + Quality.values()[settings.quality.coerceIn(0, 2)].label }) {
+                settings.quality = (settings.quality + 1) % Quality.values().size; sound.click()
             },
             MenuButton({ "ВІБРАЦІЯ: " + if (settings.vibration) "УВІМК." else "ВИМК." }) { settings.vibration = !settings.vibration; sound.click() },
             MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() },

@@ -32,6 +32,7 @@ class Geo {
         private set
     var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
     var minZ = Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+    var defaultAlpha = 1f  // world meshes store a material code here (ice .3, snow .5, deep .7, object 1)
     var lit = true         // false => vertex colour used as-is
 
     private fun put(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, bits: Float) {
@@ -46,7 +47,7 @@ class Geo {
     /** One flat-shaded triangle; front side is counter-clockwise. */
     fun tri(
         ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
-        r: Float, g: Float, b: Float, a: Float = 1f,
+        r: Float, g: Float, b: Float, a: Float = defaultAlpha,
     ) {
         var nx = 0f; var ny = 0f; var nz = 0f
         if (lit) {
@@ -63,7 +64,7 @@ class Geo {
     /** Triangle with explicit (smooth) vertex normals: n = 9 floats. */
     fun triN(
         ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
-        n: FloatArray, r: Float, g: Float, b: Float, a: Float = 1f,
+        n: FloatArray, r: Float, g: Float, b: Float, a: Float = defaultAlpha,
     ) {
         val bits = Color.toFloatBits(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f), a)
         put(ax, ay, az, n[0], n[1], n[2], bits); put(bx, by, bz, n[3], n[4], n[5], bits); put(cx, cy, cz, n[6], n[7], n[8], bits)

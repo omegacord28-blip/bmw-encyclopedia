@@ -16,6 +16,8 @@ kotlin {
 
 tasks.withType<JavaCompile>().configureEach { options.release.set(17) }
 
+sourceSets.main { resources.srcDir("../android/src/main/assets") }
+
 application {
     mainClass.set("snowrush.desktop.DesktopLauncher")
 }

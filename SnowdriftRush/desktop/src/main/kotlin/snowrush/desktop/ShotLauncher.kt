@@ -34,7 +34,7 @@ object ShotLauncher {
         var started = false
         val wrapper = object : ApplicationListener by game {
             override fun render() {
-                if (frame == 0) { game.debugSetPixel(pixel); game.debugSetTrack((System.getenv("TRACK") ?: "0").toInt()) }
+                if (frame == 0) { game.debugSetPixel(pixel); game.debugSetQuality((System.getenv("QUALITY") ?: "0").toInt()); game.debugSetTrack((System.getenv("TRACK") ?: "0").toInt()) }
                 game.render()
                 frame++
                 val rc = game.currentRace
