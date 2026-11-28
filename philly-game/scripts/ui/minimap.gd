@@ -4,13 +4,19 @@ extends Control
 ## and an arrow for the player. Geometry is prepared in update_view() (testable
 ## without rendering); _draw() only paints it.
 
+signal clicked(world_pos: Vector2)
+
 const SIZE := 230.0
 const FONT_SIZE := 13
 
 var labels: Array[Dictionary] = []     # {text, pos}  - what is currently shown
 var _streets: Array[Dictionary] = []   # {name, hw, pts, bbox}
 var _lines: Array[Dictionary] = []     # {a, b, w, c}
+var _route_lines: Array[Dictionary] = []  # {a, b}
 var _arrow := 0.0
+var _center := Vector2.ZERO
+var _cam_yaw := 0.0
+var _scale := 1.0
 var _blips: Array[Dictionary] = []   # {p: Vector2 (screen), c: Color, edge: bool}
 
 
@@ -18,7 +24,8 @@ func _init() -> void:
 	custom_minimum_size = Vector2(SIZE, SIZE)
 	size = custom_minimum_size
 	clip_contents = true
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	gui_input.connect(_on_gui_input)
 
 
 func setup(streets: Array) -> void:
@@ -37,11 +44,15 @@ func setup(streets: Array) -> void:
 ## center: world xz of the player. cam_yaw rotates the map so the view
 ## direction points up. actor_heading is the player's/ car's own heading.
 func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: float,
-		blips: Array = []) -> void:
+		blips: Array = [], route_edges: Array = []) -> void:
 	var scale := SIZE * 0.5 / radius
 	var mid := Vector2(SIZE, SIZE) * 0.5
 	var view := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+	_center = center
+	_cam_yaw = cam_yaw
+	_scale = scale
 	_lines.clear()
+	_route_lines.clear()
 	var cands := {}       # street name -> [{d, pos}] label anchor candidates (world xz)
 	for st: Dictionary in _streets:
 		if not (st["bbox"] as Rect2).intersects(view):
@@ -99,6 +110,10 @@ func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: 
 			sp = sp.normalized() * SIZE * 0.46
 		_blips.append({"p": mid + sp, "c": b["color"], "edge": edge})
 	_arrow = cam_yaw - actor_heading
+
+	for edge_idx in route_edges:
+		push_error("route drawing not yet implemented; edges need graph ref")
+
 	queue_redraw()
 
 
@@ -124,6 +139,8 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.1, 0.14, 0.78))
 	for l in _lines:
 		draw_line(l["a"], l["b"], l["c"], l["w"])
+	for r in _route_lines:
+		draw_line(r["a"], r["b"], Color(0.3, 0.9, 0.3), 3.0)
 	var font := ThemeDB.fallback_font
 	for l in labels:
 		draw_string_outline(font, l["pos"], l["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, 4, Color.BLACK)
@@ -137,3 +154,14 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([c + fwd * 11.0, c - fwd * 7.0 + side * 7.0, c - fwd * 3.0,
 		c - fwd * 7.0 - side * 7.0]), Color(0.2, 0.7, 1.0))
 	draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.5), false, 2.0)
+
+
+func _on_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		var mid := Vector2(SIZE, SIZE) * 0.5
+		var screen_pos := event.position - global_position
+		var relative := screen_pos - mid
+		var world_offset := relative.rotated(-_cam_yaw) / _scale
+		var world_pos := _center + world_offset
+		clicked.emit(world_pos)
+		get_tree().root.set_input_as_handled()
