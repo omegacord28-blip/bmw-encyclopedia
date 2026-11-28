@@ -10,7 +10,7 @@ signal status_changed(text: String)
 signal toast(text: String)
 signal money_changed(amount: int)
 
-enum State { IDLE, DELIVERY, RACE, TAXI, MULTI_DELIVERY, POLICE }
+enum State { IDLE, DELIVERY, RACE, TAXI, MULTI_DELIVERY, POLICE_CHASE }
 
 const OFFER_RADIUS := 5.0
 const DROP_RADIUS := 8.0
@@ -41,7 +41,9 @@ var cp_index := 0
 var multi_stops: Array[int] = []
 var multi_visited: Array[bool] = []
 var passenger_in_car := false
-var police_target_pos := Vector2.ZERO
+var offer_police := -1
+var police_pos := Vector2.ZERO
+var police_cooldown := 0.0
 var time_left := 0.0
 var elapsed := 0.0
 var status := ""
@@ -92,8 +94,8 @@ func blips() -> Array[Dictionary]:
 		for i in multi_stops.size():
 			var col := Color(0.5, 1.0, 0.5) if multi_visited[i] else COL_MULTI
 			out.append({"pos": pos_of(multi_stops[i]), "color": col})
-	elif state == State.POLICE:
-		out.append({"pos": police_target_pos, "color": COL_POLICE})
+	elif state == State.POLICE_CHASE:
+		out.append({"pos": police_pos, "color": COL_POLICE})
 	return out
 
 
@@ -104,7 +106,7 @@ func _physics_process(delta: float) -> void:
 	match state:
 		State.IDLE:
 			_cooldown -= delta
-			if (offer_delivery < 0 or offer_race < 0 or offer_taxi < 0 or offer_multi < 0) and _cooldown <= 0.0:
+			if (offer_delivery < 0 or offer_race < 0 or offer_taxi < 0 or offer_multi < 0 or offer_police < 0) and _cooldown <= 0.0:
 				_generate_offers()
 			if offer_delivery >= 0 and actor_pos.distance_to(pos_of(offer_delivery)) < OFFER_RADIUS:
 				_start_delivery()
@@ -126,6 +128,12 @@ func _physics_process(delta: float) -> void:
 				elif _hint_cd <= 0.0:
 					_hint_cd = 4.0
 					toast.emit("Get in a car for multi-stop delivery")
+			elif offer_police >= 0 and actor_pos.distance_to(pos_of(offer_police)) < OFFER_RADIUS:
+				if in_car:
+					_start_police_chase()
+				elif _hint_cd <= 0.0:
+					_hint_cd = 4.0
+					toast.emit("Get in a car to start the chase")
 		State.DELIVERY:
 			time_left -= delta
 			if actor_pos.distance_to(pos_of(drop_node)) < DROP_RADIUS:
@@ -166,6 +174,24 @@ func _physics_process(delta: float) -> void:
 					_finish(true, 250 + int(time_left * 2.0), "All deliveries done!")
 				elif time_left <= 0.0:
 					_finish(false, 0, "Out of time - delivery failed")
+		State.POLICE_CHASE:
+			time_left -= delta
+			police_cooldown -= delta
+			if not in_car:
+				_finish(false, 0, "You abandoned the car - caught!")
+			else:
+				var dist_to_police := actor_pos.distance_to(police_pos)
+				if dist_to_police < 30.0:
+					_finish(false, 0, "Caught by police!")
+				elif dist_to_police > 400.0:
+					police_cooldown = 999.0
+				if police_cooldown > 30.0 and dist_to_police > 400.0:
+					_finish(true, 500 + int(time_left * 3.0), "Escaped!")
+				elif time_left <= 0.0:
+					_finish(false, 0, "Police surrounded you!")
+			if police_cooldown <= 0.0:
+				var target := actor_pos
+				police_pos = police_pos.lerp(target, 0.08)
 	_sync_markers()
 	_status_timer -= delta
 	if _status_timer <= 0.0:
@@ -184,6 +210,8 @@ func _generate_offers() -> void:
 	offer_taxi = _pick_node(actor_pos, 70.0, 220.0, avoid)
 	avoid.append(pos_of(offer_taxi))
 	offer_multi = _pick_node(actor_pos, 70.0, 220.0, avoid)
+	avoid.append(pos_of(offer_multi))
+	offer_police = _pick_node(actor_pos, 90.0, 240.0, avoid)
 	_cooldown = 8.0
 
 
@@ -324,6 +352,19 @@ func _start_multi_delivery() -> void:
 	toast.emit("Multi-stop delivery! %d stops in %s" % [multi_stops.size(), _fmt(time_left)])
 
 
+func _start_police_chase() -> void:
+	police_pos = actor_pos + Vector2(100, 100)
+	time_left = 120.0
+	police_cooldown = 0.0
+	state = State.POLICE_CHASE
+	offer_delivery = -1
+	offer_race = -1
+	offer_taxi = -1
+	offer_multi = -1
+	offer_police = -1
+	toast.emit("POLICE CHASE! Escape in %s" % _fmt(time_left))
+
+
 func _finish(success: bool, reward: int, message: String) -> void:
 	if success:
 		money += reward
@@ -342,6 +383,7 @@ func _finish(success: bool, reward: int, message: String) -> void:
 	multi_stops.clear()
 	multi_visited.clear()
 	passenger_in_car = false
+	police_pos = Vector2.ZERO
 	_cooldown = 2.5
 
 
@@ -357,8 +399,12 @@ func _status_text() -> String:
 		State.MULTI_DELIVERY:
 			var done := multi_visited.count(true)
 			return "MULTI  %d/%d stops  %s" % [done, multi_stops.size(), _fmt(time_left)]
+		State.POLICE_CHASE:
+			var dist_to_police := actor_pos.distance_to(police_pos)
+			var evasion := maxf(0.0, dist_to_police - 400.0)
+			return "POLICE CHASE  Escape: %.0f m  Time: %s" % [evasion, _fmt(time_left)]
 	var best := "" if best_race <= 0.0 else "   best race %s" % _fmt(best_race)
-	return "Yellow: delivery  Taxi: pickup  Multi: stops  Blue: race (car)" + best
+	return "Yellow: delivery  Taxi: pickup  Multi: stops  Red: chase  Blue: race" + best
 
 
 static func _fmt(seconds: float) -> String:
@@ -377,6 +423,8 @@ func _sync_markers() -> void:
 			want["offer_t"] = [pos_of(offer_taxi), COL_TAXI, "T", OFFER_RADIUS]
 		if offer_multi >= 0:
 			want["offer_m"] = [pos_of(offer_multi), COL_MULTI, "M", OFFER_RADIUS]
+		if offer_police >= 0:
+			want["offer_p"] = [pos_of(offer_police), COL_POLICE, "P", OFFER_RADIUS]
 	elif state == State.DELIVERY:
 		want["drop"] = [pos_of(drop_node), COL_DROP, "▼", DROP_RADIUS]
 	elif state == State.RACE:
@@ -389,6 +437,8 @@ func _sync_markers() -> void:
 		for i in multi_stops.size():
 			var sym := "✓" if multi_visited[i] else str(i + 1)
 			want["multi_%d" % i] = [pos_of(multi_stops[i]), COL_MULTI if not multi_visited[i] else Color(0.5, 1.0, 0.5), sym, DROP_RADIUS * 0.8]
+	elif state == State.POLICE_CHASE:
+		want["police"] = [police_pos, COL_POLICE, "🚔", CHECKPOINT_RADIUS * 1.2]
 	for key: String in _markers.keys():
 		var w: Variant = want.get(key)
 		var m: MissionMarker = _markers[key]

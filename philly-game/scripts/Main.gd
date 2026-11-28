@@ -1,5 +1,5 @@
 extends Node3D
-## Stage 8: extended missions (taxi, multi-delivery).
+## Stage 9: police chase mode.
 
 enum State { ON_FOOT, IN_CAR }
 
