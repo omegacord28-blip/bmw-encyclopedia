@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.kotlinx.coroutines.android)
+    api(libs.androidx.datastore.preferences)
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

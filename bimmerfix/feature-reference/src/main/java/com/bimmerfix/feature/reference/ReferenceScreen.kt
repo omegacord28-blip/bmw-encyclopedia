@@ -13,13 +13,7 @@ import com.bimmerfix.core.ui.BigTile
 import com.bimmerfix.core.ui.ScreenScaffold
 
 @Composable
-fun ReferenceScreen(onOpen: (titleRes: Int) -> Unit) {
-    val items = listOf(
-        R.string.tile_catalog to Icons.Filled.DirectionsCar,
-        R.string.tile_maintenance to Icons.Filled.Build,
-        R.string.tile_fluids to Icons.Filled.OilBarrel,
-        R.string.tile_torque to Icons.Filled.Settings,
-    )
+fun ReferenceScreen(onBrowseCatalog: () -> Unit, onNoData: (titleRes: Int) -> Unit) {
     ScreenScaffold(stringResource(R.string.nav_reference)) { pad ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(2), contentPadding = PaddingValues(16.dp),
@@ -27,10 +21,12 @@ fun ReferenceScreen(onOpen: (titleRes: Int) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.padding(pad),
         ) {
-            items(items.size) { i ->
-                val (res, icon) = items[i]
-                BigTile(stringResource(res), icon, onClick = { onOpen(res) })
-            }
+            item { BigTile(stringResource(R.string.tile_browse), Icons.Filled.DirectionsCar, onBrowseCatalog) }
+            listOf(
+                R.string.tile_maintenance to Icons.Filled.Build,
+                R.string.tile_fluids to Icons.Filled.OilBarrel,
+                R.string.tile_torque to Icons.Filled.Settings,
+            ).forEach { (res, icon) -> item { BigTile(stringResource(res), icon, { onNoData(res) }) } }
         }
     }
 }

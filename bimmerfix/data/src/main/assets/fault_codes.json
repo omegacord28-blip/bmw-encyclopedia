@@ -1,0 +1,1675 @@
+[
+ {
+  "code": "P0100",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Mass or Volume Air Flow Circuit Malfunction",
+   "uk": "Несправність кола датчика масової/об'ємної витрати повітря"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Dirty or damaged MAF sensor",
+    "uk": "Забруднений або пошкоджений датчик MAF"
+   },
+   {
+    "p": "HIGH",
+    "en": "Air leak after the MAF sensor",
+    "uk": "Підсмоктування повітря після датчика MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Wiring or connector fault",
+    "uk": "Несправність проводки або роз'єму"
+   },
+   {
+    "p": "LOW",
+    "en": "Clogged air filter or intake",
+    "uk": "Забитий повітряний фільтр або впуск"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0101",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Mass or Volume Air Flow Circuit Range/Performance",
+   "uk": "Коло датчика витрати повітря: діапазон/характеристики"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Dirty or damaged MAF sensor",
+    "uk": "Забруднений або пошкоджений датчик MAF"
+   },
+   {
+    "p": "HIGH",
+    "en": "Air leak after the MAF sensor",
+    "uk": "Підсмоктування повітря після датчика MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Wiring or connector fault",
+    "uk": "Несправність проводки або роз'єму"
+   },
+   {
+    "p": "LOW",
+    "en": "Clogged air filter or intake",
+    "uk": "Забитий повітряний фільтр або впуск"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0102",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Mass or Volume Air Flow Circuit Low Input",
+   "uk": "Коло датчика витрати повітря: низький сигнал"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Dirty or damaged MAF sensor",
+    "uk": "Забруднений або пошкоджений датчик MAF"
+   },
+   {
+    "p": "HIGH",
+    "en": "Air leak after the MAF sensor",
+    "uk": "Підсмоктування повітря після датчика MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Wiring or connector fault",
+    "uk": "Несправність проводки або роз'єму"
+   },
+   {
+    "p": "LOW",
+    "en": "Clogged air filter or intake",
+    "uk": "Забитий повітряний фільтр або впуск"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0103",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Mass or Volume Air Flow Circuit High Input",
+   "uk": "Коло датчика витрати повітря: високий сигнал"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Dirty or damaged MAF sensor",
+    "uk": "Забруднений або пошкоджений датчик MAF"
+   },
+   {
+    "p": "HIGH",
+    "en": "Air leak after the MAF sensor",
+    "uk": "Підсмоктування повітря після датчика MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Wiring or connector fault",
+    "uk": "Несправність проводки або роз'єму"
+   },
+   {
+    "p": "LOW",
+    "en": "Clogged air filter or intake",
+    "uk": "Забитий повітряний фільтр або впуск"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0106",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "MAP/Barometric Pressure Circuit Range/Performance",
+   "uk": "Коло датчика тиску у впуску/баровимірювач: діапазон/характеристики"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Vacuum / pressure line leak or blockage",
+    "uk": "Витік або забивання вакуумної/повітряної трубки"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "MAP sensor fault",
+    "uk": "Несправність датчика MAP"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Wiring or connector fault",
+    "uk": "Несправність проводки або роз'єму"
+   },
+   {
+    "p": "LOW",
+    "en": "Intake or turbo leak",
+    "uk": "Витік у впуску або наддуві"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0112",
+  "system": "Fuel & Air Metering",
+  "severity": "LOW",
+  "title": {
+   "en": "Intake Air Temperature Sensor Circuit Low",
+   "uk": "Датчик температури впускного повітря: низький сигнал"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Sensor fault",
+    "uk": "Несправність датчика"
+   },
+   {
+    "p": "HIGH",
+    "en": "Wiring or connector fault (short/open)",
+    "uk": "Несправність проводки або роз'єму (замикання/обрив)"
+   },
+   {
+    "p": "LOW",
+    "en": "Control unit fault",
+    "uk": "Несправність блока керування"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0113",
+  "system": "Fuel & Air Metering",
+  "severity": "LOW",
+  "title": {
+   "en": "Intake Air Temperature Sensor Circuit High",
+   "uk": "Датчик температури впускного повітря: високий сигнал"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Sensor fault",
+    "uk": "Несправність датчика"
+   },
+   {
+    "p": "HIGH",
+    "en": "Wiring or connector fault (short/open)",
+    "uk": "Несправність проводки або роз'єму (замикання/обрив)"
+   },
+   {
+    "p": "LOW",
+    "en": "Control unit fault",
+    "uk": "Несправність блока керування"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0117",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Engine Coolant Temperature Circuit Low",
+   "uk": "Датчик температури ОЖ: низький сигнал"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Sensor fault",
+    "uk": "Несправність датчика"
+   },
+   {
+    "p": "HIGH",
+    "en": "Wiring or connector fault (short/open)",
+    "uk": "Несправність проводки або роз'єму (замикання/обрив)"
+   },
+   {
+    "p": "LOW",
+    "en": "Control unit fault",
+    "uk": "Несправність блока керування"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0118",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Engine Coolant Temperature Circuit High",
+   "uk": "Датчик температури ОЖ: високий сигнал"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Sensor fault",
+    "uk": "Несправність датчика"
+   },
+   {
+    "p": "HIGH",
+    "en": "Wiring or connector fault (short/open)",
+    "uk": "Несправність проводки або роз'єму (замикання/обрив)"
+   },
+   {
+    "p": "LOW",
+    "en": "Control unit fault",
+    "uk": "Несправність блока керування"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0128",
+  "system": "Fuel & Air Metering",
+  "severity": "LOW",
+  "title": {
+   "en": "Coolant Thermostat (Coolant Temperature Below Thermostat Regulating Temperature)",
+   "uk": "Термостат: температура ОЖ нижча за температуру регулювання"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Thermostat stuck open",
+    "uk": "Термостат застряг у відкритому положенні"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Coolant temperature sensor fault",
+    "uk": "Несправність датчика температури ОЖ"
+   },
+   {
+    "p": "LOW",
+    "en": "Low coolant level or air in the system",
+    "uk": "Низький рівень ОЖ або повітря в системі"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read all stored codes and freeze-frame data.",
+    "uk": "Прочитайте всі збережені коди й дані freeze frame."
+   },
+   {
+    "en": "Visually inspect related wiring, connectors and hoses.",
+    "uk": "Огляньте пов'язану проводку, роз'єми й шланги."
+   },
+   {
+    "en": "Check live data against official documentation for your VIN.",
+    "uk": "Звіряйте живі дані з офіційною документацією для вашого VIN."
+   },
+   {
+    "en": "Replace parts only after a confirmed fault.",
+    "uk": "Міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0087",
+  "system": "Fuel & Air Metering",
+  "severity": "HIGH",
+  "title": {
+   "en": "Fuel Rail/System Pressure Too Low",
+   "uk": "Тиск у паливній рампі/системі занадто низький"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Weak fuel pump or clogged fuel filter",
+    "uk": "Слабкий паливний насос або забитий паливний фільтр"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Pressure regulator or high-pressure pump fault",
+    "uk": "Несправність регулятора або ТНВД"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Fuel leak or air in the fuel system",
+    "uk": "Витік палива або повітря в паливній системі"
+   },
+   {
+    "p": "LOW",
+    "en": "Sensor fault",
+    "uk": "Несправність датчика тиску"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check for other stored codes first and fix those; clear the code and see whether it returns.",
+    "uk": "Спершу перевірте інші збережені коди та усуньте їх; скиньте код і подивіться, чи повернеться."
+   },
+   {
+    "en": "Inspect intake hoses, clamps, oil filler cap and crankcase ventilation for leaks (a smoke test is ideal).",
+    "uk": "Огляньте впускні патрубки, хомути, кришку маслозаливної горловини й вентиляцію картера на підсмоктування (ідеально — димовий тест)."
+   },
+   {
+    "en": "Check the air filter and compare MAF reading and fuel trims in live data at idle and under load.",
+    "uk": "Перевірте повітряний фільтр; порівняйте показ MAF і паливні корекції в живих даних на холостому й під навантаженням."
+   },
+   {
+    "en": "Check fuel pressure and injectors per the official procedure; replace parts only after a confirmed fault.",
+    "uk": "Перевірте тиск палива та форсунки за офіційною процедурою; міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0171",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "System Too Lean (Bank 1)",
+   "uk": "Занадто бідна суміш (ряд 1)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Intake air leak (hoses, gaskets, crankcase ventilation)",
+    "uk": "Підсмоктування повітря (патрубки, прокладки, вентиляція картера)"
+   },
+   {
+    "p": "HIGH",
+    "en": "Dirty or faulty MAF sensor",
+    "uk": "Забруднений або несправний датчик MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Low fuel pressure or weak fuel pump",
+    "uk": "Низький тиск палива або слабкий паливний насос"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Clogged or faulty injectors",
+    "uk": "Забиті або несправні форсунки"
+   },
+   {
+    "p": "LOW",
+    "en": "Exhaust leak before the oxygen sensor",
+    "uk": "Витік вихлопу перед лямбда-зондом"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check for other stored codes first and fix those; clear the code and see whether it returns.",
+    "uk": "Спершу перевірте інші збережені коди та усуньте їх; скиньте код і подивіться, чи повернеться."
+   },
+   {
+    "en": "Inspect intake hoses, clamps, oil filler cap and crankcase ventilation for leaks (a smoke test is ideal).",
+    "uk": "Огляньте впускні патрубки, хомути, кришку маслозаливної горловини й вентиляцію картера на підсмоктування (ідеально — димовий тест)."
+   },
+   {
+    "en": "Check the air filter and compare MAF reading and fuel trims in live data at idle and under load.",
+    "uk": "Перевірте повітряний фільтр; порівняйте показ MAF і паливні корекції в живих даних на холостому й під навантаженням."
+   },
+   {
+    "en": "Check fuel pressure and injectors per the official procedure; replace parts only after a confirmed fault.",
+    "uk": "Перевірте тиск палива та форсунки за офіційною процедурою; міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0172",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "System Too Rich (Bank 1)",
+   "uk": "Занадто багата суміш (ряд 1)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Leaking or stuck-open injectors",
+    "uk": "Форсунки, що течуть або залипли відкритими"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Faulty MAF sensor",
+    "uk": "Несправний датчик MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "High fuel pressure or regulator fault",
+    "uk": "Високий тиск палива або несправність регулятора"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Clogged air filter",
+    "uk": "Забитий повітряний фільтр"
+   },
+   {
+    "p": "LOW",
+    "en": "Oxygen sensor fault",
+    "uk": "Несправність лямбда-зонда"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check for other stored codes first and fix those; clear the code and see whether it returns.",
+    "uk": "Спершу перевірте інші збережені коди та усуньте їх; скиньте код і подивіться, чи повернеться."
+   },
+   {
+    "en": "Inspect intake hoses, clamps, oil filler cap and crankcase ventilation for leaks (a smoke test is ideal).",
+    "uk": "Огляньте впускні патрубки, хомути, кришку маслозаливної горловини й вентиляцію картера на підсмоктування (ідеально — димовий тест)."
+   },
+   {
+    "en": "Check the air filter and compare MAF reading and fuel trims in live data at idle and under load.",
+    "uk": "Перевірте повітряний фільтр; порівняйте показ MAF і паливні корекції в живих даних на холостому й під навантаженням."
+   },
+   {
+    "en": "Check fuel pressure and injectors per the official procedure; replace parts only after a confirmed fault.",
+    "uk": "Перевірте тиск палива та форсунки за офіційною процедурою; міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0174",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "System Too Lean (Bank 2)",
+   "uk": "Занадто бідна суміш (ряд 2)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Intake air leak (hoses, gaskets, crankcase ventilation)",
+    "uk": "Підсмоктування повітря (патрубки, прокладки, вентиляція картера)"
+   },
+   {
+    "p": "HIGH",
+    "en": "Dirty or faulty MAF sensor",
+    "uk": "Забруднений або несправний датчик MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Low fuel pressure or weak fuel pump",
+    "uk": "Низький тиск палива або слабкий паливний насос"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Clogged or faulty injectors",
+    "uk": "Забиті або несправні форсунки"
+   },
+   {
+    "p": "LOW",
+    "en": "Exhaust leak before the oxygen sensor",
+    "uk": "Витік вихлопу перед лямбда-зондом"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check for other stored codes first and fix those; clear the code and see whether it returns.",
+    "uk": "Спершу перевірте інші збережені коди та усуньте їх; скиньте код і подивіться, чи повернеться."
+   },
+   {
+    "en": "Inspect intake hoses, clamps, oil filler cap and crankcase ventilation for leaks (a smoke test is ideal).",
+    "uk": "Огляньте впускні патрубки, хомути, кришку маслозаливної горловини й вентиляцію картера на підсмоктування (ідеально — димовий тест)."
+   },
+   {
+    "en": "Check the air filter and compare MAF reading and fuel trims in live data at idle and under load.",
+    "uk": "Перевірте повітряний фільтр; порівняйте показ MAF і паливні корекції в живих даних на холостому й під навантаженням."
+   },
+   {
+    "en": "Check fuel pressure and injectors per the official procedure; replace parts only after a confirmed fault.",
+    "uk": "Перевірте тиск палива та форсунки за офіційною процедурою; міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0175",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "System Too Rich (Bank 2)",
+   "uk": "Занадто багата суміш (ряд 2)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Leaking or stuck-open injectors",
+    "uk": "Форсунки, що течуть або залипли відкритими"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Faulty MAF sensor",
+    "uk": "Несправний датчик MAF"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "High fuel pressure or regulator fault",
+    "uk": "Високий тиск палива або несправність регулятора"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Clogged air filter",
+    "uk": "Забитий повітряний фільтр"
+   },
+   {
+    "p": "LOW",
+    "en": "Oxygen sensor fault",
+    "uk": "Несправність лямбда-зонда"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check for other stored codes first and fix those; clear the code and see whether it returns.",
+    "uk": "Спершу перевірте інші збережені коди та усуньте їх; скиньте код і подивіться, чи повернеться."
+   },
+   {
+    "en": "Inspect intake hoses, clamps, oil filler cap and crankcase ventilation for leaks (a smoke test is ideal).",
+    "uk": "Огляньте впускні патрубки, хомути, кришку маслозаливної горловини й вентиляцію картера на підсмоктування (ідеально — димовий тест)."
+   },
+   {
+    "en": "Check the air filter and compare MAF reading and fuel trims in live data at idle and under load.",
+    "uk": "Перевірте повітряний фільтр; порівняйте показ MAF і паливні корекції в живих даних на холостому й під навантаженням."
+   },
+   {
+    "en": "Check fuel pressure and injectors per the official procedure; replace parts only after a confirmed fault.",
+    "uk": "Перевірте тиск палива та форсунки за офіційною процедурою; міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0234",
+  "system": "Fuel & Air Metering",
+  "severity": "HIGH",
+  "title": {
+   "en": "Turbo/Supercharger Overboost Condition",
+   "uk": "Перевищення тиску наддуву"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Boost control actuator / wastegate stuck",
+    "uk": "Привод керування наддувом / вестгейт заклинило"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Boost pressure sensor fault",
+    "uk": "Несправність датчика тиску наддуву"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Vacuum line fault",
+    "uk": "Несправність вакуумної лінії"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Inspect charge-air hoses, clamps and intercooler for leaks or oil.",
+    "uk": "Огляньте патрубки наддуву, хомути та інтеркулер: витоки, масло."
+   },
+   {
+    "en": "Check the air filter and intake for restrictions.",
+    "uk": "Перевірте повітряний фільтр і впуск на засмічення."
+   },
+   {
+    "en": "Check the boost control actuator / wastegate / vacuum lines for operation.",
+    "uk": "Перевірте привод керування наддувом / вестгейт / вакуумні лінії."
+   },
+   {
+    "en": "Check the exhaust for restrictions; evaluate the turbocharger last.",
+    "uk": "Перевірте випуск на перепони; турбіну оцінюйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0299",
+  "system": "Fuel & Air Metering",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Turbo/Supercharger Underboost",
+   "uk": "Недостатній тиск наддуву"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Charge-air leak (hoses, intercooler)",
+    "uk": "Витік повітря наддуву (патрубки, інтеркулер)"
+   },
+   {
+    "p": "HIGH",
+    "en": "Boost control actuator / wastegate fault",
+    "uk": "Несправність приводу керування наддувом / вестгейта"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Turbocharger wear",
+    "uk": "Знос турбокомпресора"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Clogged air filter or exhaust restriction",
+    "uk": "Забитий повітряний фільтр або перепона у випуску"
+   },
+   {
+    "p": "LOW",
+    "en": "Boost pressure sensor fault",
+    "uk": "Несправність датчика тиску наддуву"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Inspect charge-air hoses, clamps and intercooler for leaks or oil.",
+    "uk": "Огляньте патрубки наддуву, хомути та інтеркулер: витоки, масло."
+   },
+   {
+    "en": "Check the air filter and intake for restrictions.",
+    "uk": "Перевірте повітряний фільтр і впуск на засмічення."
+   },
+   {
+    "en": "Check the boost control actuator / wastegate / vacuum lines for operation.",
+    "uk": "Перевірте привод керування наддувом / вестгейт / вакуумні лінії."
+   },
+   {
+    "en": "Check the exhaust for restrictions; evaluate the turbocharger last.",
+    "uk": "Перевірте випуск на перепони; турбіну оцінюйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0300",
+  "system": "Ignition / Misfire",
+  "severity": "HIGH",
+  "title": {
+   "en": "Random/Multiple Cylinder Misfire Detected",
+   "uk": "Виявлено випадкові/множинні пропуски запалювання"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Worn spark plugs or faulty ignition coil (petrol)",
+    "uk": "Зношені свічки або несправна котушка запалювання (бензин)"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Faulty or clogged injector",
+    "uk": "Несправна або забита форсунка"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Intake air leak",
+    "uk": "Підсмоктування повітря"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Low compression (mechanical fault)",
+    "uk": "Низька компресія (механічна несправність)"
+   },
+   {
+    "p": "LOW",
+    "en": "Poor fuel quality",
+    "uk": "Неякісне паливо"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Note which cylinder(s) misfire and when: idle, load or cold start.",
+    "uk": "Зафіксуйте, які циліндри пропускають і коли: на холостому, під навантаженням чи на холодну."
+   },
+   {
+    "en": "Inspect spark plugs and ignition coils (petrol); swap a coil/plug with another cylinder and see if the misfire follows.",
+    "uk": "Огляньте свічки й котушки запалювання (бензин); переставте котушку/свічку на інший циліндр і подивіться, чи піде пропуск за нею."
+   },
+   {
+    "en": "Check the injector of the affected cylinder, fuel quality and intake leaks.",
+    "uk": "Перевірте форсунку проблемного циліндра, якість палива й підсмоктування."
+   },
+   {
+    "en": "If all of this is fine, do a compression / leak-down test.",
+    "uk": "Якщо все гаразд — зробіть тест компресії / герметичності циліндрів."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0301",
+  "system": "Ignition / Misfire",
+  "severity": "HIGH",
+  "title": {
+   "en": "Cylinder 1 Misfire Detected",
+   "uk": "Пропуски запалювання в циліндрі 1"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Worn spark plugs or faulty ignition coil (petrol)",
+    "uk": "Зношені свічки або несправна котушка запалювання (бензин)"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Faulty or clogged injector",
+    "uk": "Несправна або забита форсунка"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Intake air leak",
+    "uk": "Підсмоктування повітря"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Low compression (mechanical fault)",
+    "uk": "Низька компресія (механічна несправність)"
+   },
+   {
+    "p": "LOW",
+    "en": "Poor fuel quality",
+    "uk": "Неякісне паливо"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Note which cylinder(s) misfire and when: idle, load or cold start.",
+    "uk": "Зафіксуйте, які циліндри пропускають і коли: на холостому, під навантаженням чи на холодну."
+   },
+   {
+    "en": "Inspect spark plugs and ignition coils (petrol); swap a coil/plug with another cylinder and see if the misfire follows.",
+    "uk": "Огляньте свічки й котушки запалювання (бензин); переставте котушку/свічку на інший циліндр і подивіться, чи піде пропуск за нею."
+   },
+   {
+    "en": "Check the injector of the affected cylinder, fuel quality and intake leaks.",
+    "uk": "Перевірте форсунку проблемного циліндра, якість палива й підсмоктування."
+   },
+   {
+    "en": "If all of this is fine, do a compression / leak-down test.",
+    "uk": "Якщо все гаразд — зробіть тест компресії / герметичності циліндрів."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0302",
+  "system": "Ignition / Misfire",
+  "severity": "HIGH",
+  "title": {
+   "en": "Cylinder 2 Misfire Detected",
+   "uk": "Пропуски запалювання в циліндрі 2"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Worn spark plugs or faulty ignition coil (petrol)",
+    "uk": "Зношені свічки або несправна котушка запалювання (бензин)"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Faulty or clogged injector",
+    "uk": "Несправна або забита форсунка"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Intake air leak",
+    "uk": "Підсмоктування повітря"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Low compression (mechanical fault)",
+    "uk": "Низька компресія (механічна несправність)"
+   },
+   {
+    "p": "LOW",
+    "en": "Poor fuel quality",
+    "uk": "Неякісне паливо"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Note which cylinder(s) misfire and when: idle, load or cold start.",
+    "uk": "Зафіксуйте, які циліндри пропускають і коли: на холостому, під навантаженням чи на холодну."
+   },
+   {
+    "en": "Inspect spark plugs and ignition coils (petrol); swap a coil/plug with another cylinder and see if the misfire follows.",
+    "uk": "Огляньте свічки й котушки запалювання (бензин); переставте котушку/свічку на інший циліндр і подивіться, чи піде пропуск за нею."
+   },
+   {
+    "en": "Check the injector of the affected cylinder, fuel quality and intake leaks.",
+    "uk": "Перевірте форсунку проблемного циліндра, якість палива й підсмоктування."
+   },
+   {
+    "en": "If all of this is fine, do a compression / leak-down test.",
+    "uk": "Якщо все гаразд — зробіть тест компресії / герметичності циліндрів."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0303",
+  "system": "Ignition / Misfire",
+  "severity": "HIGH",
+  "title": {
+   "en": "Cylinder 3 Misfire Detected",
+   "uk": "Пропуски запалювання в циліндрі 3"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Worn spark plugs or faulty ignition coil (petrol)",
+    "uk": "Зношені свічки або несправна котушка запалювання (бензин)"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Faulty or clogged injector",
+    "uk": "Несправна або забита форсунка"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Intake air leak",
+    "uk": "Підсмоктування повітря"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Low compression (mechanical fault)",
+    "uk": "Низька компресія (механічна несправність)"
+   },
+   {
+    "p": "LOW",
+    "en": "Poor fuel quality",
+    "uk": "Неякісне паливо"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Note which cylinder(s) misfire and when: idle, load or cold start.",
+    "uk": "Зафіксуйте, які циліндри пропускають і коли: на холостому, під навантаженням чи на холодну."
+   },
+   {
+    "en": "Inspect spark plugs and ignition coils (petrol); swap a coil/plug with another cylinder and see if the misfire follows.",
+    "uk": "Огляньте свічки й котушки запалювання (бензин); переставте котушку/свічку на інший циліндр і подивіться, чи піде пропуск за нею."
+   },
+   {
+    "en": "Check the injector of the affected cylinder, fuel quality and intake leaks.",
+    "uk": "Перевірте форсунку проблемного циліндра, якість палива й підсмоктування."
+   },
+   {
+    "en": "If all of this is fine, do a compression / leak-down test.",
+    "uk": "Якщо все гаразд — зробіть тест компресії / герметичності циліндрів."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0304",
+  "system": "Ignition / Misfire",
+  "severity": "HIGH",
+  "title": {
+   "en": "Cylinder 4 Misfire Detected",
+   "uk": "Пропуски запалювання в циліндрі 4"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Worn spark plugs or faulty ignition coil (petrol)",
+    "uk": "Зношені свічки або несправна котушка запалювання (бензин)"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Faulty or clogged injector",
+    "uk": "Несправна або забита форсунка"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Intake air leak",
+    "uk": "Підсмоктування повітря"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Low compression (mechanical fault)",
+    "uk": "Низька компресія (механічна несправність)"
+   },
+   {
+    "p": "LOW",
+    "en": "Poor fuel quality",
+    "uk": "Неякісне паливо"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Note which cylinder(s) misfire and when: idle, load or cold start.",
+    "uk": "Зафіксуйте, які циліндри пропускають і коли: на холостому, під навантаженням чи на холодну."
+   },
+   {
+    "en": "Inspect spark plugs and ignition coils (petrol); swap a coil/plug with another cylinder and see if the misfire follows.",
+    "uk": "Огляньте свічки й котушки запалювання (бензин); переставте котушку/свічку на інший циліндр і подивіться, чи піде пропуск за нею."
+   },
+   {
+    "en": "Check the injector of the affected cylinder, fuel quality and intake leaks.",
+    "uk": "Перевірте форсунку проблемного циліндра, якість палива й підсмоктування."
+   },
+   {
+    "en": "If all of this is fine, do a compression / leak-down test.",
+    "uk": "Якщо все гаразд — зробіть тест компресії / герметичності циліндрів."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0335",
+  "system": "Ignition / Misfire",
+  "severity": "HIGH",
+  "title": {
+   "en": "Crankshaft Position Sensor A Circuit",
+   "uk": "Коло датчика положення колінвала A"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Crankshaft sensor fault",
+    "uk": "Несправність датчика колінвала"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Wiring or connector fault",
+    "uk": "Несправність проводки або роз'єму"
+   },
+   {
+    "p": "LOW",
+    "en": "Damaged reluctor wheel or incorrect gap",
+    "uk": "Пошкоджений задаючий диск або неправильний зазор"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0340",
+  "system": "Ignition / Misfire",
+  "severity": "HIGH",
+  "title": {
+   "en": "Camshaft Position Sensor A Circuit (Bank 1 or Single Sensor)",
+   "uk": "Коло датчика положення розподільного вала A (ряд 1)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Camshaft sensor fault",
+    "uk": "Несправність датчика розподільного вала"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Wiring or connector fault",
+    "uk": "Несправність проводки або роз'єму"
+   },
+   {
+    "p": "LOW",
+    "en": "Timing issue (chain stretch / valve timing)",
+    "uk": "Проблема фаз ГРМ (розтяг ланцюга / фази)"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read freeze-frame and live data; note the conditions when the code was set.",
+    "uk": "Прочитайте freeze frame та живі дані; запишіть умови, за яких з'явився код."
+   },
+   {
+    "en": "Visually inspect the sensor connector and wiring: damage, corrosion, chafing, water.",
+    "uk": "Огляньте роз'єм і проводку датчика: пошкодження, корозія, потертості, волога."
+   },
+   {
+    "en": "Compare the sensor reading with the expected range from official documentation for your VIN.",
+    "uk": "Порівняйте показ датчика з нормою з офіційної документації для вашого VIN."
+   },
+   {
+    "en": "Check supply, ground and signal with a multimeter; replace the sensor only as the last step.",
+    "uk": "Перевірте живлення, масу й сигнал мультиметром; датчик міняйте в останню чергу."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0401",
+  "system": "Emission Controls",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Exhaust Gas Recirculation Flow Insufficient",
+   "uk": "Недостатня витрата рециркуляції відпрацьованих газів (EGR)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Clogged EGR valve or passages",
+    "uk": "Забитий клапан EGR або канали"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "EGR valve actuator fault",
+    "uk": "Несправність приводу клапана EGR"
+   },
+   {
+    "p": "LOW",
+    "en": "Sensor or wiring fault",
+    "uk": "Несправність датчика або проводки"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read all stored codes and freeze-frame data.",
+    "uk": "Прочитайте всі збережені коди й дані freeze frame."
+   },
+   {
+    "en": "Visually inspect related wiring, connectors and hoses.",
+    "uk": "Огляньте пов'язану проводку, роз'єми й шланги."
+   },
+   {
+    "en": "Check live data against official documentation for your VIN.",
+    "uk": "Звіряйте живі дані з офіційною документацією для вашого VIN."
+   },
+   {
+    "en": "Replace parts only after a confirmed fault.",
+    "uk": "Міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0402",
+  "system": "Emission Controls",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Exhaust Gas Recirculation Flow Excessive",
+   "uk": "Надмірна витрата рециркуляції відпрацьованих газів (EGR)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Clogged EGR valve or passages",
+    "uk": "Забитий клапан EGR або канали"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "EGR valve actuator fault",
+    "uk": "Несправність приводу клапана EGR"
+   },
+   {
+    "p": "LOW",
+    "en": "Sensor or wiring fault",
+    "uk": "Несправність датчика або проводки"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read all stored codes and freeze-frame data.",
+    "uk": "Прочитайте всі збережені коди й дані freeze frame."
+   },
+   {
+    "en": "Visually inspect related wiring, connectors and hoses.",
+    "uk": "Огляньте пов'язану проводку, роз'єми й шланги."
+   },
+   {
+    "en": "Check live data against official documentation for your VIN.",
+    "uk": "Звіряйте живі дані з офіційною документацією для вашого VIN."
+   },
+   {
+    "en": "Replace parts only after a confirmed fault.",
+    "uk": "Міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0420",
+  "system": "Emission Controls",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Catalyst System Efficiency Below Threshold (Bank 1)",
+   "uk": "Ефективність каталізатора нижча за поріг (ряд 1)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Aged or damaged catalytic converter",
+    "uk": "Зношений або пошкоджений каталізатор"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Oxygen sensor fault or aging",
+    "uk": "Несправність або старіння лямбда-зонда"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Exhaust leak",
+    "uk": "Витік вихлопу"
+   },
+   {
+    "p": "LOW",
+    "en": "Engine mixture or misfire problems",
+    "uk": "Проблеми зі складом суміші або пропуски запалювання"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Make sure there are no misfire or mixture codes; fix those first.",
+    "uk": "Переконайтесь, що немає кодів пропусків запалювання чи складу суміші; спершу усуньте їх."
+   },
+   {
+    "en": "Check the exhaust for leaks before and after the catalyst.",
+    "uk": "Перевірте вихлопну систему на нещільності до й після каталізатора."
+   },
+   {
+    "en": "Compare upstream and downstream oxygen sensor signals in live data.",
+    "uk": "Порівняйте сигнали лямбда-зондів до й після каталізатора в живих даних."
+   },
+   {
+    "en": "Only after the above, evaluate the catalytic converter itself.",
+    "uk": "Лише після цього оцінюйте сам каталізатор."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0430",
+  "system": "Emission Controls",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Catalyst System Efficiency Below Threshold (Bank 2)",
+   "uk": "Ефективність каталізатора нижча за поріг (ряд 2)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Aged or damaged catalytic converter",
+    "uk": "Зношений або пошкоджений каталізатор"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Oxygen sensor fault or aging",
+    "uk": "Несправність або старіння лямбда-зонда"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Exhaust leak",
+    "uk": "Витік вихлопу"
+   },
+   {
+    "p": "LOW",
+    "en": "Engine mixture or misfire problems",
+    "uk": "Проблеми зі складом суміші або пропуски запалювання"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Make sure there are no misfire or mixture codes; fix those first.",
+    "uk": "Переконайтесь, що немає кодів пропусків запалювання чи складу суміші; спершу усуньте їх."
+   },
+   {
+    "en": "Check the exhaust for leaks before and after the catalyst.",
+    "uk": "Перевірте вихлопну систему на нещільності до й після каталізатора."
+   },
+   {
+    "en": "Compare upstream and downstream oxygen sensor signals in live data.",
+    "uk": "Порівняйте сигнали лямбда-зондів до й після каталізатора в живих даних."
+   },
+   {
+    "en": "Only after the above, evaluate the catalytic converter itself.",
+    "uk": "Лише після цього оцінюйте сам каталізатор."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0442",
+  "system": "Emission Controls",
+  "severity": "LOW",
+  "title": {
+   "en": "EVAP System Leak Detected (Small Leak)",
+   "uk": "Виявлено витік у системі EVAP (малий)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Loose, damaged or wrong fuel cap",
+    "uk": "Нещільна, пошкоджена або невідповідна кришка бака"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Cracked EVAP hose or connector",
+    "uk": "Тріснутий шланг або роз'єм EVAP"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Purge or vent valve fault",
+    "uk": "Несправність клапана продування або вентиляції"
+   },
+   {
+    "p": "LOW",
+    "en": "Leaking fuel tank or filler neck",
+    "uk": "Негерметичний бак або заливна горловина"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check the fuel cap: seal, correct fit; tighten or replace and clear the code.",
+    "uk": "Перевірте кришку бака: ущільнення, щільність закручування; закрутіть або замініть і скиньте код."
+   },
+   {
+    "en": "Inspect EVAP hoses and connectors near the tank and engine bay for cracks.",
+    "uk": "Огляньте шланги й роз'єми системи EVAP біля бака й у моторному відсіку на тріщини."
+   },
+   {
+    "en": "Test the purge valve and vent valve (operation and sealing).",
+    "uk": "Перевірте клапан продування та вентиляційний клапан (робота й герметичність)."
+   },
+   {
+    "en": "Do a smoke test of the EVAP system to find small leaks.",
+    "uk": "Зробіть димовий тест системи EVAP для пошуку малих витоків."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0455",
+  "system": "Emission Controls",
+  "severity": "LOW",
+  "title": {
+   "en": "EVAP System Leak Detected (Large Leak)",
+   "uk": "Виявлено витік у системі EVAP (великий)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Loose, damaged or wrong fuel cap",
+    "uk": "Нещільна, пошкоджена або невідповідна кришка бака"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Cracked EVAP hose or connector",
+    "uk": "Тріснутий шланг або роз'єм EVAP"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Purge or vent valve fault",
+    "uk": "Несправність клапана продування або вентиляції"
+   },
+   {
+    "p": "LOW",
+    "en": "Leaking fuel tank or filler neck",
+    "uk": "Негерметичний бак або заливна горловина"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check the fuel cap: seal, correct fit; tighten or replace and clear the code.",
+    "uk": "Перевірте кришку бака: ущільнення, щільність закручування; закрутіть або замініть і скиньте код."
+   },
+   {
+    "en": "Inspect EVAP hoses and connectors near the tank and engine bay for cracks.",
+    "uk": "Огляньте шланги й роз'єми системи EVAP біля бака й у моторному відсіку на тріщини."
+   },
+   {
+    "en": "Test the purge valve and vent valve (operation and sealing).",
+    "uk": "Перевірте клапан продування та вентиляційний клапан (робота й герметичність)."
+   },
+   {
+    "en": "Do a smoke test of the EVAP system to find small leaks.",
+    "uk": "Зробіть димовий тест системи EVAP для пошуку малих витоків."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0562",
+  "system": "Computer & Auxiliary Outputs",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "System Voltage Low",
+   "uk": "Низька напруга бортової мережі"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Weak battery or bad terminals",
+    "uk": "Слабкий акумулятор або поганий контакт клем"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Alternator or regulator fault",
+    "uk": "Несправність генератора або регулятора"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Corroded grounds or wiring",
+    "uk": "Корозія «мас» або проводки"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check battery condition and terminals (clean, tight).",
+    "uk": "Перевірте стан акумулятора й клеми (чисті, затягнуті)."
+   },
+   {
+    "en": "Check main ground straps and power feeds for corrosion or looseness.",
+    "uk": "Перевірте основні «маси» та силові проводи на корозію й слабке кріплення."
+   },
+   {
+    "en": "Measure charging voltage with the engine running and compare with documentation.",
+    "uk": "Виміряйте напругу заряджання на працюючому двигуні й порівняйте з документацією."
+   },
+   {
+    "en": "Evaluate the alternator / voltage regulator.",
+    "uk": "Оцініть генератор / регулятор напруги."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P0563",
+  "system": "Computer & Auxiliary Outputs",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "System Voltage High",
+   "uk": "Висока напруга бортової мережі"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "Weak battery or bad terminals",
+    "uk": "Слабкий акумулятор або поганий контакт клем"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Alternator or regulator fault",
+    "uk": "Несправність генератора або регулятора"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Corroded grounds or wiring",
+    "uk": "Корозія «мас» або проводки"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Check battery condition and terminals (clean, tight).",
+    "uk": "Перевірте стан акумулятора й клеми (чисті, затягнуті)."
+   },
+   {
+    "en": "Check main ground straps and power feeds for corrosion or looseness.",
+    "uk": "Перевірте основні «маси» та силові проводи на корозію й слабке кріплення."
+   },
+   {
+    "en": "Measure charging voltage with the engine running and compare with documentation.",
+    "uk": "Виміряйте напругу заряджання на працюючому двигуні й порівняйте з документацією."
+   },
+   {
+    "en": "Evaluate the alternator / voltage regulator.",
+    "uk": "Оцініть генератор / регулятор напруги."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ },
+ {
+  "code": "P2002",
+  "system": "Emission Controls",
+  "severity": "MEDIUM",
+  "title": {
+   "en": "Particulate Filter Efficiency Below Threshold (Bank 1)",
+   "uk": "Ефективність сажового фільтра нижча за поріг (ряд 1)"
+  },
+  "causes": [
+   {
+    "p": "HIGH",
+    "en": "DPF clogged with soot / regeneration not completed",
+    "uk": "Сажовий фільтр забитий / регенерація не завершується"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Differential pressure sensor or its hoses",
+    "uk": "Датчик різниці тисків або його трубки"
+   },
+   {
+    "p": "MEDIUM",
+    "en": "Short-trip driving, EGR or injector problems",
+    "uk": "Їзда короткими поїздками, проблеми EGR або форсунок"
+   },
+   {
+    "p": "LOW",
+    "en": "Damaged DPF",
+    "uk": "Пошкоджений DPF"
+   }
+  ],
+  "steps": [
+   {
+    "en": "Read all stored codes and freeze-frame data.",
+    "uk": "Прочитайте всі збережені коди й дані freeze frame."
+   },
+   {
+    "en": "Visually inspect related wiring, connectors and hoses.",
+    "uk": "Огляньте пов'язану проводку, роз'єми й шланги."
+   },
+   {
+    "en": "Check live data against official documentation for your VIN.",
+    "uk": "Звіряйте живі дані з офіційною документацією для вашого VIN."
+   },
+   {
+    "en": "Replace parts only after a confirmed fault.",
+    "uk": "Міняйте деталі лише після підтвердженої несправності."
+   }
+  ],
+  "source": "SAE J2012 (generic code definition); causes and steps: general diagnostic practice, not BMW-specific",
+  "verification": "NEEDS_REVIEW"
+ }
+]

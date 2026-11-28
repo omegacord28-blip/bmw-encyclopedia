@@ -18,6 +18,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":domain"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
