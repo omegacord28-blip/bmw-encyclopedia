@@ -26,6 +26,8 @@ var is_mobile: bool = false
 var collected: Dictionary = {}     # persistent ids of picked-up items
 var killed: Dictionary = {}        # persistent ids of dead enemies
 var kills: int = 0
+var pending_load: Dictionary = {}
+var play_time: float = 0.0
 var cover_points: Array[Vector3] = []
 var poi: Dictionary = {}           # points of interest filled by Structures
 

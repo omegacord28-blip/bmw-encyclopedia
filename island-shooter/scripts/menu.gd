@@ -1,0 +1,112 @@
+extends Control
+## Main menu (the project's start scene).
+
+var _root: VBoxContainer
+var _settings: SettingsPanel
+var _loading: Label
+var _t: float = 0.0
+
+func _ready() -> void:
+	theme = UiTheme.make()
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = false
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+	_root = VBoxContainer.new()
+	_root.add_theme_constant_override("separation", 16)
+	center.add_child(_root)
+	var title := Label.new()
+	title.text = "ІЛХА-ВЕРДЕ"
+	title.add_theme_font_size_override("font_size", 84)
+	title.add_theme_constant_override("outline_size", 14)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_root.add_child(title)
+	var sub := Label.new()
+	sub.text = "Тропічний острів. Найманці. Один шлях — відплисти."
+	sub.add_theme_font_size_override("font_size", 24)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_root.add_child(sub)
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 12)
+	_root.add_child(spacer)
+	var cont := UiTheme.button("Продовжити")
+	cont.disabled = not Game.has_save()
+	cont.pressed.connect(func(): _start(true))
+	_root.add_child(cont)
+	var new_btn := UiTheme.button("Нова гра")
+	new_btn.pressed.connect(func(): _start(false))
+	_root.add_child(new_btn)
+	var set_btn := UiTheme.button("Налаштування")
+	set_btn.pressed.connect(_open_settings)
+	_root.add_child(set_btn)
+	if not OS.has_feature("web"):
+		var quit := UiTheme.button("Вихід")
+		quit.pressed.connect(func(): get_tree().quit())
+		_root.add_child(quit)
+	for c in _root.get_children():
+		if c is Button:
+			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_loading = Label.new()
+	_loading.text = "Завантаження острова..."
+	_loading.set_anchors_preset(Control.PRESET_CENTER)
+	_loading.add_theme_font_size_override("font_size", 40)
+	_loading.visible = false
+	add_child(_loading)
+
+func _open_settings() -> void:
+	_root.visible = false
+	_settings = SettingsPanel.new()
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.add_child(_settings)
+	add_child(c)
+	_settings.closed.connect(func():
+		c.queue_free()
+		_root.visible = true)
+
+func _start(load_save: bool) -> void:
+	Game.pending_load = Game.read_save() if load_save else {}
+	if not load_save:
+		Game.delete_save()
+	_root.visible = false
+	_loading.visible = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+func _process(delta: float) -> void:
+	_t += delta
+	queue_redraw()
+
+func _draw() -> void:
+	var s := size
+	# sky gradient
+	var top := Color(0.10, 0.45, 0.82)
+	var hor := Color(0.70, 0.88, 0.98)
+	for i in 24:
+		var u := float(i) / 24.0
+		draw_rect(Rect2(0, s.y * 0.62 * u, s.x, s.y * 0.62 / 24.0 + 1), top.lerp(hor, u))
+	draw_circle(Vector2(s.x * 0.78, s.y * 0.26), 64.0, Color(1.0, 0.95, 0.75))
+	draw_circle(Vector2(s.x * 0.78, s.y * 0.26), 92.0, Color(1.0, 0.95, 0.75, 0.25))
+	# sea
+	draw_rect(Rect2(0, s.y * 0.62, s.x, s.y * 0.38), Color(0.1, 0.78, 0.78))
+	for k in 6:
+		var y := s.y * (0.66 + k * 0.05)
+		var pts := PackedVector2Array()
+		for x in range(0, int(s.x) + 20, 20):
+			pts.append(Vector2(x, y + sin(x * 0.02 + _t * 1.3 + k) * 5.0))
+		draw_polyline(pts, Color(1, 1, 1, 0.25), 2.0)
+	# island + palms
+	var island := PackedVector2Array([Vector2(s.x * 0.05, s.y * 0.7), Vector2(s.x * 0.2, s.y * 0.6), Vector2(s.x * 0.4, s.y * 0.57), Vector2(s.x * 0.6, s.y * 0.62), Vector2(s.x * 0.75, s.y * 0.7)])
+	draw_colored_polygon(island, Color(0.18, 0.5, 0.2))
+	for px in [0.15, 0.3, 0.52, 0.66]:
+		var bx: float = s.x * px
+		var by: float = s.y * 0.66
+		draw_line(Vector2(bx, by), Vector2(bx + 14, by - 110), Color(0.35, 0.25, 0.15), 8.0)
+		for a in 7:
+			var ang := -PI + a * PI / 6.0 + sin(_t * 1.2 + px * 9.0) * 0.08
+			draw_line(Vector2(bx + 14, by - 110), Vector2(bx + 14, by - 110) + Vector2(cos(ang), sin(ang) * 0.6 + 0.25) * 70.0, Color(0.15, 0.6, 0.2), 9.0)
+	draw_rect(Rect2(0, s.y * 0.8, s.x, s.y * 0.2), Color(0.95, 0.87, 0.65))
+	draw_rect(Rect2(0, 0, s.x, s.y), Color(0, 0, 0, 0.18))

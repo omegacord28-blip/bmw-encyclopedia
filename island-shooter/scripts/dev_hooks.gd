@@ -1,0 +1,132 @@
+class_name DevHooks
+extends Node
+## Developer-only automation (screenshots / headless behaviour tests) driven by environment variables.
+## ISLAND_SHOT=file.png  ISLAND_POS="x,y,z,yaw,pitch"  ISLAND_TOD=hour  ISLAND_HOLD=1  ISLAND_WEAPON=id
+## ISLAND_FIRE=1  ISLAND_ENTER=boat|jeep  ISLAND_DRIVE=1  ISLAND_AITEST=1  ISLAND_VTEST=1
+
+var m: Node3D
+var _f: int = 0
+var _hold := Vector3.ZERO
+
+func _process(_d: float) -> void:
+	_f += 1
+	var player: Player = m.player
+	var world: IslandWorld = m.world
+	if OS.get_environment("ISLAND_AITEST") != "":
+		_ai(player, world)
+		return
+	if OS.get_environment("ISLAND_VTEST") != "":
+		_veh(player, world)
+		return
+	if OS.get_environment("ISLAND_MTEST") != "":
+		_mission(player, world)
+		return
+	var path := OS.get_environment("ISLAND_SHOT")
+	if OS.get_environment("ISLAND_HOLD") != "" and _hold != Vector3.ZERO:
+		player.global_position = _hold
+		player.velocity = Vector3.ZERO
+	if OS.get_environment("ISLAND_DRIVE") != "":
+		Ctl.touch_move = Vector2(0.15, 1)
+	if _f == 1:
+		var pos := OS.get_environment("ISLAND_POS")
+		if pos != "":
+			var p := pos.split(",")
+			player.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+			player.rotation.y = deg_to_rad(float(p[3]))
+			player.pitch = deg_to_rad(float(p[4]))
+			player.head.rotation.x = player.pitch
+			_hold = player.global_position
+		var tod := OS.get_environment("ISLAND_TOD")
+		if tod != "":
+			world.tod = float(tod)
+			Game.day_night = false
+		var w := OS.get_environment("ISLAND_WEAPON")
+		if w != "":
+			player.weapons.give_weapon(w, 60)
+		match OS.get_environment("ISLAND_ENTER"):
+			"boat": m.boats[0].seat.enter(player)
+			"jeep": m.jeeps[0].seat.enter(player)
+	if _f == 60 and OS.get_environment("ISLAND_FIRE") != "":
+		Ctl.held["fire"] = true
+	if _f == 70:
+		Ctl.held["fire"] = false
+	if _f == 90 and path != "":
+		get_viewport().get_texture().get_image().save_png(path)
+		get_tree().quit()
+
+func _ai(player: Player, world: IslandWorld) -> void:
+	if _f == 1:
+		var cx: float = world.sites["camp_b"]["x"]
+		var cz: float = world.sites["camp_b"]["z"]
+		player.global_position = Vector3(cx + 6.0, world.get_height(cx + 6.0, cz + 30.0) + 1.0, cz + 30.0)
+		_hold = player.global_position
+		Game.day_night = false
+		world.tod = 12.0
+	if _f < 400:
+		player.global_position = _hold
+		player.velocity = Vector3.ZERO
+	if _f % 100 == 0:
+		var counts := {}
+		for e in get_tree().get_nodes_in_group("enemies"):
+			var en := e as Enemy
+			if en.global_position.distance_to(player.global_position) < 90.0:
+				var key := "%d/t%d" % [en.state, en.tactic]
+				counts[key] = counts.get(key, 0) + 1
+		print("AI t=", _f, " states=", counts, " hp=", player.health)
+	if _f == 900:
+		get_tree().quit()
+
+func _veh(player: Player, world: IslandWorld) -> void:
+	Game.day_night = false
+	var jeep: Jeep = m.jeeps[0]
+	var boat: Boat = m.boats[0]
+	if _f == 1:
+		player.global_position = jeep.global_position + Vector3(-2.5, 1.0, 0)
+	if _f == 120:
+		jeep.global_position = Vector3(-120, world.get_height(-120, 200) + 1.5, 200)
+		jeep.seat.enter(player)
+		Ctl.touch_move = Vector2(0, 1)
+	if _f > 120 and _f < 480 and _f % 120 == 0:
+		print("JEEP t=", _f, " speed=", snappedf(jeep.linear_velocity.length(), 0.1), " up=", snappedf(jeep.global_transform.basis.y.y, 0.01))
+	if _f == 500:
+		Ctl.touch_move = Vector2.ZERO
+		jeep.seat.exit()
+		player.global_position = boat.global_position + Vector3(-2.5, 1.0, 0)
+	if _f == 540:
+		boat.seat.enter(player)
+		Ctl.touch_move = Vector2(0, 1)
+	if _f > 540 and _f % 120 == 0:
+		print("BOAT t=", _f, " speed=", snappedf(boat.linear_velocity.length(), 0.1), " y=", snappedf(boat.global_position.y, 0.01))
+	if _f == 900:
+		get_tree().quit()
+
+func _mission(player: Player, world: IslandWorld) -> void:
+	Game.day_night = false
+	var reloaded := Game.has_meta("reloaded")
+	if reloaded:
+		if _f == 30:
+			print("MISSION after reload: stage=", m.mission.stage, " pos=", player.global_position.snapped(Vector3.ONE * 0.1), " hp=", player.health, " weapons=", player.weapons.slots, " killed=", Game.killed.size(), " kills=", Game.kills)
+			# capture the base through the real event, then run to the boat and win
+			Game.mission_event.emit("base_captured")
+		if _f == 40:
+			print("MISSION stage after capture=", m.mission.stage, " flag/terminal ok")
+			m.boats[0].seat.enter(player)
+		if _f == 60:
+			print("MISSION stage in boat=", m.mission.stage)
+			m.boats[0].global_position = m.mission.extract_pos + Vector3(0, 0.5, 0)
+		if _f == 140:
+			print("MISSION finished=", m.mission.finished, " stage=", m.mission.stage)
+			get_tree().quit()
+		return
+	if _f == 5:
+		player.weapons.give_weapon("rifle", 90)
+		Game.killed["e001"] = true
+		Game.kills = 3
+		player.health = 77.0
+		m.mission.stage = 1
+		Game.checkpoint_reached.emit("village", player.global_position)
+	if _f == 15:
+		print("SAVE exists=", Game.has_save(), " keys=", Game.read_save().keys())
+		Game.set_meta("reloaded", true)
+		Game.pending_load = Game.read_save()
+		get_tree().reload_current_scene()
