@@ -1,5 +1,5 @@
 extends Node3D
-## Stage 6: navigation with turn-by-turn guidance on the road graph.
+## Stage 7: sound & atmosphere with synth audio.
 
 enum State { ON_FOOT, IN_CAR }
 
@@ -19,6 +19,7 @@ var _peds: PedestrianManager
 var _mission: MissionManager
 var _daynight: DayNight
 var _navigator: Navigator
+var _sound: SoundManager
 var _env: Environment
 var _sun: DirectionalLight3D
 var _sky_mat: ProceduralSkyMaterial
@@ -36,6 +37,9 @@ func _ready() -> void:
 	_daynight.name = "DayNight"
 	add_child(_daynight)
 	_daynight.setup(_env, _sun, _sky_mat)
+
+	_sound = SoundManager.new()
+	add_child(_sound)
 
 	_hud = Hud.new()
 	add_child(_hud)
@@ -55,6 +59,7 @@ func _ready() -> void:
 	_car = Car.new()
 	add_child(_player)
 	add_child(_car)
+	_sound.setup(_car)
 	_loader = ChunkLoader.new()
 	_loader.name = "ChunkLoader"
 	add_child(_loader)
