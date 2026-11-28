@@ -88,6 +88,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     val currentRace get() = race
     fun debugStartRace() { startRace() }
     fun debugSetPixel(v: Boolean) {}
+    fun debugSetVehicle(v: Int) { settings.vehicle = v }
     fun debugSetQuality(q: Int) { settings.quality = q }
     fun debugTeleport(s: Float, d: Float, speed: Float) {
         val p = race?.player ?: return
@@ -230,6 +231,9 @@ class SnowGame : ApplicationListener, RaceEvents {
         screen = Screen.TRACKS
         menuButtons = ArrayList()
         for (i in TrackDefs.ALL.indices) menuButtons.add(MenuButton({ TrackDefs.ALL[i].name }) { chooseTrack(i) })
+        menuButtons.add(MenuButton({ Vehicle.values()[settings.vehicle.coerceIn(0, 1)].label }) {
+            settings.vehicle = (settings.vehicle + 1) % Vehicle.values().size; sound.click()
+        })
         menuButtons.add(MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() })
     }
 
@@ -301,12 +305,16 @@ class SnowGame : ApplicationListener, RaceEvents {
             }
             Screen.TRACKS -> {
                 font.drawShadow(batch, "ОБЕРІТЬ ТРАСУ", sw / 2f - font.width("ОБЕРІТЬ ТРАСУ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
-                val ch = sh * 0.17f
-                var y = sh * 0.80f
+                val ch = sh * 0.155f
+                var y = sh * 0.82f
+                val nt = TrackDefs.ALL.size
                 for ((i, b) in menuButtons.withIndex()) {
                     b.w = sh * 0.95f; b.x = (sw - b.w) / 2f
-                    if (i < TrackDefs.ALL.size) { b.h = ch; b.y = y - ch; y -= ch + sh * 0.025f }
-                    else { b.h = sh * 0.09f; b.y = sh * 0.03f }
+                    when {
+                        i < nt -> { b.h = ch; b.y = y - ch; y -= ch + sh * 0.018f }
+                        i == nt -> { b.h = sh * 0.11f; b.y = y - b.h - sh * 0.01f }
+                        else -> { b.h = sh * 0.085f; b.y = sh * 0.025f }
+                    }
                 }
             }
             Screen.SETTINGS -> {
@@ -324,7 +332,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         for (b in menuButtons) {
             val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
             val ti = menuButtons.indexOf(b)
-            if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else drawMenuButton(b)
+            if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size) drawVehicleCard(b) else drawMenuButton(b)
             if (hot) { b.action(); break }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
@@ -348,6 +356,18 @@ class SnowGame : ApplicationListener, RaceEvents {
         val big = def.rampK.maxOrNull() ?: 1f
         val jump = "СТРИБКИ: " + "*".repeat(((big - 0.5f) * 1.6f).toInt().coerceIn(1, 5))
         font.drawRight(batch, jump, b.x + b.w - pad, b.y + b.h - pad - font.height(s * 0.75f), s * 0.75f, ORANGE)
+    }
+
+    private fun drawVehicleCard(b: MenuButton) {
+        val v = Vehicle.values()[settings.vehicle.coerceIn(0, 1)]
+        val s = ts(1.4f)
+        val rad = sh * 0.025f
+        font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, ORANGE)
+        font.round(batch, b.x, b.y, b.w, b.h, rad, PANEL)
+        val pad = b.h * 0.14f
+        font.draw(batch, "ТЕХНІКА:  " + v.label, b.x + pad, b.y + b.h - pad - font.height(s), s, WHITE)
+        font.draw(batch, v.desc, b.x + pad, b.y + pad, s * 0.75f, CYAN)
+        font.drawRight(batch, "НАТИСНІТЬ, ЩОБ ЗМІНИТИ", b.x + b.w - pad, b.y + pad, s * 0.7f, GREY)
     }
 
     private fun drawMenuButton(b: MenuButton) {
@@ -385,7 +405,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     // Race
     // ================================================================================================
     private fun startRace() {
-        val r = Race(track, track.def.laps)
+        val r = Race(track, track.def.laps, playerVehicle = Vehicle.values()[settings.vehicle.coerceIn(0, 1)])
         r.events = this
         race = r
         bot = null

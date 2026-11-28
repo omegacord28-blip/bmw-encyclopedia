@@ -47,6 +47,15 @@ interface SledEvents {
     fun onTurboStart(s: Sled) {}
 }
 
+/** The two rideable machines. Multipliers are relative to the classic snowmobile. */
+enum class Vehicle(
+    val label: String, val desc: String, val accel: Float, val vmax: Float, val turn: Float,
+    val grip: Float, val iceGrip: Float, val deepDrag: Float, val trick: Float, val lean: Float, val crashTol: Float,
+) {
+    SLED("СНІГОХІД", "ШВИДКИЙ І СТАБІЛЬНИЙ", 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f),
+    BIKE("СНІГОЦИКЛ", "МАНЕВРЕНИЙ, ЛЕГКИЙ, ШВИДКІ ТРЮКИ", 1.12f, 0.96f, 1.3f, 1.12f, 0.8f, 0.75f, 1.25f, 2.2f, 0.88f),
+}
+
 class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: Int, val suitColor: Int) {
     // ---- kinematics ----
     var x = 0f; var y = 0f; var z = 0f
@@ -67,6 +76,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     var trick1 = false
     var trick2 = false
     var frozen = false
+    var type = Vehicle.SLED
     var finishedDriving = false   // autopilot after the flag: no reverse gear
 
     // ---- state ----
@@ -148,10 +158,13 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             }
             var vf = vx * c + vz * sn
             var vl = -vx * sn + vz * c
-            val vmax = (if (turboActive) Tune.TURBO_MAX_SPEED else Tune.MAX_SPEED) * vmaxK
+            grip *= type.grip
+            if (surface == Surface.ICE) grip *= type.iceGrip
+            dragK *= type.deepDrag
+            val vmax = (if (turboActive) Tune.TURBO_MAX_SPEED else Tune.MAX_SPEED) * vmaxK * type.vmax
             if (thr > 0f) {
                 val k = max(0f, 1f - max(0f, vf) / vmax)
-                vf += (Tune.ACCEL * accelK + (if (turboActive) Tune.TURBO_ACCEL else 0f)) * thr * k * dt
+                vf += (Tune.ACCEL * accelK * type.accel + (if (turboActive) Tune.TURBO_ACCEL else 0f)) * thr * k * dt
             } else if (turboActive) {
                 val k = max(0f, 1f - max(0f, vf) / vmax)
                 vf += Tune.TURBO_ACCEL * 0.8f * k * dt
@@ -172,7 +185,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             slideAmount = min(1f, abs(vl) / 7f)
             // steering
             val sf = max(0.4f, min(1f, abs(vf) / 5f)) * (1f / (1f + abs(vf) / 25f))
-            heading += st * Tune.TURN_RATE * steerK * sf * (if (vf < 0f) -1f else 1f) * dt
+            heading += st * Tune.TURN_RATE * steerK * type.turn * sf * (if (vf < 0f) -1f else 1f) * dt
             // slope acceleration
             val e = 0.8f
             var gx = (groundHeight(track, x + e, z) - groundHeight(track, x - e, z)) / (2f * e)
@@ -188,7 +201,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             // visual attitude
             val slopeAlong = atan(gx * c2 + gz * s2)
             val slopeSide = atan(-gx * s2 + gz * c2)
-            val lean = st * 0.30f * min(1f, speed / 15f) + (vl / 25f)
+            val lean = st * 0.30f * type.lean * min(1f, speed / 15f) + (vl / 25f)
             if (crashTimer > 0f) {
                 pitch += crashSpinP * dt; roll += crashSpinR * dt
                 vx *= exp(-2.2f * dt); vz *= exp(-2.2f * dt)
@@ -208,13 +221,13 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
                 pitch += crashSpinP * dt; roll += crashSpinR * dt
             } else {
                 if (trick1 && ctrl) {
-                    pitch += Tune.FLIP_RATE * dt; flipAcc += Tune.FLIP_RATE * dt
+                    pitch += Tune.FLIP_RATE * type.trick * dt; flipAcc += Tune.FLIP_RATE * type.trick * dt
                 } else {
                     val tgt = base + Tune.TWO_PI * Math.round((pitch - base) / Tune.TWO_PI)
                     pitch = approach(pitch, tgt, 4.5f * dt)
                 }
                 if (trick2 && ctrl) {
-                    roll += Tune.ROLL_RATE * dt; rollAcc += Tune.ROLL_RATE * dt
+                    roll += Tune.ROLL_RATE * type.trick * dt; rollAcc += Tune.ROLL_RATE * type.trick * dt
                 } else {
                     val tgt = Tune.TWO_PI * Math.round(roll / Tune.TWO_PI)
                     roll = approach(roll, tgt, 4.5f * dt)
@@ -283,7 +296,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             val er = wrapPi(roll + slopeSide)
             pitch = slopeAlong + ep
             roll = -slopeSide + er
-            val bad = (abs(ep) > 0.85f || abs(er) > 0.95f) && invuln <= 0f
+            val bad = (abs(ep) > 0.85f * type.crashTol || abs(er) > 0.95f * type.crashTol) && invuln <= 0f
             if (bad) {
                 startCrash(ev)
             } else {

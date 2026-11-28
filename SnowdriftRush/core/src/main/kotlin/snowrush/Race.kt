@@ -122,7 +122,10 @@ interface RaceEvents : SledEvents {
 }
 
 /** Owns the six sleds and runs the whole race simulation with a fixed time step. */
-class Race(val track: Track, val laps: Int = track.def.laps, val seed: Long = System.nanoTime(), var events: RaceEvents? = null) {
+class Race(
+    val track: Track, val laps: Int = track.def.laps, val seed: Long = System.nanoTime(), var events: RaceEvents? = null,
+    val playerVehicle: Vehicle = Vehicle.SLED,
+) {
     companion object {
         val NAMES = arrayOf("ТИ", "ВОВК", "ЛИСА", "ЯСЕН", "КРИГА", "БУРАН")
         val BODY = intArrayOf(0xE8401C, 0x2C6BE0, 0x2FA84F, 0xE8C21C, 0x8A3FD0, 0xE8E8F0)
@@ -162,7 +165,7 @@ class Race(val track: Track, val laps: Int = track.def.laps, val seed: Long = Sy
         val order = (0 until 5).toMutableList()
         order.shuffle(rng)
         for (i in 0 until 6) {
-            sleds.add(Sled(i, NAMES[i], i == 0, BODY[i], SUIT[i]))
+            sleds.add(Sled(i, NAMES[i], i == 0, BODY[i], SUIT[i]).also { it.type = if (i == 0) playerVehicle else if (i == 2 || i == 4) Vehicle.BIKE else Vehicle.SLED })
         }
         // grid: two columns, rows of 8 m behind the line. Slot 0 = pole.
         val slotOf = IntArray(6)

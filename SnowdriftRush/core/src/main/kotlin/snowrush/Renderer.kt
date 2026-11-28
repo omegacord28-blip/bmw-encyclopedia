@@ -104,6 +104,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     val chase = ChaseCam()
 
     private lateinit var sledMeshes: Array<Mesh?>
+    private lateinit var bikeMeshes: Array<Mesh?>
+    private fun meshOf(s: Sled): Mesh? = if (s.type == Vehicle.BIKE) bikeMeshes[s.id] else sledMeshes[s.id]
     private var flame: Mesh? = null
     private class AnimalModel(val body: Mesh?, val leg: Mesh?, val legs: Array<FloatArray>, val hipH: Float)
     private var animalModels: Map<Species, AnimalModel> = emptyMap()
@@ -157,6 +159,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         texSnow = tex("snow.png", true); texIce = tex("ice.png", true); texGlint = tex("glint.png", false)
         post = PostFx()
         sledMeshes = Array(Race.NAMES.size) { buildSled(Race.BODY[it], Race.SUIT[it]) }
+        bikeMeshes = Array(Race.NAMES.size) { buildBike(Race.BODY[it], Race.SUIT[it]) }
         flame = buildFlame()
         animalModels = Species.values().associateWith { buildAnimal(it) }
         shadow = buildShadow()
@@ -179,7 +182,9 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         for (am in animalModels.values) { am.body?.dispose(); am.leg?.dispose() }
         animalModels = Species.values().associateWith { buildAnimal(it) }
         for (m in sledMeshes) m?.dispose()
+        for (m in bikeMeshes) m?.dispose()
         sledMeshes = Array(Race.NAMES.size) { buildSled(Race.BODY[it], Race.SUIT[it]) }
+        bikeMeshes = Array(Race.NAMES.size) { buildBike(Race.BODY[it], Race.SUIT[it]) }
         shadow?.dispose(); shadow = buildShadow()
     }
 
@@ -265,6 +270,68 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         g.ellipsoid(-0.5f, 2.0f, 0f, 0.25f, 0.26f, 0.23f, 12, 7, helm)                          // helmet
         g.ellipsoid(-0.3f, 1.98f, 0f, 0.11f, 0.095f, 0.2f, 8, 5, goggle)                         // visor / goggles
         g.ellipsoid(-0.5f, 2.22f, 0f, 0.1f, 0.05f, 0.09f, 6, 4, su)                              // helmet stripe
+        return g.toMesh()
+    }
+
+    /** Snow bike: motorcycle frame with a single steering ski in front and a lugged track at the back. */
+    private fun buildBike(body: Int, suit: Int): Mesh? {
+        val g = Geo()
+        val b = Geo.rgb(body)
+        val bTop = floatArrayOf(min(1f, b[0] * 1.12f + 0.06f), min(1f, b[1] * 1.12f + 0.06f), min(1f, b[2] * 1.12f + 0.06f))
+        val black = Geo.rgb(0x15181D); val rubber = Geo.rgb(0x23262B); val seat = Geo.rgb(0x1C1D22)
+        val metal = Geo.rgb(0xB9C2CD); val steel = Geo.rgb(0x6D7682); val lamp = Geo.rgb(0xFFF4C8)
+        val su = Geo.rgb(suit)
+        val suD = floatArrayOf(su[0] * 0.7f, su[1] * 0.7f, su[2] * 0.7f)
+        val suT = floatArrayOf(min(1f, su[0] * 1.12f + 0.05f), min(1f, su[1] * 1.12f + 0.05f), min(1f, su[2] * 1.12f + 0.05f))
+        val helm = floatArrayOf(min(1f, su[0] * 0.4f + 0.6f), min(1f, su[1] * 0.4f + 0.6f), min(1f, su[2] * 0.4f + 0.6f))
+        val goggle = Geo.rgb(0x3D5E85); val skin = Geo.rgb(0x1B1B1F)
+        // rear track: narrow belt with lugs, cover and mud flap
+        g.box(-1.35f, 0.05f, -0.12f, -0.05f, 0.36f, 0.12f, rubber)
+        g.ellipsoid(-1.35f, 0.21f, 0f, 0.16f, 0.16f, 0.12f, 10, 5, rubber)
+        g.ellipsoid(-0.05f, 0.21f, 0f, 0.16f, 0.16f, 0.12f, 10, 5, rubber)
+        var lx = -1.5f
+        while (lx < 0.1f) { g.box(lx, 0.0f, -0.13f, lx + 0.06f, 0.08f, 0.13f, black); lx += 0.2f }
+        g.frustum(-1.45f, 0.0f, -0.2f, 0.2f, 0.36f, -1.3f, -0.1f, -0.15f, 0.15f, 0.56f, b, bTop)
+        g.box(-1.62f, 0.3f, -0.1f, -1.45f, 0.5f, 0.1f, black)
+        // engine, frame and exhaust
+        g.ellipsoid(0.15f, 0.5f, 0f, 0.32f, 0.24f, 0.22f, 10, 6, steel)
+        g.ellipsoid(0.15f, 0.62f, 0f, 0.2f, 0.12f, 0.24f, 8, 5, black)
+        g.ellipsoid(-0.2f, 0.52f, 0.25f, 0.42f, 0.055f, 0.055f, 8, 4, metal)
+        // tank, seat, rear fender
+        g.ellipsoid(0.18f, 0.9f, 0f, 0.42f, 0.2f, 0.22f, 12, 6, b, bTop)
+        g.ellipsoid(-0.5f, 0.9f, 0f, 0.55f, 0.09f, 0.19f, 10, 5, seat)
+        g.ellipsoid(-0.95f, 0.78f, 0f, 0.4f, 0.1f, 0.2f, 8, 5, b)
+        g.box(0.2f, 0.84f, -0.235f, 0.6f, 0.92f, -0.225f, suT); g.box(0.2f, 0.84f, 0.225f, 0.6f, 0.92f, 0.235f, suT)
+        // front fork, ski and fender
+        for (side in intArrayOf(-1, 1)) {
+            g.ellipsoid(0.95f, 0.62f, side * 0.1f, 0.035f, 0.5f, 0.035f, 6, 4, metal, rotZ = 0.33f)
+            g.ellipsoid(0.15f, 0.2f, side * 0.18f, 0.05f, 0.05f, 0.05f, 6, 4, steel)
+        }
+        g.ellipsoid(1.08f, 0.1f, 0f, 0.9f, 0.05f, 0.13f, 12, 4, metal)
+        g.ellipsoid(2.0f, 0.22f, 0f, 0.26f, 0.15f, 0.12f, 8, 4, metal, rotZ = 0.75f)
+        g.box(0.95f, 0.0f, -0.012f, 1.6f, 0.04f, 0.012f, steel)
+        g.ellipsoid(0.98f, 0.98f, 0f, 0.22f, 0.07f, 0.17f, 8, 5, b, bTop)
+        g.ellipsoid(1.1f, 0.9f, 0f, 0.1f, 0.09f, 0.11f, 8, 5, lamp)
+        // handlebar
+        g.box(0.64f, 1.1f, -0.4f, 0.7f, 1.15f, 0.4f, black)
+        for (side in intArrayOf(-1, 1)) g.ellipsoid(0.67f, 1.13f, side * 0.4f, 0.04f, 0.04f, 0.07f, 6, 4, black)
+        // footpegs
+        for (side in intArrayOf(-1, 1)) g.box(-0.05f, 0.38f, side * 0.24f - 0.02f, 0.2f, 0.42f, side * 0.36f + 0.02f, steel)
+        // rider in a motocross stance
+        g.ellipsoid(-0.58f, 0.99f, 0f, 0.24f, 0.14f, 0.24f, 10, 5, suD)
+        g.ellipsoid(-0.4f, 1.46f, 0f, 0.25f, 0.4f, 0.26f, 12, 7, su, suT, rotZ = -0.38f)
+        for (side in intArrayOf(-1, 1)) {
+            g.ellipsoid(-0.28f, 0.96f, side * 0.19f, 0.38f, 0.1f, 0.1f, 8, 5, suD, rotZ = 0.25f)
+            g.ellipsoid(0.04f, 0.65f, side * 0.21f, 0.1f, 0.3f, 0.09f, 8, 5, suD, rotZ = 0.35f)
+            g.ellipsoid(0.12f, 0.42f, side * 0.21f, 0.2f, 0.075f, 0.09f, 8, 5, black)
+            g.ellipsoid(-0.12f, 1.44f, side * 0.3f, 0.3f, 0.09f, 0.09f, 8, 5, su, rotZ = -0.5f)
+            g.ellipsoid(0.32f, 1.27f, side * 0.35f, 0.24f, 0.08f, 0.08f, 8, 5, su, rotZ = -0.25f)
+            g.ellipsoid(0.66f, 1.15f, side * 0.38f, 0.08f, 0.07f, 0.08f, 6, 4, skin)
+        }
+        g.ellipsoid(-0.18f, 1.84f, 0f, 0.1f, 0.1f, 0.1f, 8, 4, suD)
+        g.ellipsoid(-0.12f, 2.0f, 0f, 0.25f, 0.26f, 0.23f, 12, 7, helm)
+        g.ellipsoid(0.08f, 1.98f, 0f, 0.11f, 0.095f, 0.2f, 8, 5, goggle)
+        g.ellipsoid(-0.12f, 2.22f, 0f, 0.1f, 0.05f, 0.09f, 6, 4, su)
         return g.toMesh()
     }
 
@@ -688,7 +755,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
             m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
             shDepth.setUniformMatrix("u_model", m)
-            sledMeshes[s.id]?.render(shDepth, GL20.GL_TRIANGLES)
+            meshOf(s)?.render(shDepth, GL20.GL_TRIANGLES)
         }
         drawAnimals(shDepth, race.fauna, focus.x, focus.z, R * 1.4f)
         Gdx.gl.glCullFace(GL20.GL_BACK)
@@ -779,7 +846,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
             m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
             setModel(m)
-            sledMeshes[s.id]?.render(shader, GL20.GL_TRIANGLES)
+            meshOf(s)?.render(shader, GL20.GL_TRIANGLES)
             if (s.turboActive) {
                 m.scale(0.7f + rnd.nextFloat() * 0.7f, 1f, 1f)
                 setModel(m)
@@ -805,6 +872,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         world.dispose()
         shader.dispose()
         for (mm in sledMeshes) mm?.dispose()
+        for (mm in bikeMeshes) mm?.dispose()
         flame?.dispose(); shadow?.dispose(); sky?.dispose(); mountains?.dispose(); pMesh?.dispose()
         snowMesh?.dispose(); trailMesh?.dispose()
         post?.dispose(); shadowMap?.dispose(); shDepth.dispose(); shSky.dispose()

@@ -16,6 +16,9 @@ class Settings(private val prefs: Preferences) {
     var quality: Int
         get() = prefs.getInteger("quality", 0)
         set(v) { prefs.putInteger("quality", v); prefs.flush() }
+    var vehicle: Int
+        get() = prefs.getInteger("vehicle", 0)
+        set(v) { prefs.putInteger("vehicle", v); prefs.flush() }
     var lastTrack: Int
         get() = prefs.getInteger("lastTrack", 0)
         set(v) { prefs.putInteger("lastTrack", v); prefs.flush() }
