@@ -1,5 +1,5 @@
 extends Node3D
-## Stage 7: sound & atmosphere with synth audio.
+## Stage 8: extended missions (taxi, multi-delivery).
 
 enum State { ON_FOOT, IN_CAR }
 
