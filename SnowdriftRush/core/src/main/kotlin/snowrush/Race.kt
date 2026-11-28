@@ -133,6 +133,7 @@ class Race(val track: Track, val laps: Int = track.def.laps, val seed: Long = Sy
 
     val rng = Random(seed)
     val sleds = ArrayList<Sled>()
+    val fauna = Fauna(track, seed)
     val drivers = ArrayList<AiDriver?>()
     val input = PlayerInput()
     var state = RaceState.COUNTDOWN
@@ -238,6 +239,7 @@ class Race(val track: Track, val laps: Int = track.def.laps, val seed: Long = Sy
             if (sl.stuckTime > 2.0f && state == RaceState.RACING) { sl.recover(track); sl.stuckTime = 0f }
         }
         collideSleds()
+        fauna.update(dt, sleds)
         updateRanks()
     }
 

@@ -48,6 +48,11 @@ class Ramp(val s0: Float, val k: Float = 1f) {
     }
 }
 
+/** A tree: decorative and a solid obstacle. */
+class TreeSpot(val x: Float, val z: Float, val sc: Float, val variant: Int, val near: Boolean, val onIsland: Boolean = false) {
+    val trunk get() = 0.34f * sc
+}
+
 class Patch(val u0: Float, val u1: Float, val type: Surface, val side: Int) // side: 0 all, -1 left, +1 right
 
 fun smooth(x: Float): Float {
@@ -87,6 +92,8 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
     val forkS1: Float
     val patches: List<Patch>
     val rocks = ArrayList<Rock>()
+    val trees = ArrayList<TreeSpot>()
+    private val treeGrid = HashMap<Long, ArrayList<TreeSpot>>()
 
     val minX: Float
     val maxX: Float
@@ -183,6 +190,70 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
         if (def.forkU != null) for (sTip in floatArrayOf(forkS0 + 0.30f * (forkS1 - forkS0) - 3f, forkS1 - 0.30f * (forkS1 - forkS0) + 3f)) {
             rocks.add(Rock(xAt(sTip, 0f), zAt(sTip, 0f), 2.8f))
         }
+        generateTrees()
+    }
+
+    private fun gridKey(x: Float, z: Float): Long =
+        (floor(x / 16f).toInt().toLong() shl 32) xor (floor(z / 16f).toInt().toLong() and 0xffffffffL)
+
+    private fun addTree(t: TreeSpot) {
+        trees.add(t)
+        treeGrid.getOrPut(gridKey(t.x, t.z)) { ArrayList() }.add(t)
+    }
+
+    /** Deterministic forest: along the road, scattered woods further out, a few on the fork island. */
+    private fun generateTrees() {
+        val rng = java.util.Random(2024L + def.id.hashCode())
+        val p = TrackPos()
+        for (i in 0 until n) {
+            val s = i * ds
+            val hw = halfWidth(s)
+            for (side in intArrayOf(-1, 1)) {
+                if (rng.nextFloat() < 0.42f) {
+                    val d = side * (hw + 7f + rng.nextFloat() * 28f)
+                    val ss = s + rng.nextFloat() * 4f
+                    addTree(TreeSpot(xAt(ss, d), zAt(ss, d), 0.75f + rng.nextFloat() * 0.8f, rng.nextInt(3), true))
+                }
+            }
+        }
+        val x0 = minX - 230f; val x1 = maxX + 230f; val z0 = minZ - 230f; val z1 = maxZ + 230f
+        var placed = 0; var tries = 0
+        while (placed < 900 && tries < 6000) {
+            tries++
+            val x = x0 + rng.nextFloat() * (x1 - x0); val z = z0 + rng.nextFloat() * (z1 - z0)
+            val density = 0.5f + 0.5f * sin(x * 0.021f + 1f) * sin(z * 0.017f + 2f)
+            if (rng.nextFloat() > density * 0.9f) continue
+            p.valid = false
+            project(x, z, p)
+            if (p.dist < halfWidth(p.s) + 36f) continue
+            addTree(TreeSpot(x, z, 0.9f + rng.nextFloat() * 1.3f, rng.nextInt(3), p.dist < 90f))
+            placed++
+        }
+        if (def.forkU != null) {
+            var s = forkS0
+            while (s < forkS1) {
+                val iw = islandHalf(s)
+                if (iw > 4f) {
+                    val d = (rng.nextFloat() * 2f - 1f) * (iw - 3f)
+                    addTree(TreeSpot(xAt(s, d), zAt(s, d), 0.9f + rng.nextFloat() * 0.6f, rng.nextInt(3), true, onIsland = true))
+                }
+                s += 9f
+            }
+        }
+    }
+
+    /** First tree whose trunk is closer than [extra] + its radius to (x, z), or null. */
+    fun treeHit(x: Float, z: Float, extra: Float): TreeSpot? {
+        val cx = floor(x / 16f).toInt(); val cz = floor(z / 16f).toInt()
+        for (ix in cx - 1..cx + 1) for (iz in cz - 1..cz + 1) {
+            val list = treeGrid[(ix.toLong() shl 32) xor (iz.toLong() and 0xffffffffL)] ?: continue
+            for (t in list) {
+                val dx = x - t.x; val dz = z - t.z
+                val r = t.trunk + extra
+                if (dx * dx + dz * dz < r * r) return t
+            }
+        }
+        return null
     }
 
     // ---- centre line helpers ---------------------------------------------------------------
@@ -243,13 +314,18 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
     fun inFork(s: Float) = s > forkS0 && s < forkS1
 
     /** Largest |d| a sled can reach before hitting the invisible wall. */
-    fun wallDist(s: Float) = halfWidth(s) + SHOULDER
+    /** Open snowfields beside the road: only a far boundary keeps sleds near their own part of the circuit. */
+    fun wallDist(s: Float) = halfWidth(s) + 55f
 
     // ---- terrain --------------------------------------------------------------------------
     fun terrainNoise(x: Float, z: Float): Float =
         def.noiseAmp * (6.3f * sin(x * 0.0125f + 1.3f + def.noisePhase) * sin(z * 0.0105f + 1.9f) +
             3.5f * sin(x * 0.027f + z * 0.021f + 2.0f - def.noisePhase) +
             1.5f * sin(x * 0.052f - z * 0.047f + 0.7f)) + 6f
+
+    /** Rolling snowdrifts beside the road: gentle mounds and dips to ride through. */
+    fun dunes(x: Float, z: Float): Float =
+        1.7f * sin(x * 0.085f + z * 0.045f) * sin(z * 0.075f - x * 0.035f) + 0.8f * sin(x * 0.16f + 1f) * sin(z * 0.14f + 2f)
 
     private fun baseAt(s: Float): Float {
         val w = wrap(s); val i = segOf(w); val t = w / ds - i
@@ -284,7 +360,7 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
                 }
             }
         }
-        if (ad > hw) h += 3.6f * smooth((ad - hw - 1f) / 8f)
+        if (ad > hw) h += 1.4f * smooth((ad - hw - 1f) / 14f)
         return h
     }
 
@@ -295,7 +371,7 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
         val k = 1f - smooth((pos.dist - hw - ROW_PAD) / (BLEND_END - ROW_PAD))
         val road = roadHeight(pos.s, pos.d)
         if (k >= 1f) return road
-        val far = terrainNoise(x, z)
+        val far = terrainNoise(x, z) + dunes(x, z) * smooth((pos.dist - hw - 9f) / 14f)
         // blend with the noise field; the road height already contains the bank
         return far + (road - far) * k
     }

@@ -259,53 +259,65 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
     }
 
     // ---- decor ---------------------------------------------------------------------------------------
-    private fun tree(g: Geo, x: Float, y: Float, z: Float, sc: Float, variant: Int) {
-        val trunk = Geo.rgb(0x4A3426)
-        g.box(x - 0.28f * sc, y - 0.3f, z - 0.28f * sc, x + 0.28f * sc, y + 1.3f * sc, z + 0.28f * sc, trunk)
-        val greens = arrayOf(Geo.rgb(0x1E5A3A), Geo.rgb(0x276B42), Geo.rgb(0x1A4D3A))
+    /** Conifer: tapered trunk and many drooping, snow-laden branch skirts (detailed near the road, simple far away). */
+    private fun tree(g: Geo, x: Float, y: Float, z: Float, sc: Float, variant: Int, near: Boolean) {
+        val r = java.util.Random((x * 73856093f + z * 19349663f).toLong() xor variant.toLong())
+        val h = 8.5f * sc
+        val trunkCol = floatArrayOf(0.24f, 0.17f, 0.12f)
+        val greens = arrayOf(floatArrayOf(0.07f, 0.22f, 0.13f), floatArrayOf(0.09f, 0.27f, 0.15f), floatArrayOf(0.06f, 0.19f, 0.15f))
         val base = greens[variant % 3]
-        for (t in 0 until 3) {
-            val f = t / 2f
-            val col = floatArrayOf(
-                base[0] + (0.86f - base[0]) * f * 0.55f,
-                base[1] + (0.93f - base[1]) * f * 0.55f,
-                base[2] + (0.97f - base[2]) * f * 0.55f,
-            )
-            g.cone(x, y + (1.0f + t * 1.5f) * sc, z, (2.1f - t * 0.55f) * sc, 2.7f * sc, if (modern) 11 else 7, col, rot = t * 0.4f + variant)
+        val snow = floatArrayOf(0.9f, 0.94f, 1f)
+        val snowAmt = 0.35f + 0.5f * r.nextFloat()
+        val sides = if (near) 10 else 6
+        val whorls = if (near) 11 else 6
+        val lean = (r.nextFloat() - 0.5f) * 0.05f
+        // trunk: tapered cylinder
+        val tr0 = 0.30f * sc; val tr1 = 0.07f * sc
+        for (i in 0 until 6) {
+            val a0 = i * 2f * PI.toFloat() / 6; val a1 = (i + 1) * 2f * PI.toFloat() / 6
+            val ty = y + h * 0.78f
+            g.triOut(x + cos(a0) * tr0, y - 0.3f, z + sin(a0) * tr0, x + cos(a1) * tr0, y - 0.3f, z + sin(a1) * tr0, x + cos(a1) * tr1 + lean * h, ty, z + sin(a1) * tr1, x, y + h * 0.3f, z, trunkCol[0], trunkCol[1], trunkCol[2])
+            g.triOut(x + cos(a0) * tr0, y - 0.3f, z + sin(a0) * tr0, x + cos(a1) * tr1 + lean * h, ty, z + sin(a1) * tr1, x + cos(a0) * tr1 + lean * h, ty, z + sin(a0) * tr1, x, y + h * 0.3f, z, trunkCol[0], trunkCol[1], trunkCol[2])
+        }
+        val cos0 = FloatArray(sides) { cos(it * 2f * PI.toFloat() / sides) }
+        val sin0 = FloatArray(sides) { sin(it * 2f * PI.toFloat() / sides) }
+        for (k in 0 until whorls) {
+            val t = k / (whorls - 1f)
+            val yk = y + h * (0.13f + 0.85f * t)
+            val rad = (2.7f * (1f - t * 0.93f) + 0.12f) * sc * (0.9f + 0.2f * r.nextFloat())
+            val drop = (1.25f - 0.45f * t) * sc * (if (near) 1f else 1.2f)
+            val rot = r.nextFloat() * 6.28f
+            val cx = x + lean * (yk - y); val cz = z
+            // three rings: crown (top), mid (snow line), tip (drooping edge)
+            val green = floatArrayOf(base[0] * (0.85f + 0.3f * r.nextFloat()), base[1] * (0.85f + 0.3f * r.nextFloat()), base[2] * (0.85f + 0.3f * r.nextFloat()))
+            val snowCol = floatArrayOf(green[0] + (snow[0] - green[0]) * snowAmt, green[1] + (snow[1] - green[1]) * snowAmt, green[2] + (snow[2] - green[2]) * snowAmt)
+            val topX = FloatArray(sides); val topZ = FloatArray(sides)
+            val midX = FloatArray(sides); val midZ = FloatArray(sides); val midY = FloatArray(sides)
+            val tipX = FloatArray(sides); val tipZ = FloatArray(sides); val tipY = FloatArray(sides)
+            for (i in 0 until sides) {
+                val ca = cos(rot + i * 2f * PI.toFloat() / sides); val sa = sin(rot + i * 2f * PI.toFloat() / sides)
+                val jag = 0.72f + 0.5f * r.nextFloat()
+                topX[i] = cx + ca * rad * 0.08f; topZ[i] = cz + sa * rad * 0.08f
+                midX[i] = cx + ca * rad * 0.58f * jag; midZ[i] = cz + sa * rad * 0.58f * jag; midY[i] = yk - drop * 0.12f
+                tipX[i] = cx + ca * rad * jag; tipZ[i] = cz + sa * rad * jag; tipY[i] = yk - drop * (0.75f + 0.5f * r.nextFloat())
+            }
+            val topY = yk + 0.22f * sc
+            for (i in 0 until sides) {
+                val j = (i + 1) % sides
+                // snowy upper band: crown -> mid
+                g.tri2Smooth(topX[i], topY, topZ[i], midX[i], midY[i], midZ[i], midX[j], midY[j], midZ[j], snowCol)
+                g.tri2Smooth(topX[i], topY, topZ[i], midX[j], midY[j], midZ[j], topX[j], topY, topZ[j], snowCol)
+                // green drooping band: mid -> tip
+                g.tri2Smooth(midX[i], midY[i], midZ[i], tipX[i], tipY[i], tipZ[i], tipX[j], tipY[j], tipZ[j], green)
+                g.tri2Smooth(midX[i], midY[i], midZ[i], tipX[j], tipY[j], tipZ[j], midX[j], midY[j], midZ[j], green)
+            }
         }
     }
 
     private fun buildDecor() {
         val ptmp = TrackPos()
         fun groundAt(x: Float, z: Float): Float { return track.heightAt(x, z, ptmp) }
-        // trees beside the road
-        for (i in 0 until track.n) {
-            val s = i * track.ds
-            val hw = track.halfWidth(s)
-            for (side in intArrayOf(-1, 1)) {
-                if (rng.nextFloat() < 0.5f) {
-                    val d = side * (hw + 6f + rng.nextFloat() * 26f)
-                    val ss = s + rng.nextFloat() * 4f
-                    val x = track.xAt(ss, d); val z = track.zAt(ss, d)
-                    tree(bin(x, z), x, groundAt(x, z), z, 0.8f + rng.nextFloat() * 0.9f, rng.nextInt(3))
-                }
-            }
-        }
-        // forests further out
-        val x0 = track.minX - 230f; val x1 = track.maxX + 230f
-        val z0 = track.minZ - 230f; val z1 = track.maxZ + 230f
-        var placed = 0; var tries = 0
-        while (placed < 900 && tries < 6000) {
-            tries++
-            val x = x0 + rng.nextFloat() * (x1 - x0); val z = z0 + rng.nextFloat() * (z1 - z0)
-            val density = 0.5f + 0.5f * sin(x * 0.021f + 1f) * sin(z * 0.017f + 2f)
-            if (rng.nextFloat() > density * 0.9f) continue
-            ptmp.valid = false
-            track.project(x, z, ptmp)
-            if (ptmp.dist < track.halfWidth(ptmp.s) + 33f) continue
-            tree(bin(x, z), x, groundAt(x, z), z, 0.9f + rng.nextFloat() * 1.3f, rng.nextInt(3))
-            placed++
-        }
+        for (t in track.trees) tree(bin(t.x, t.z), t.x, groundAt(t.x, t.z), t.z, t.sc, t.variant, t.near)
         // boulders on the banks
         val rock = Geo.rgb(0x7B8798)
         for (k in 0 until 150) {
@@ -320,17 +332,6 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
         for ((i, r) in track.rocks.withIndex()) {
             val y = groundAt(r.x, r.z)
             bin(r.x, r.z).rock(r.x, y - 0.4f, r.z, r.r * 1.2f, r.r * 1.15f, r.r * 1.2f, 500 + i, Geo.rgb(0x6C7788))
-        }
-        // trees on the island
-        var s = track.forkS0
-        while (s < track.forkS1) {
-            val iw = track.islandHalf(s)
-            if (iw > 4f) {
-                val d = (rng.nextFloat() * 2f - 1f) * (iw - 3f)
-                val x = track.xAt(s, d); val z = track.zAt(s, d)
-                tree(bin(x, z), x, track.roadHeight(s, d), z, 0.9f + rng.nextFloat() * 0.6f, rng.nextInt(3))
-            }
-            s += 9f
         }
     }
 
@@ -400,4 +401,30 @@ fun Geo.tri2Up(
     val ny = uz * vx - ux * vz
     if (ny >= 0f) tri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b)
     else tri(ax, ay, az, cx, cy, cz, bx, by, bz, r, g, b)
+}
+
+/** Double-sided triangle for foliage: both faces lit from a normal that leans upward (fluffy look). */
+fun Geo.tri2Smooth(
+    ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float, col: FloatArray,
+) {
+    val ux = bx - ax; val uy = by - ay; val uz = bz - az
+    val vx = cx - ax; val vy = cy - ay; val vz = cz - az
+    var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
+    val l = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+    if (l < 1e-8f) return
+    nx /= l; ny /= l; nz /= l
+    val abFacesUp = ny >= 0f
+    if (ny < 0f) { nx = -nx; ny = -ny; nz = -nz }
+    // lean the normal upwards so foliage reads as soft volume
+    nx *= 0.7f; nz *= 0.7f; ny = ny * 0.7f + 0.3f
+    val m = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz); nx /= m; ny /= m; nz /= m
+    val up = floatArrayOf(nx, ny, nz, nx, ny, nz, nx, ny, nz)
+    val dn = floatArrayOf(-nx, -ny * 0.3f, -nz, -nx, -ny * 0.3f, -nz, -nx, -ny * 0.3f, -nz)
+    if (abFacesUp) {
+        triN(ax, ay, az, bx, by, bz, cx, cy, cz, up, col[0], col[1], col[2])
+        triN(ax, ay, az, cx, cy, cz, bx, by, bz, dn, col[0] * 0.65f, col[1] * 0.65f, col[2] * 0.65f)
+    } else {
+        triN(ax, ay, az, bx, by, bz, cx, cy, cz, dn, col[0] * 0.65f, col[1] * 0.65f, col[2] * 0.65f)
+        triN(ax, ay, az, cx, cy, cz, bx, by, bz, up, col[0], col[1], col[2])
+    }
 }

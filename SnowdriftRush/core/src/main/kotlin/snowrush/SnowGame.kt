@@ -95,6 +95,24 @@ class SnowGame : ApplicationListener, RaceEvents {
         p.vx = cos(p.heading) * speed; p.vz = sin(p.heading) * speed
         renderer.chase.snapTo(p)
     }
+    var debugCamAnimal: Animal? = null
+    var debugCamDist = 6f
+    fun debugAnimalShot(i: Int, dist: Float) {
+        debugCamAnimal = race?.fauna?.animals?.getOrNull(i); debugCamDist = dist
+        if (debugCamAnimal != null) return
+        val r = race ?: return
+        val a = r.fauna.animals.getOrNull(i) ?: return
+        debugAutopilot = false
+        val p = r.player
+        val ang = Math.atan2((a.z - track.centerZ(a.pos.s)).toDouble(), (a.x - track.centerX(a.pos.s)).toDouble()).toFloat()
+        p.place(track, a.pos.s, 0f)
+        // stand dist metres from the animal on the line towards the road centre, looking at it
+        p.x = a.x - cos(ang) * dist; p.z = a.z - sin(ang) * dist
+        p.y = track.heightAt(p.x, p.z)
+        p.heading = ang
+        p.vx = 0f; p.vz = 0f
+        renderer.chase.snapTo(p)
+    }
     fun debugSetTrack(i: Int) { if (i != trackIdx) { chooseTrack(i); afterLoad = Screen.MENU } }
     fun debugOpenTracks() { buildTracks() }
     fun debugOpenSettings() { buildSettings() }
@@ -156,9 +174,10 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.drawCentered(batch, "SNOWDRIFT RUSH", sw / 2f, sh * 0.58f, s * 1.6f, WHITE)
         font.drawCentered(batch, "ЗАВАНТАЖЕННЯ " + renderer.loadLabel + "...", sw / 2f, sh * 0.42f, s * 0.7f, GREY)
         val bw = sh * 0.8f; val bx = (sw - bw) / 2f; val by = sh * 0.32f
-        font.rect(batch, bx - 4, by - 4, bw + 8, sh * 0.04f + 8, Color(1f, 1f, 1f, 0.5f))
-        font.rect(batch, bx, by, bw, sh * 0.04f, Color(0.05f, 0.09f, 0.16f, 1f))
-        font.rect(batch, bx, by, bw * renderer.loadProgress, sh * 0.04f, CYAN)
+        val bhh = sh * 0.04f
+        font.round(batch, bx - 4, by - 4, bw + 8, bhh + 8, bhh / 2f + 4, Color(1f, 1f, 1f, 0.5f))
+        font.round(batch, bx, by, bw, bhh, bhh / 2f, Color(0.05f, 0.09f, 0.16f, 1f))
+        font.round(batch, bx, by, max(bhh, bw * renderer.loadProgress), bhh, bhh / 2f, CYAN)
         endUi()
         if (renderer.loadStep()) {
             when (afterLoad) { Screen.SETTINGS -> buildSettings(); Screen.RACE -> startRace(); else -> buildMainMenu() }
@@ -168,7 +187,7 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     // ---- scale helpers -----------------------------------------------------------------------------
     /** Pixel scale of the font: integer multiple so glyphs stay crisp. */
-    private fun ts(mult: Float = 1f): Float = max(1f, (sh / 270f * mult).roundToInt().toFloat())
+    private fun ts(mult: Float = 1f): Float = max(1f, sh / 270f * mult)
 
     private fun beginUi() {
         Gdx.gl.glViewport(0, 0, sw, sh)
@@ -318,9 +337,9 @@ class SnowGame : ApplicationListener, RaceEvents {
         val def = TrackDefs.ALL[i]
         val s = ts(1.4f)
         val sel = i == trackIdx
-        font.rect(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, if (sel) GOLD else Color(0.7f, 0.9f, 1f, 0.7f))
-        font.rect(batch, b.x, b.y, b.w, b.h, PANEL)
-        font.rect(batch, b.x, b.y + b.h * 0.5f, b.w, b.h * 0.5f, Color(0.15f, 0.3f, 0.5f, 0.35f))
+        val rad = sh * 0.025f
+        font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, if (sel) GOLD else Color(0.7f, 0.9f, 1f, 0.7f))
+        font.round(batch, b.x, b.y, b.w, b.h, rad, PANEL)
         val pad = b.h * 0.12f
         font.draw(batch, def.name, b.x + pad, b.y + b.h - pad - font.height(s), s, WHITE)
         font.draw(batch, def.desc, b.x + pad, b.y + b.h * 0.5f - font.height(s * 0.75f) / 2f, s * 0.75f, CYAN)
@@ -333,9 +352,9 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     private fun drawMenuButton(b: MenuButton) {
         val s = ts(1.4f)
-        font.rect(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, Color(0.7f, 0.9f, 1f, 0.7f))
-        font.rect(batch, b.x, b.y, b.w, b.h, PANEL)
-        font.rect(batch, b.x, b.y + b.h * 0.5f, b.w, b.h * 0.5f, Color(0.15f, 0.3f, 0.5f, 0.35f))
+        val rad = min(b.h * 0.3f, sh * 0.03f)
+        font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, Color(0.7f, 0.9f, 1f, 0.7f))
+        font.round(batch, b.x, b.y, b.w, b.h, rad, PANEL)
         val txt = b.label()
         font.drawCentered(batch, txt, b.x + b.w / 2f, b.y + (b.h - font.height(s)) / 2f, s, WHITE)
     }
@@ -345,7 +364,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         val title = ts(2f)
         font.drawShadow(batch, "РЕКОРДИ", sw / 2f - font.width("РЕКОРДИ", title) / 2f, sh * 0.88f, title, WHITE)
         val px = sw * 0.5f - sh * 0.5f; val pw = sh * 1.0f
-        font.rect(batch, px, sh * 0.32f, pw, sh * 0.52f, PANEL)
+        font.round(batch, px, sh * 0.32f, pw, sh * 0.52f, sh * 0.03f, PANEL)
         var y = sh * 0.78f
         val line = s * 11f
         font.draw(batch, "НАЙКРАЩЕ КОЛО", px + s * 6, y, s, GREY); font.drawRight(batch, formatTime(records.bestLap), px + pw - s * 6, y, s, GOLD); y -= line
@@ -453,6 +472,12 @@ class SnowGame : ApplicationListener, RaceEvents {
             renderer.chase.pos.set(p.x + cos(menuAngle) * rad, p.y + 5f, p.z + sin(menuAngle) * rad)
             renderer.chase.look.set(p.x, p.y + 1.2f, p.z)
             renderer.chase.fov = 55f
+        } else if (debugCamAnimal != null) {
+            val a = debugCamAnimal!!
+            val c = cos(a.heading + 0.9f); val sn = sin(a.heading + 0.9f)
+            renderer.chase.pos.set(a.x + c * debugCamDist, a.y + 1.6f, a.z + sn * debugCamDist)
+            renderer.chase.look.set(a.x, a.y + 0.5f, a.z)
+            renderer.chase.fov = 55f
         } else if (!paused) {
             renderer.chase.update(dt, p, p.crashed)
         }
@@ -527,11 +552,18 @@ class SnowGame : ApplicationListener, RaceEvents {
             else -> Color(0.5f, 0.8f, 1f, a)
         }
         val b = max(2f, sh / 270f)
-        font.rect(batch, p.x, p.y, p.w, p.h, border)
-        font.rect(batch, p.x + b, p.y + b, p.w - 2 * b, p.h - 2 * b, Color(0.03f, 0.06f, 0.12f, 0.35f))
-        font.rect(batch, p.x + b, p.y + b, p.w - 2 * b, p.h - 2 * b, fill)
-        val sc = if (p.label.length <= 1) ts(6f) else if (p.label.length > 5) ts(1.15f) else ts(1.5f)
-        font.drawCentered(batch, p.label, p.x + p.w / 2f, p.y + (p.h - font.height(sc)) / 2f, sc, Color(1f, 1f, 1f, if (active) 0.95f else 0.4f))
+        val rad = p.w * 0.2f
+        val sink = if (p.down && active) p.w * 0.03f else 0f
+        font.round(batch, p.x + sink, p.y + sink, p.w - 2 * sink, p.h - 2 * sink, rad, border)
+        font.round(batch, p.x + b + sink, p.y + b + sink, p.w - 2 * (b + sink), p.h - 2 * (b + sink), rad - b, Color(0.03f, 0.06f, 0.12f, 0.45f))
+        font.round(batch, p.x + b + sink, p.y + b + sink, p.w - 2 * (b + sink), p.h - 2 * (b + sink), rad - b, fill)
+        val tint = Color(1f, 1f, 1f, if (active) 0.95f else 0.4f)
+        if (p.id == PAD_LEFT || p.id == PAD_RIGHT) {
+            font.icon(batch, if (p.id == PAD_LEFT) "arrowL" else "arrowR", p.x + p.w / 2f, p.y + p.h / 2f, p.w * 0.62f, tint)
+        } else {
+            val sc = if (p.label.length > 5) ts(0.95f) else ts(1.25f)
+            font.drawCentered(batch, p.label, p.x + p.w / 2f, p.y + (p.h - font.height(sc)) / 2f, sc, tint)
+        }
     }
 
     private fun drawHud(r: Race, dt: Float) {
@@ -565,10 +597,9 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.drawRight(batch, formatTime(if (p.bestLap == Float.MAX_VALUE) 0f else p.bestLap), bx, h - m - font.height(s) - font.height(s * 1.5f) - s * 3, s * 1.5f, GOLD)
         // pause button
         val px = w - pauseSize - h * 0.03f; val py = h - pauseSize - h * 0.03f
-        font.rect(batch, px, py, pauseSize, pauseSize, Color(1f, 1f, 1f, 0.55f))
-        font.rect(batch, px + 3, py + 3, pauseSize - 6, pauseSize - 6, Color(0.05f, 0.1f, 0.2f, 0.7f))
-        font.rect(batch, px + pauseSize * 0.30f, py + pauseSize * 0.22f, pauseSize * 0.14f, pauseSize * 0.56f, WHITE)
-        font.rect(batch, px + pauseSize * 0.56f, py + pauseSize * 0.22f, pauseSize * 0.14f, pauseSize * 0.56f, WHITE)
+        font.round(batch, px, py, pauseSize, pauseSize, pauseSize * 0.28f, Color(1f, 1f, 1f, 0.55f))
+        font.round(batch, px + 3, py + 3, pauseSize - 6, pauseSize - 6, pauseSize * 0.26f, Color(0.05f, 0.1f, 0.2f, 0.75f))
+        font.icon(batch, "pause", px + pauseSize / 2f, py + pauseSize / 2f, pauseSize * 0.8f, WHITE)
 
         // speed + turbo meter (bottom centre)
         val cx = (pads[PAD_RIGHT].x + pads[PAD_RIGHT].w + pads[PAD_TRICK2].x) / 2f
@@ -578,11 +609,11 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.drawShadow(batch, sTxt, cx - font.width(sTxt, sp) / 2f, h * 0.075f, sp, if (p.turboActive) ORANGE else WHITE)
         font.drawShadow(batch, "КМ/Г", cx - font.width("КМ/Г", s) / 2f, h * 0.075f - font.height(s) - s * 2, s, GREY)
         val bw = h * 0.30f; val bh = h * 0.04f; val by = h * 0.075f + font.height(sp) + h * 0.03f
-        font.rect(batch, cx - bw / 2f - 3, by - 3, bw + 6, bh + 6, Color(1f, 1f, 1f, 0.6f))
-        font.rect(batch, cx - bw / 2f, by, bw, bh, Color(0.05f, 0.08f, 0.15f, 0.85f))
+        font.round(batch, cx - bw / 2f - 3, by - 3, bw + 6, bh + 6, bh / 2f + 3, Color(1f, 1f, 1f, 0.6f))
+        font.round(batch, cx - bw / 2f, by, bw, bh, bh / 2f, Color(0.05f, 0.08f, 0.15f, 0.85f))
         val full = p.turboMeter >= 0.999f
         val col = if (full && (time * 6f).toInt() % 2 == 0) GOLD else ORANGE
-        font.rect(batch, cx - bw / 2f, by, bw * p.turboMeter.coerceIn(0f, 1f), bh, col)
+        if (p.turboMeter > 0.01f) font.round(batch, cx - bw / 2f, by, max(bh, bw * p.turboMeter.coerceIn(0f, 1f)), bh, bh / 2f, col)
         font.drawShadow(batch, "ТУРБО", cx - font.width("ТУРБО", s) / 2f, by + bh + s * 3, s, ORANGE)
 
         // touch pads
@@ -634,11 +665,11 @@ class SnowGame : ApplicationListener, RaceEvents {
     private fun drawTiltIndicator(p: Sled) {
         val h = sh.toFloat()
         val w = h * 0.5f; val x = h * 0.08f; val y = h * 0.08f; val bh = h * 0.05f
-        font.rect(batch, x - 3, y - 3, w + 6, bh + 6, Color(1f, 1f, 1f, 0.5f))
-        font.rect(batch, x, y, w, bh, Color(0.05f, 0.1f, 0.2f, 0.6f))
+        font.round(batch, x - 3, y - 3, w + 6, bh + 6, bh / 2f + 3, Color(1f, 1f, 1f, 0.5f))
+        font.round(batch, x, y, w, bh, bh / 2f, Color(0.05f, 0.1f, 0.2f, 0.6f))
         val c = x + w / 2f
         val v = steerSmooth
-        font.rect(batch, min(c, c + v * w / 2f), y, abs(v) * w / 2f, bh, CYAN)
+        if (abs(v) > 0.02f) font.round(batch, min(c, c + v * w / 2f), y, abs(v) * w / 2f, bh, bh / 2f, CYAN)
         font.drawCentered(batch, "НАХИЛ", c, y + bh + ts(1f) * 3, ts(1f), GREY)
     }
 
@@ -663,7 +694,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         val pw = sh * 1.15f; val px = (sw - pw) / 2f
         val line = s * 11f
         val top = sh * 0.80f
-        font.rect(batch, px, top - line * 7.6f, pw, line * 7.9f, PANEL)
+        font.round(batch, px, top - line * 7.6f, pw, line * 7.9f, sh * 0.03f, PANEL)
         var y = top - line * 0.2f
         font.draw(batch, "#", px + s * 5, y, s, GREY)
         font.draw(batch, "ГОНЩИК", px + s * 20, y, s, GREY)
@@ -672,7 +703,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         y -= line * 1.1f
         for (r in rows) {
             val col = if (r.isPlayer) GOLD else WHITE
-            if (r.isPlayer) font.rect(batch, px + 2, y - s * 2, pw - 4, line, Color(0.3f, 0.5f, 0.9f, 0.4f))
+            if (r.isPlayer) font.round(batch, px + 6, y - s * 2, pw - 12, line, line * 0.3f, Color(0.3f, 0.5f, 0.9f, 0.45f))
             font.draw(batch, r.place.toString(), px + s * 5, y, s, col)
             font.draw(batch, r.name, px + s * 20, y, s, col)
             font.drawRight(batch, if (r.place == 1) formatTime(r.time) else "+" + "%.2f".format(r.gap), px + pw * 0.72f, y, s, col)

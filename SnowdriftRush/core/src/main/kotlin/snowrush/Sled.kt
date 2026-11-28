@@ -80,6 +80,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     var bestCombo = 0
     var surface = Surface.SNOW
     var slideAmount = 0f   // 0..1, for spray / skid effects
+    var powder = 0f        // 0..1 how deep in loose snow the sled is (visual sink + spray)
     private var crashSpinP = 0f
     private var crashSpinR = 0f
     var stuckTime = 0f
@@ -138,6 +139,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         // ---- horizontal dynamics ----
         if (onGround) {
             surface = track.surfaceAt(pos.s, pos.d)
+            powder += ((if (surface == Surface.DEEP) 1f else 0f) - powder) * min(1f, 6f * dt)
             var grip = 4.5f; var accelK = 1f; var brakeK = 1f; var steerK = 1f; var vmaxK = 1f; var dragK = 0f
             when (surface) {
                 Surface.SNOW -> {}
@@ -230,6 +232,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         track.project(x, z, pos)
         collideWalls(track, ev)
         collideRocks(track, ev)
+        collideTrees(track, ev)
         var gNew = track.heightAt(x, z, pos)
         if (onGround && gNew - oldY > 0.6f) {
             // a vertical step: bonk into it instead of being launched
@@ -353,6 +356,22 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
                     if (-vn > 20f) wipeOut(ev)
                 }
             }
+        }
+    }
+
+    private fun collideTrees(track: Track, ev: SledEvents?) {
+        val t = track.treeHit(x, z, Tune.SLED_RADIUS * 0.8f) ?: return
+        val dx = x - t.x; val dz = z - t.z
+        val dist = sqrt(dx * dx + dz * dz).coerceAtLeast(0.01f)
+        val minD = t.trunk + Tune.SLED_RADIUS * 0.8f
+        val nx = dx / dist; val nz = dz / dist
+        x += nx * (minD - dist); z += nz * (minD - dist)
+        val vn = vx * nx + vz * nz
+        if (vn < 0f) {
+            vx -= 1.3f * vn * nx; vz -= 1.3f * vn * nz
+            vx *= 0.6f; vz *= 0.6f
+            if (-vn > 4f) ev?.onWall(this, -vn)
+            if (-vn > 16f) wipeOut(ev)
         }
     }
 

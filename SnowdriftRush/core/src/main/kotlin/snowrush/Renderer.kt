@@ -105,6 +105,9 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
 
     private lateinit var sledMeshes: Array<Mesh?>
     private var flame: Mesh? = null
+    private class AnimalModel(val body: Mesh?, val leg: Mesh?, val legs: Array<FloatArray>, val hipH: Float)
+    private var animalModels: Map<Species, AnimalModel> = emptyMap()
+    private val m2 = Matrix4()
     private var shadow: Mesh? = null
     private var sky: Mesh? = null
     private var mountains: Mesh? = null
@@ -155,6 +158,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         post = PostFx()
         sledMeshes = Array(Race.NAMES.size) { buildSled(Race.BODY[it], Race.SUIT[it]) }
         flame = buildFlame()
+        animalModels = Species.values().associateWith { buildAnimal(it) }
         shadow = buildShadow()
         sky = buildSky()
         mountains = buildMountains()
@@ -172,6 +176,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         stage = 0
         ready = false
         sky?.dispose(); sky = buildSky()
+        for (am in animalModels.values) { am.body?.dispose(); am.leg?.dispose() }
+        animalModels = Species.values().associateWith { buildAnimal(it) }
         for (m in sledMeshes) m?.dispose()
         sledMeshes = Array(Race.NAMES.size) { buildSled(Race.BODY[it], Race.SUIT[it]) }
         shadow?.dispose(); shadow = buildShadow()
@@ -187,33 +193,78 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     }
 
     // ---- models ----------------------------------------------------------------------------------------
+    /** A recognisable modern snowmobile: hood, screen, headlight, bars, sprung skis, lugged track, rider in gear. */
     private fun buildSledRound(body: Int, suit: Int): Mesh? {
         val g = Geo()
         val b = Geo.rgb(body)
         val bTop = floatArrayOf(min(1f, b[0] * 1.12f + 0.06f), min(1f, b[1] * 1.12f + 0.06f), min(1f, b[2] * 1.12f + 0.06f))
-        val dark = Geo.rgb(0x20262F); val seat = Geo.rgb(0x15171C); val glass = Geo.rgb(0x7FB8E8)
-        val metal = Geo.rgb(0xAEB8C4); val su = Geo.rgb(suit)
-        val suD = floatArrayOf(su[0] * 0.75f, su[1] * 0.75f, su[2] * 0.75f)
-        val suT = floatArrayOf(min(1f, su[0] * 1.1f + 0.05f), min(1f, su[1] * 1.1f + 0.05f), min(1f, su[2] * 1.1f + 0.05f))
-        val helm = floatArrayOf(min(1f, su[0] * 0.5f + 0.5f), min(1f, su[1] * 0.5f + 0.5f), min(1f, su[2] * 0.5f + 0.5f))
-        g.ellipsoid(-0.55f, 0.28f, 0f, 0.95f, 0.30f, 0.40f, 12, 6, dark)                 // rear track
-        g.ellipsoid(-0.05f, 0.68f, 0f, 1.35f, 0.40f, 0.58f, 16, 8, b, bTop)               // hull
-        g.ellipsoid(0.85f, 0.62f, 0f, 0.55f, 0.28f, 0.46f, 12, 6, b, bTop)                // nose
-        g.ellipsoid(0.35f, 1.00f, 0f, 0.50f, 0.17f, 0.30f, 10, 5, bTop)                   // hood bump
-        g.ellipsoid(-0.65f, 1.08f, 0f, 0.55f, 0.14f, 0.30f, 10, 5, seat)                  // seat
-        g.frustum(0.12f, 0.5f, -0.4f, 0.4f, 1.0f, 0.08f, 0.18f, -0.36f, 0.36f, 1.55f, glass) // windshield
-        g.box(-0.05f, 1.05f, -0.6f, 0.08f, 1.18f, 0.6f, dark)                             // handlebar
-        for (side in intArrayOf(-1, 1)) {
-            val zc = side * 0.66f
-            g.ellipsoid(0.85f, 0.07f, zc, 1.05f, 0.07f, 0.12f, 12, 4, metal)               // ski
-            g.ellipsoid(1.9f, 0.2f, zc, 0.22f, 0.16f, 0.1f, 8, 4, metal)                   // curled tip
-            g.box(0.45f, 0.1f, zc - 0.06f, 0.7f, 0.5f, zc + 0.06f, dark)                   // strut
-            g.ellipsoid(-0.4f, 1.12f, side * 0.3f, 0.42f, 0.17f, 0.15f, 8, 5, suD)         // leg
-            g.ellipsoid(-0.1f, 1.55f, side * 0.38f, 0.32f, 0.12f, 0.11f, 8, 5, su)         // arm
+        val bDark = floatArrayOf(b[0] * 0.55f, b[1] * 0.55f, b[2] * 0.55f)
+        val black = Geo.rgb(0x15181D); val rubber = Geo.rgb(0x23262B); val seat = Geo.rgb(0x1C1D22)
+        val glass = Geo.rgb(0x8FC4EE); val metal = Geo.rgb(0xB9C2CD); val steel = Geo.rgb(0x6D7682)
+        val lamp = Geo.rgb(0xFFF4C8)
+        val su = Geo.rgb(suit)
+        val suD = floatArrayOf(su[0] * 0.7f, su[1] * 0.7f, su[2] * 0.7f)
+        val suT = floatArrayOf(min(1f, su[0] * 1.12f + 0.05f), min(1f, su[1] * 1.12f + 0.05f), min(1f, su[2] * 1.12f + 0.05f))
+        val helm = floatArrayOf(min(1f, su[0] * 0.4f + 0.6f), min(1f, su[1] * 0.4f + 0.6f), min(1f, su[2] * 0.4f + 0.6f))
+        val goggle = Geo.rgb(0x3D5E85); val skin = Geo.rgb(0x1B1B1F)
+
+        // ---- track: belt with rollers and lugs ----
+        g.box(-1.5f, 0.05f, -0.24f, 0.05f, 0.40f, 0.24f, rubber)
+        g.ellipsoid(-1.5f, 0.225f, 0f, 0.18f, 0.18f, 0.24f, 10, 5, rubber)
+        g.ellipsoid(0.05f, 0.225f, 0f, 0.18f, 0.18f, 0.24f, 10, 5, rubber)
+        var lx = -1.6f
+        while (lx < 0.2f) { g.box(lx, 0.0f, -0.25f, lx + 0.07f, 0.09f, 0.25f, black); lx += 0.22f }
+        // ---- tunnel + rear bumper ----
+        g.frustum(-1.62f, 0.15f, -0.42f, 0.42f, 0.38f, -1.55f, 0.0f, -0.3f, 0.3f, 0.66f, bDark, black)
+        g.box(-1.75f, 0.4f, -0.32f, -1.6f, 0.52f, 0.32f, steel)
+        // ---- seat ----
+        g.frustum(-1.5f, -0.3f, -0.26f, 0.26f, 0.64f, -1.45f, -0.4f, -0.2f, 0.2f, 0.86f, seat, Geo.rgb(0x2A2C33))
+        g.frustum(-1.55f, -1.3f, -0.22f, 0.22f, 0.7f, -1.52f, -1.38f, -0.17f, 0.17f, 0.97f, seat)   // passenger lip
+        // ---- footboards ----
+        for (side in intArrayOf(-1, 1)) g.box(-0.85f, 0.4f, if (side < 0) -0.66f else 0.4f, 0.12f, 0.47f, if (side < 0) -0.4f else 0.66f, steel)
+        // ---- body: lower tub, hood, nose ----
+        g.frustum(-0.5f, 1.0f, -0.46f, 0.46f, 0.42f, -0.32f, 0.78f, -0.38f, 0.38f, 0.82f, b, bTop)
+        g.frustum(0.0f, 1.0f, -0.4f, 0.4f, 0.7f, 0.1f, 0.74f, -0.28f, 0.28f, 1.0f, b, bTop)         // hood
+        g.frustum(0.8f, 1.42f, -0.38f, 0.38f, 0.44f, 0.9f, 1.3f, -0.3f, 0.3f, 0.7f, b, bTop)         // nose cone
+        for (side in intArrayOf(-1, 1)) {                                                          // side stripe + air vents
+            g.box(-0.1f, 0.62f, side * 0.455f - 0.012f, 1.15f, 0.7f, side * 0.455f + 0.012f, suT)
+            g.box(0.35f, 0.82f, side * 0.34f - 0.01f, 0.65f, 0.9f, side * 0.34f + 0.01f, black)
         }
-        g.ellipsoid(-0.62f, 1.58f, 0f, 0.38f, 0.5f, 0.32f, 12, 7, su, suT)                // torso
-        g.ellipsoid(-0.62f, 2.16f, 0f, 0.3f, 0.3f, 0.28f, 12, 7, helm)                    // helmet
-        g.ellipsoid(-0.38f, 2.13f, 0f, 0.12f, 0.12f, 0.22f, 8, 5, dark)                   // visor
+        // ---- windshield (tinted, raked) ----
+        g.frustum(0.12f, 0.52f, -0.34f, 0.34f, 0.99f, 0.0f, 0.1f, -0.29f, 0.29f, 1.5f, glass)
+        // ---- headlight and bumper ----
+        g.ellipsoid(1.3f, 0.62f, -0.2f, 0.1f, 0.07f, 0.1f, 8, 5, lamp)
+        g.ellipsoid(1.3f, 0.62f, 0.2f, 0.1f, 0.07f, 0.1f, 8, 5, lamp)
+        g.box(1.36f, 0.46f, -0.3f, 1.44f, 0.52f, 0.3f, steel)
+        // ---- steering: column, bar, grips ----
+        g.box(0.22f, 0.98f, -0.025f, 0.28f, 1.2f, 0.025f, black)
+        g.box(0.08f, 1.19f, -0.5f, 0.16f, 1.24f, 0.5f, black)
+        // ---- skis on struts with a visible spring ----
+        for (side in intArrayOf(-1, 1)) {
+            val zc = side * 0.5f
+            g.ellipsoid(0.95f, 0.06f, zc, 0.95f, 0.045f, 0.1f, 12, 4, metal)                 // ski body
+            g.ellipsoid(1.8f, 0.17f, zc, 0.24f, 0.13f, 0.1f, 8, 4, metal, rotZ = 0.7f)        // curled tip
+            g.box(0.9f, 0.0f, zc - 0.012f, 1.5f, 0.035f, zc + 0.012f, steel)                // keel
+            g.box(0.62f, 0.08f, zc - 0.03f, 0.7f, 0.5f, zc + 0.03f, steel)                   // strut
+            g.ellipsoid(0.66f, 0.3f, zc, 0.05f, 0.12f, 0.05f, 6, 4, b)                       // spring
+            g.box(0.45f, 0.45f, side * 0.38f - 0.015f, 0.72f, 0.5f, side * 0.5f + 0.015f, steel) // control arm
+        }
+        // ---- rider ----
+        g.ellipsoid(-0.72f, 1.0f, 0f, 0.26f, 0.15f, 0.26f, 10, 5, suD)                         // hips
+        g.ellipsoid(-0.64f, 1.46f, 0f, 0.27f, 0.4f, 0.27f, 12, 7, su, suT, rotZ = -0.18f)     // torso leaning in
+        g.box(-0.64f, 1.2f, -0.255f, -0.58f, 1.62f, -0.24f, suD)                              // jacket seam
+        for (side in intArrayOf(-1, 1)) {
+            g.ellipsoid(-0.28f, 0.98f, side * 0.2f, 0.4f, 0.12f, 0.12f, 8, 5, suD, rotZ = 0.12f)   // thigh
+            g.ellipsoid(0.02f, 0.72f, side * 0.22f, 0.11f, 0.3f, 0.1f, 8, 5, suD, rotZ = 0.35f)    // shin
+            g.ellipsoid(0.16f, 0.46f, side * 0.22f, 0.22f, 0.08f, 0.1f, 8, 5, black)                // boot
+            g.ellipsoid(-0.36f, 1.42f, side * 0.36f, 0.3f, 0.1f, 0.1f, 8, 5, su, rotZ = -0.55f)    // upper arm
+            g.ellipsoid(-0.05f, 1.28f, side * 0.45f, 0.26f, 0.085f, 0.085f, 8, 5, su, rotZ = -0.2f) // forearm
+            g.ellipsoid(0.12f, 1.22f, side * 0.5f, 0.09f, 0.075f, 0.08f, 6, 4, skin)                // glove
+        }
+        g.ellipsoid(-0.5f, 1.82f, 0f, 0.1f, 0.1f, 0.1f, 8, 4, suD)                              // neck
+        g.ellipsoid(-0.5f, 2.0f, 0f, 0.25f, 0.26f, 0.23f, 12, 7, helm)                          // helmet
+        g.ellipsoid(-0.3f, 1.98f, 0f, 0.11f, 0.095f, 0.2f, 8, 5, goggle)                         // visor / goggles
+        g.ellipsoid(-0.5f, 2.22f, 0f, 0.1f, 0.05f, 0.09f, 6, 4, su)                              // helmet stripe
         return g.toMesh()
     }
 
@@ -254,6 +305,70 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         g.box(-0.85f, 1.95f, -0.25f, -0.4f, 2.32f, 0.25f, helm)                 // helmet
         g.box(-0.43f, 2.03f, -0.22f, -0.36f, 2.22f, 0.22f, dark)                // visor
         return g.toMesh()
+    }
+
+    private fun buildAnimal(sp: Species): AnimalModel {
+        val g = Geo(); val lg = Geo()
+        fun c(r: Int, gr: Int, b: Int) = floatArrayOf(r / 255f, gr / 255f, b / 255f)
+        // body length, height, width, hip height, leg length, leg radius, head l/h/w, ear height, tail radius/length
+        val bl: Float; val bh: Float; val bw: Float; val hip: Float; val legL: Float; val legR: Float
+        val hl: Float; val hh: Float; val hw: Float; val ear: Float; val earW: Float; val tailR: Float; val tailL: Float
+        val body: FloatArray; val top: FloatArray; val belly: FloatArray; val dark: FloatArray; val tail: FloatArray; val tip: FloatArray?
+        when (sp) {
+            Species.WOLF -> { bl = 1.25f; bh = 0.46f; bw = 0.32f; hip = 0.62f; legL = 0.64f; legR = 0.065f; hl = 0.3f; hh = 0.2f; hw = 0.18f; ear = 0.13f; earW = 0.05f; tailR = 0.09f; tailL = 0.5f
+                body = c(112, 112, 120); top = c(78, 78, 88); belly = c(190, 190, 196); dark = c(40, 40, 46); tail = c(92, 92, 100); tip = c(30, 30, 36) }
+            Species.FOX -> { bl = 0.66f; bh = 0.24f; bw = 0.18f; hip = 0.3f; legL = 0.32f; legR = 0.036f; hl = 0.19f; hh = 0.12f; hw = 0.11f; ear = 0.11f; earW = 0.04f; tailR = 0.11f; tailL = 0.5f
+                body = c(214, 96, 28); top = c(190, 78, 20); belly = c(245, 238, 228); dark = c(30, 24, 22); tail = c(220, 100, 30); tip = c(250, 250, 250) }
+            Species.BEAR -> { bl = 1.7f; bh = 0.78f; bw = 0.62f; hip = 0.64f; legL = 0.62f; legR = 0.15f; hl = 0.42f; hh = 0.3f; hw = 0.3f; ear = 0.08f; earW = 0.07f; tailR = 0.07f; tailL = 0.12f
+                body = c(86, 56, 36); top = c(64, 40, 26); belly = c(96, 64, 42); dark = c(24, 18, 14); tail = c(70, 46, 30); tip = null }
+            Species.HARE -> { bl = 0.46f; bh = 0.24f; bw = 0.17f; hip = 0.2f; legL = 0.2f; legR = 0.04f; hl = 0.12f; hh = 0.1f; hw = 0.09f; ear = 0.2f; earW = 0.035f; tailR = 0.05f; tailL = 0.08f
+                body = c(232, 234, 240); top = c(212, 214, 222); belly = c(248, 248, 252); dark = c(40, 38, 40); tail = c(255, 255, 255); tip = null }
+        }
+        val sd = 10; val rg = 6
+        g.ellipsoid(0f, hip, 0f, bl / 2f, bh / 2f, bw / 2f, sd, rg, body, top)
+        g.ellipsoid(bl * 0.2f, hip - bh * 0.04f, 0f, bl * 0.3f, bh * 0.56f, bw * 0.53f, sd, rg, body, top)
+        g.ellipsoid(bl * 0.42f, hip + bh * 0.3f, 0f, bl * 0.2f, bh * 0.3f, bw * 0.3f, sd, rg, body, top)
+        g.ellipsoid(bl * 0.55f, hip + bh * 0.42f, 0f, hl / 2f, hh / 2f, hw / 2f, sd, rg, body, top)
+        g.ellipsoid(bl * 0.55f + hl * 0.5f, hip + bh * 0.34f, 0f, hl * 0.38f, hh * 0.3f, hw * 0.32f, 8, 5, belly)
+        g.ellipsoid(bl * 0.55f + hl * 0.86f, hip + bh * 0.36f, 0f, hl * 0.08f, hh * 0.1f, hw * 0.12f, 6, 4, dark)
+        for (side in intArrayOf(-1, 1)) {
+            val tilt = if (sp == Species.HARE) 0.35f else 0f
+            g.ellipsoid(bl * 0.5f - tilt * ear * 0.4f, hip + bh * 0.42f + hh * 0.5f + ear * 0.45f, side * hw * 0.34f, earW, ear * 0.55f, 0.018f, 6, 4, if (sp == Species.HARE) top else body)
+        }
+        g.ellipsoid(-bl * 0.55f - tailL * 0.35f, hip + bh * 0.05f, 0f, tailL * 0.5f, tailR, tailR, 8, 5, tail)
+        if (tip != null) g.ellipsoid(-bl * 0.55f - tailL * 0.8f, hip + bh * 0.02f, 0f, tailL * 0.22f, tailR * 0.95f, tailR * 0.95f, 8, 5, tip)
+        // leg: pivot at the hip joint, hangs down
+        lg.ellipsoid(0f, -legL / 2f, 0f, legR, legL / 2f, legR, 7, 4, top)
+        lg.ellipsoid(legR * 0.6f, -legL + legR * 0.5f, 0f, legR * 1.5f, legR * 0.7f, legR * 1.1f, 7, 4, if (sp == Species.FOX || sp == Species.WOLF) dark else belly)
+        val lz = bw * 0.36f
+        val legs = arrayOf(
+            floatArrayOf(bl * 0.33f, hip - bh * 0.1f, -lz), floatArrayOf(bl * 0.33f, hip - bh * 0.1f, lz),
+            floatArrayOf(-bl * 0.33f, hip - bh * 0.05f, -lz), floatArrayOf(-bl * 0.33f, hip - bh * 0.05f, lz),
+        )
+        return AnimalModel(g.toMesh(), lg.toMesh(), legs, hip)
+    }
+
+    private fun drawAnimals(sh: ShaderProgram, fauna: Fauna, cx: Float, cz: Float, maxDist: Float) {
+        for (a in fauna.animals) {
+            val dx = a.x - cx; val dz = a.z - cz
+            if (dx * dx + dz * dz > maxDist * maxDist) continue
+            val md = animalModels[a.species] ?: continue
+            q1.setFromAxisRad(0f, 1f, 0f, -a.heading)
+            q2.setFromAxisRad(0f, 0f, 1f, a.pitch); q1.mul(q2)
+            m.set(tmpV.set(a.x, a.y + a.bob - 0.1f * (if (a.species == Species.BEAR) 0f else 0f), a.z), q1)
+            sh.setUniformMatrix("u_model", m)
+            md.body?.render(sh, GL20.GL_TRIANGLES)
+            val moving = a.speed > 0.25f
+            val amp = if (moving) min(0.95f, 0.2f + a.speed * 0.11f) else 0f
+            for (i in 0 until 4) {
+                val ph = if (a.species.hops) (if (i < 2) 0f else 0.5f) else (if (i % 2 == 0) 0f else PI.toFloat()) + (if (i >= 2) PI.toFloat() * 0.5f else 0f)
+                val swing = sin(a.phase * (if (a.species.hops) 1.6f else 1f) + ph) * amp
+                val lp = md.legs[i]
+                m2.set(m).translate(lp[0], lp[1], lp[2]).rotateRad(0f, 0f, 1f, swing)
+                sh.setUniformMatrix("u_model", m2)
+                md.leg?.render(sh, GL20.GL_TRIANGLES)
+            }
+        }
     }
 
     private fun buildFlame(): Mesh? {
@@ -365,7 +480,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             if (sp < 5f) continue
             val dx = s.x - px; val dz = s.z - pz
             if (dx * dx + dz * dz > 70f * 70f) continue
-            val rate = (sp * 0.5f + s.slideAmount * 14f) * (if (s.turboActive) 1.4f else 1f)
+            val rate = (sp * 0.5f + s.slideAmount * 14f + s.powder * sp * 1.3f) * (if (s.turboActive) 1.4f else 1f)
             pAccum[i] += rate * dt
             while (pAccum[i] >= 1f) {
                 pAccum[i] -= 1f
@@ -375,7 +490,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
                 val back = 0.25f * sp
                 spawn(bx, s.y + 0.25f, bz, -c * back * 0.4f + s.vx * 0.5f + (rnd.nextFloat() - 0.5f) * 2f,
                     1.5f + rnd.nextFloat() * 2.5f, -sn * back * 0.4f + s.vz * 0.5f + (rnd.nextFloat() - 0.5f) * 2f,
-                    0.35f + rnd.nextFloat() * 0.3f, 0.28f)
+                    0.35f + rnd.nextFloat() * 0.3f + s.powder * 0.3f, 0.28f + s.powder * 0.4f)
             }
         }
     }
@@ -571,10 +686,11 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             q1.setFromAxisRad(0f, 1f, 0f, -s.heading)
             q2.setFromAxisRad(0f, 0f, 1f, s.pitch); q1.mul(q2)
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
-            m.set(tmpV.set(s.x, s.y + 0.02f, s.z), q1)
+            m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
             shDepth.setUniformMatrix("u_model", m)
             sledMeshes[s.id]?.render(shDepth, GL20.GL_TRIANGLES)
         }
+        drawAnimals(shDepth, race.fauna, focus.x, focus.z, R * 1.4f)
         Gdx.gl.glCullFace(GL20.GL_BACK)
         sm.fbo.end()
     }
@@ -661,7 +777,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             q1.setFromAxisRad(0f, 1f, 0f, -s.heading)
             q2.setFromAxisRad(0f, 0f, 1f, s.pitch); q1.mul(q2)
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
-            m.set(tmpV.set(s.x, s.y + 0.02f, s.z), q1)
+            m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
             setModel(m)
             sledMeshes[s.id]?.render(shader, GL20.GL_TRIANGLES)
             if (s.turboActive) {
@@ -673,6 +789,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             }
         }
 
+        drawAnimals(shader, race.fauna, cam.position.x, cam.position.z, 190f)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         drawParticles()
         drawSnow(time, q)

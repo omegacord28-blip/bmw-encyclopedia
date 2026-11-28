@@ -200,9 +200,10 @@ class Geo {
     /** Smooth (or flat) ellipsoid, used for the rounded sled and rider in modern mode. */
     fun ellipsoid(
         cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float, sides: Int, rings: Int,
-        col: FloatArray, topCol: FloatArray = col, smooth: Boolean = true,
+        col: FloatArray, topCol: FloatArray = col, smooth: Boolean = true, rotZ: Float = 0f,
     ) {
         val n = (sides + 1) * (rings + 1)
+        val rcs = cos(rotZ); val rsn = sin(rotZ)
         val px = FloatArray(n); val py = FloatArray(n); val pz = FloatArray(n)
         val nx = FloatArray(n); val ny = FloatArray(n); val nz = FloatArray(n)
         for (j in 0..rings) {
@@ -211,10 +212,11 @@ class Geo {
                 val th = 2f * PI.toFloat() * i / sides
                 val k = j * (sides + 1) + i
                 val ux = cos(phi) * cos(th); val uy = sin(phi); val uz = cos(phi) * sin(th)
-                px[k] = cx + rx * ux; py[k] = cy + ry * uy; pz[k] = cz + rz * uz
+                val lx = rx * ux; val ly = ry * uy
+                px[k] = cx + lx * rcs - ly * rsn; py[k] = cy + lx * rsn + ly * rcs; pz[k] = cz + rz * uz
                 var a = ux / rx; var b = uy / ry; var c = uz / rz
                 val l = sqrt(a * a + b * b + c * c); a /= l; b /= l; c /= l
-                nx[k] = a; ny[k] = b; nz[k] = c
+                nx[k] = a * rcs - b * rsn; ny[k] = a * rsn + b * rcs; nz[k] = c
             }
         }
         fun emit(a: Int, b: Int, c: Int) {

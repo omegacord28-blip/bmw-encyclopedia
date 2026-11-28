@@ -4,16 +4,19 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 class GlyphTest {
+    private fun data(): FontData = FontData(java.io.File("../android/src/main/assets/font.txt").readText())
+
     @Test
     fun everyUsedCharacterHasAGlyph() {
-        // every character that appears in the UI strings must be drawable
         val ui = "SNOWDRIFT RUSH ГОНКА НАЛАШТУВАННЯ РЕКОРДИ ГОНКИ НА СНІГОХОДАХ ЗАВАНТАЖЕННЯ ПОЗИЦІЯ КОЛО ТРЮКИ КРАЩЕ ЧАС ЛАП " +
             "ГАЗ ГАЛЬМО ТУРБО САЛЬТО БОЧКА ПАУЗА ПРОДОВЖИТИ ПОЧАТИ ЗНОВУ ГОЛОВНЕ МЕНЮ ФІНІШ ЩЕ РАЗ СТАРТ ПАДІННЯ " +
-            "КЕРУВАННЯ КНОПКИ НАХИЛ ЗВУК УВІМК ВИМК ГРАФІКА ЧІТКА ВІБРАЦІЯ НАЗАД НОВИЙ РЕКОРД ГОНЩИК МІСЦЕ ТОП ГОНОК " +
+            "КЕРУВАННЯ КНОПКИ НАХИЛ ЗВУК УВІМК ВИМК ЯКІСТЬ УЛЬТРА ВИСОКА СЕРЕДНЯ НАЗАД НОВИЙ РЕКОРД ГОНЩИК МІСЦЕ ТОП ГОНОК " +
             "КМ/Г ПЕРЕМОГ ВІДНОВЛЕННЯ НА ТРАСІ 0123456789 .,:+-/%!?'()<>=* ВОВК ЛИСА ЯСЕН КРИГА БУРАН ТИ ПОДВІЙНЕ КОМБО " +
-            "ЗАХИСТ ҐЄЇЙЖЦ"
-        val missing = ui.uppercase().filter { GlyphData.glyphs[GlyphData.normalize(it)] == null }.toSet()
+            "ҐЄЇЙЖЦ абвгдеєжзиіїйклмнопрстуфхцчшщьюя"
+        val d = data()
+        val missing = ui.filter { it != ' ' && d.glyphs[it] == null }.toSet()
         assertTrue(missing.isEmpty(), "missing glyphs: $missing")
+        for (n in listOf("white", "round", "arrowL", "arrowR", "pause")) assertTrue(d.icons.containsKey(n), "icon $n")
     }
 
     @Test

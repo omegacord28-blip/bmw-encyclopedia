@@ -53,7 +53,7 @@ object ShotLauncher {
                     game.debugStartRace(); started = true; frame = 0
                 } else if (started && tour != null) {
                     val st = tour[tourIdx.coerceAtMost(tour.size - 1)]
-                    if (tourFrame == 0 && race0(game)) { game.debugTeleport(st.s, st.d, st.v) }
+                    if (tourFrame == 0 && race0(game)) { if (st.v < 0f) game.debugAnimalShot(st.s.toInt(), -st.v) else game.debugTeleport(st.s, st.d, st.v) }
                     if (race0(game)) tourFrame++
                     if (tourFrame == st.wait) { take(dir, "tour_%02d".format(tourIdx), w, h); tourIdx++; tourFrame = 0 }
                     if (tourIdx >= tour.size) Gdx.app.exit()
