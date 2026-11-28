@@ -25,11 +25,39 @@ func _ready() -> void:
 	player.damaged.connect(func(_a, from): hud.damage_flash(from))
 	player.died.connect(_on_player_died)
 	structures.build(world)
+	_spawn_vehicles()
 	_spawn_training_range()
 	_spawn_pickups()
 	if not Game.is_mobile:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	hud.message("Острів Ілха-Верде. Тренувальні мішені — на пляжі.", 5.0)
+
+var boats: Array[Boat] = []
+var jeeps: Array[Jeep] = []
+
+func _spawn_vehicles() -> void:
+	var b1 := Boat.new()
+	b1.name = "BoatLanding"
+	add_child(b1)
+	b1.global_position = world.boat_spawn() + Vector3(0, 0.6, 0)
+	b1.rotation.y = PI
+	var b2 := Boat.new()
+	b2.name = "BoatJetty"
+	add_child(b2)
+	b2.global_position = Game.poi["jetty_boat"] + Vector3(0, 0.6, 0)
+	b2.rotation.y = PI * 0.5
+	boats = [b1, b2]
+	var j1 := Jeep.new()
+	j1.name = "JeepVillage"
+	add_child(j1)
+	j1.global_position = Game.poi["jeep_village"]
+	var ca: Vector3 = Vector3(world.sites["camp_a"]["x"] + 14.0, 0, world.sites["camp_a"]["z"] + 12.0)
+	var j2 := Jeep.new()
+	j2.name = "JeepCamp"
+	add_child(j2)
+	j2.global_position = Vector3(ca.x, world.get_height(ca.x, ca.z) + 1.0, ca.z)
+	j2.rotation.y = 2.0
+	jeeps = [j1, j2]
 
 func _spawn_training_range() -> void:
 	var base := world.landing_spawn()
@@ -66,6 +94,7 @@ var _hold_pos := Vector3.ZERO
 
 func _process(_d: float) -> void:
 	_ai_test()
+	_veh_test()
 	var path := OS.get_environment("ISLAND_SHOT")
 	if path == "":
 		return
@@ -75,6 +104,14 @@ func _process(_d: float) -> void:
 		player.velocity = Vector3.ZERO
 	if OS.get_environment("ISLAND_DIVE") != "":
 		Ctl.touch_move = Vector2(0, 1)
+	if _shot_frames == 1 and OS.get_environment("ISLAND_ENTER") != "":
+		var which := OS.get_environment("ISLAND_ENTER")
+		if which == "boat":
+			boats[0].seat.enter(player)
+		else:
+			jeeps[0].seat.enter(player)
+	if OS.get_environment("ISLAND_DRIVE") != "":
+		Ctl.touch_move = Vector2(0.15, 1)
 	if _shot_frames == 1:
 		var pos := OS.get_environment("ISLAND_POS")
 		if pos != "":
@@ -129,4 +166,34 @@ func _ai_test() -> void:
 				counts[key] = counts.get(key, 0) + 1
 		print("AI t=", _ai_frames, " near=", near, " states=", counts, " hp=", player.health)
 	if _ai_frames == 900:
+		get_tree().quit()
+
+var _vt: int = 0
+func _veh_test() -> void:
+	if OS.get_environment("ISLAND_VTEST") == "":
+		return
+	_vt += 1
+	Game.day_night = false
+	if _vt == 1:
+		player.global_position = jeeps[0].global_position + Vector3(-2.5, 1.0, 0)
+		_hold_pos = Vector3.ZERO
+	if _vt == 120:
+		jeeps[0].global_position = Vector3(-120, world.get_height(-120, 200) + 1.5, 200); jeeps[0].seat.enter(player)
+		Ctl.touch_move = Vector2(0, 1)
+	if _vt > 120 and _vt < 520 and _vt % 60 == 0:
+		print("JEEP t=", _vt, " yaw=", snappedf(jeeps[0].rotation.y, 0.01), " speed=", snappedf(jeeps[0].linear_velocity.length(), 0.1), " pos=", jeeps[0].global_position.snapped(Vector3.ONE * 0.1), " up=", snappedf(jeeps[0].global_transform.basis.y.y, 0.01))
+	if _vt == 400:
+		Ctl.touch_move = Vector2(0.6, 1)
+	if _vt == 520:
+		Ctl.touch_move = Vector2.ZERO
+		jeeps[0].seat.exit()
+		player.global_position = boats[0].global_position + Vector3(-2.5, 1.0, 0)
+	if _vt == 560:
+		boats[0].seat.enter(player)
+		Ctl.touch_move = Vector2(0, 1)
+	if _vt > 560 and _vt < 1100 and _vt % 60 == 0:
+		print("BOAT t=", _vt, " speed=", snappedf(boats[0].linear_velocity.length(), 0.1), " pos=", boats[0].global_position.snapped(Vector3.ONE * 0.1), " roll=", snappedf(boats[0].global_transform.basis.y.y, 0.01))
+	if _vt == 800:
+		Ctl.touch_move = Vector2(-0.7, 1)
+	if _vt == 1100:
 		get_tree().quit()

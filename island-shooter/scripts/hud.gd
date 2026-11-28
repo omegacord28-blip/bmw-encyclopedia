@@ -131,7 +131,7 @@ func _on_draw() -> void:
 		_txt(Vector2(0, 128), txt, 24, col, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 	# ---- prompt, messages, banner
 	if prompt != "":
-		_txt(Vector2(0, sz.y * 0.62), prompt, 22, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		_txt(Vector2(0, sz.y * 0.80), prompt, 22, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 	var y := sz.y * 0.30
 	for m in _messages:
 		var a := clampf(m["t"], 0.0, 1.0)
