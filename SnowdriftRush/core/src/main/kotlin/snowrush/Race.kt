@@ -235,7 +235,7 @@ class Race(val track: Track, val laps: Int = 3, val seed: Long = System.nanoTime
         for (sl in sleds) {
             sl.update(dt, track, proxy)
             trackLaps(sl)
-            if (sl.stuckTime > 3.5f && state == RaceState.RACING) { sl.recover(track); sl.stuckTime = 0f }
+            if (sl.stuckTime > 2.0f && state == RaceState.RACING) { sl.recover(track); sl.stuckTime = 0f }
         }
         collideSleds()
         updateRanks()

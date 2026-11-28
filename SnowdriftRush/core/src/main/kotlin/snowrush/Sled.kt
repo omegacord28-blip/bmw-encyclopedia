@@ -142,7 +142,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             when (surface) {
                 Surface.SNOW -> {}
                 Surface.ICE -> { grip = 1.0f; accelK = 0.55f; brakeK = 0.3f; steerK = 0.7f }
-                Surface.DEEP -> { grip = 6f; accelK = 0.85f; vmaxK = 0.5f; steerK = 0.85f; dragK = 1.6f }
+                Surface.DEEP -> { grip = 6f; accelK = 1.0f; vmaxK = 0.55f; steerK = 1.0f; dragK = 0.9f }
             }
             var vf = vx * c + vz * sn
             var vl = -vx * sn + vz * c
@@ -169,7 +169,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             vl *= exp(-g * dt)
             slideAmount = min(1f, abs(vl) / 7f)
             // steering
-            val sf = min(1f, abs(vf) / 5f) * (1f / (1f + abs(vf) / 25f))
+            val sf = max(0.4f, min(1f, abs(vf) / 5f)) * (1f / (1f + abs(vf) / 25f))
             heading += st * Tune.TURN_RATE * steerK * sf * (if (vf < 0f) -1f else 1f) * dt
             // slope acceleration
             val e = 0.8f
@@ -260,7 +260,8 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         if (y < gNew - 0.5f) { y = gNew }
         if (onGround) y = gNew
 
-        stuckTime = if (speed < 1.5f && !frozen && crashTimer <= 0f) stuckTime + dt else 0f
+        val offRoad = abs(pos.d) > track.halfWidth(pos.s) + 0.5f
+        stuckTime = if ((speed < 1.5f || (offRoad && speed < 8f)) && !frozen && crashTimer <= 0f) stuckTime + dt else 0f
     }
 
     private fun land(track: Track, g: Float, ev: SledEvents?) {
@@ -363,6 +364,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         if (track.inFork(s) && abs(d) < track.islandHalf(s) + 3f) d = (if (d < 0f) -1f else 1f) * (track.islandHalf(s) + 6f)
         place(track, s, d)
         heading = track.headingAt(s)
+        vx = cos(heading) * 10f; vz = sin(heading) * 10f
         invuln = 1.5f
     }
 }

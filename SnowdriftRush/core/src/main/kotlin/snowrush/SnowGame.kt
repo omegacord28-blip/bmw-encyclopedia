@@ -565,7 +565,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             val sc = ts(4f)
             font.drawShadow(batch, "ПАДІННЯ!", w / 2f - font.width("ПАДІННЯ!", sc) / 2f, h * 0.55f, sc, RED)
         }
-        if (p.stuckTime > 2.2f) {
+        if (p.stuckTime > 1.0f) {
             val sc = ts(1.4f)
             font.drawShadow(batch, "ВІДНОВЛЕННЯ НА ТРАСІ...", w / 2f - font.width("ВІДНОВЛЕННЯ НА ТРАСІ...", sc) / 2f, h * 0.3f, sc, GREY)
         }
