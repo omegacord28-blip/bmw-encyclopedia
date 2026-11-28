@@ -31,8 +31,10 @@ var _last_car_pos := Vector3.ZERO
 
 
 func _ready() -> void:
+	print("[Main] Starting initialization...")
 	_setup_inputs()
 	_setup_environment()
+	print("[Main] Environment setup done")
 	_daynight = DayNight.new()
 	_daynight.name = "DayNight"
 	add_child(_daynight)
@@ -43,17 +45,21 @@ func _ready() -> void:
 
 	_hud = Hud.new()
 	add_child(_hud)
+	print("[Main] HUD created")
 	_cam = ChaseCamera.new()
 	add_child(_cam)
 	_cam.current = true
 
 	_meta = WorldData.load_meta()
+	print("[Main] Meta loaded: %s" % ("empty" if _meta.is_empty() else "has data"))
 	if _meta.is_empty():
 		_hud.set_notice("No map data. Run tools/fetch_osm.py and tools/convert.py (see README).")
 		_cam.position = Vector3(0, 30, 0)
+		print("[Main] ERROR: No map data!")
 		return
 	if _meta.get("synthetic", false):
 		_hud.set_notice("SYNTHETIC SAMPLE DATA — not a real map")
+		print("[Main] Using synthetic data")
 
 	_player = Player.new()
 	_car = Car.new()
