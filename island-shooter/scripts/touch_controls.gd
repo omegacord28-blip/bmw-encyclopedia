@@ -20,14 +20,14 @@ var _stick_origin := Vector2.ZERO
 var _stick_pos := Vector2.ZERO
 var _stick_active := false
 var interact_visible := false
-var _last_ev := "немає подій"
-var _ev_count: int = 0
+var _vs := Vector2(1280, 720)
 var interact_label := "СІСТИ"
 var _btn_down: Dictionary = {}
 var aim_on := false
 var crouch_on := false
 
 func _ready() -> void:
+	_vs = get_viewport_rect().size
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = Game.is_mobile or true
@@ -35,8 +35,8 @@ func _ready() -> void:
 func _btn_center(name: String) -> Vector2:
 	var off: Vector2 = BUTTONS[name]["off"]
 	if BUTTONS[name].has("top"):
-		return Vector2(size.x * float(BUTTONS[name]["top"]) + off.x, off.y)
-	return Vector2(size.x + off.x, size.y + off.y)
+		return Vector2(_vs.x * float(BUTTONS[name]["top"]) + off.x, off.y)
+	return Vector2(_vs.x + off.x, _vs.y + off.y)
 
 func _hit_button(p: Vector2) -> String:
 	for name in BUTTONS:
@@ -48,9 +48,6 @@ func _hit_button(p: Vector2) -> String:
 	return ""
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch or event is InputEventScreenDrag:
-		_ev_count += 1
-		_last_ev = "%s #%d pos=(%d,%d)" % ["touch" if event is InputEventScreenTouch else "drag", event.index, event.position.x, event.position.y]
 	if get_tree().paused or not is_visible_in_tree():
 		return
 	if event is InputEventScreenTouch:
@@ -73,7 +70,7 @@ func _press(idx: int, p: Vector2) -> void:
 				Ctl.press("interact")
 			_: Ctl.press(b)
 		return
-	if p.x < size.x * 0.5 and p.y > size.y * 0.15 and not _stick_active:
+	if p.x < _vs.x * 0.5 and p.y > _vs.y * 0.15 and not _stick_active:
 		_touches[idx] = {"kind": "stick"}
 		_stick_active = true
 		_stick_origin = p
@@ -120,15 +117,15 @@ func _drag(idx: int, p: Vector2, rel: Vector2) -> void:
 				Ctl.look_px += rel * 0.8   # allow aiming while holding fire
 
 func _process(_d: float) -> void:
+	_vs = get_viewport_rect().size
 	queue_redraw()
 
 func _draw() -> void:
-	draw_string(ThemeDB.fallback_font, Vector2(20, size.y - 8), "сенсор: %d подій | %s | екран %dx%d | стік (%.2f, %.2f) | палець: %d" % [_ev_count, _last_ev, size.x, size.y, Ctl.touch_move.x, Ctl.touch_move.y, _touches.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 0.5, 0.8))
-	if not (Game.is_mobile or not Input.mouse_mode == Input.MOUSE_MODE_CAPTURED):
+	if not (Game.is_mobile or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or OS.get_environment("ISLAND_TOUCH") != ""):
 		return
 	var font := ThemeDB.fallback_font
 	# stick
-	var home := Vector2(190, size.y - 170)
+	var home := Vector2(190, _vs.y - 170)
 	var o := _stick_origin if _stick_active else home
 	draw_circle(o, 100.0, Color(1, 1, 1, 0.07))
 	draw_arc(o, 100.0, 0, TAU, 40, Color(1, 1, 1, 0.35), 3.0)

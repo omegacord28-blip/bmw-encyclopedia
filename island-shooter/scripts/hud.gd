@@ -196,7 +196,7 @@ func _draw_minimap(p: Player) -> void:
 	var origin := Vector2(16, 16)
 	var rect := Rect2(origin, Vector2(MAP_SIZE, MAP_SIZE))
 	canvas.draw_rect(rect.grow(3), Color(0, 0, 0, 0.6))
-	var tex_px := 256.0 / (IslandWorld.HALF * 2.0)
+	var tex_px := float(w.minimap_tex.get_width()) / (IslandWorld.HALF * 2.0)
 	var pp := Vector2(p.global_position.x, p.global_position.z)
 	var src_c := (pp + Vector2(IslandWorld.HALF, IslandWorld.HALF)) * tex_px
 	var src_half := MAP_RANGE * 0.5 * tex_px
