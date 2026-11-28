@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BimmerFix" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/bf_background</item>
+        <item name="android:statusBarColor">@color/bf_background</item>
+    </style>
+    <style name="Theme.BimmerFix.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/bf_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.BimmerFix</item>
+    </style>
+</resources>

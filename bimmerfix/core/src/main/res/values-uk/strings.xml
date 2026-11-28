@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_home">Головна</string>
+    <string name="nav_garage">Гараж</string>
+    <string name="nav_codes">Коди</string>
+    <string name="nav_reference">Довідник</string>
+    <string name="nav_settings">Налаштування</string>
+    <string name="tile_garage">Мій гараж</string>
+    <string name="tile_codes">Коди помилок</string>
+    <string name="tile_diagnostics">Діагностика</string>
+    <string name="tile_maintenance">ТО</string>
+    <string name="tile_fluids">Оливи та рідини</string>
+    <string name="tile_torque">Моменти затягування</string>
+    <string name="tile_catalog">Каталог BMW</string>
+    <string name="tile_settings">Налаштування</string>
+    <string name="back">Назад</string>
+    <string name="coming_soon">Незабаром</string>
+    <string name="settings_language">Мова</string>
+</resources>

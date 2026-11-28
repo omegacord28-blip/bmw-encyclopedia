@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_home">Start</string>
+    <string name="nav_garage">Garage</string>
+    <string name="nav_codes">Codes</string>
+    <string name="nav_reference">Nachschlagen</string>
+    <string name="nav_settings">Einstellungen</string>
+    <string name="tile_garage">Meine Garage</string>
+    <string name="tile_codes">Fehlercodes</string>
+    <string name="tile_diagnostics">Diagnose</string>
+    <string name="tile_maintenance">Wartung</string>
+    <string name="tile_fluids">Öle &amp; Flüssigkeiten</string>
+    <string name="tile_torque">Drehmomente</string>
+    <string name="tile_catalog">BMW-Katalog</string>
+    <string name="tile_settings">Einstellungen</string>
+    <string name="back">Zurück</string>
+    <string name="coming_soon">Demnächst</string>
+    <string name="settings_language">Sprache</string>
+</resources>

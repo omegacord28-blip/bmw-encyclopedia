@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">BimmerFix</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_garage">Garage</string>
+    <string name="nav_codes">Codes</string>
+    <string name="nav_reference">Reference</string>
+    <string name="nav_settings">Settings</string>
+    <string name="tile_garage">My garage</string>
+    <string name="tile_codes">Fault codes</string>
+    <string name="tile_diagnostics">Diagnostics</string>
+    <string name="tile_maintenance">Service</string>
+    <string name="tile_fluids">Oils &amp; fluids</string>
+    <string name="tile_torque">Torque specs</string>
+    <string name="tile_catalog">BMW catalog</string>
+    <string name="tile_settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="coming_soon">Coming soon</string>
+    <string name="settings_language">Language</string>
+</resources>
