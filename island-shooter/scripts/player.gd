@@ -1,0 +1,163 @@
+class_name Player
+extends CharacterBody3D
+## First-person player: walking, crouching, jumping, swimming. (Weapons come in stage 2.)
+
+signal died
+signal damaged(amount: float, from_pos: Vector3)
+
+const WALK := 4.6
+const SPRINT := 7.6
+const CROUCH := 2.3
+const SWIM := 3.4
+const SWIM_FAST := 5.0
+const JUMP := 5.2
+const GRAV := 14.0
+
+var head: Node3D
+var cam: Camera3D
+var capsule := CapsuleShape3D.new()
+var col_shape := CollisionShape3D.new()
+
+var pitch: float = 0.0
+var crouching: bool = false
+var swimming: bool = false
+var underwater: bool = false
+var in_vehicle: Node = null
+var dead: bool = false
+
+var health: float = 100.0
+var armor: float = 0.0
+var breath: float = 45.0
+var noise_level: float = 0.0        # how audible the player is right now (metres)
+var _head_h: float = 1.6
+var _w: IslandWorld
+
+func _ready() -> void:
+	Game.player = self
+	_w = Game.world as IslandWorld
+	collision_layer = 2
+	collision_mask = 1 | 4
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.5
+	capsule.radius = 0.35
+	capsule.height = 1.8
+	col_shape.shape = capsule
+	col_shape.position.y = 0.9
+	add_child(col_shape)
+	head = Node3D.new()
+	head.name = "Head"
+	head.position.y = _head_h
+	add_child(head)
+	cam = Camera3D.new()
+	cam.name = "Camera"
+	cam.fov = 75.0
+	cam.near = 0.06
+	cam.far = Game.view_far()
+	head.add_child(cam)
+	cam.current = true
+
+func is_alive() -> bool:
+	return not dead
+
+func _physics_process(delta: float) -> void:
+	if dead or in_vehicle:
+		return
+	_look()
+	var wl: float = _w.water_level_at(global_position.x, global_position.z)
+	var depth: float = wl - global_position.y
+	swimming = depth > 1.15
+	if swimming:
+		_swim(delta, wl)
+	else:
+		_walk(delta, depth)
+	move_and_slide()
+	# crouch height
+	var target_h := 1.0 if crouching else 1.6
+	if swimming:
+		target_h = 1.5
+	_head_h = lerpf(_head_h, target_h, 1.0 - exp(-12.0 * delta))
+	head.position.y = _head_h
+	capsule.height = 1.2 if crouching else 1.8
+	col_shape.position.y = capsule.height * 0.5
+	# water state of the camera
+	var cp := cam.global_position
+	underwater = cp.y < _w.water_level_at(cp.x, cp.z) - 0.05
+	_w.set_underwater(underwater)
+	if underwater:
+		breath -= delta
+		if breath <= 0.0:
+			take_damage(8.0 * delta, global_position, true)
+	else:
+		breath = minf(45.0, breath + delta * 12.0)
+
+func _look() -> void:
+	var l := Ctl.consume_look()
+	var k := 0.0022 * Game.sensitivity * (cam.fov / 75.0)
+	rotate_y(-l.x * k)
+	pitch = clampf(pitch - l.y * k * (-1.0 if Game.invert_y else 1.0), deg_to_rad(-85.0), deg_to_rad(85.0))
+	head.rotation.x = pitch
+
+func _walk(delta: float, depth: float) -> void:
+	if Ctl.take("crouch"):
+		crouching = not crouching
+	var dir := global_transform.basis * Vector3(Ctl.move.x, 0.0, -Ctl.move.y)
+	var speed := WALK
+	if crouching:
+		speed = CROUCH
+	elif Ctl.held["sprint"] and Ctl.move.y > 0.3:
+		speed = SPRINT
+	if depth > 0.25:
+		speed *= 0.65
+	var target := dir * speed
+	var acc := 40.0 if is_on_floor() else 8.0
+	velocity.x = move_toward(velocity.x, target.x, acc * delta)
+	velocity.z = move_toward(velocity.z, target.z, acc * delta)
+	if is_on_floor():
+		if Ctl.take("jump"):
+			velocity.y = JUMP
+			crouching = false
+		else:
+			velocity.y = -2.0
+	else:
+		velocity.y -= GRAV * delta
+		Ctl.take("jump")
+	var moving := Vector2(velocity.x, velocity.z).length()
+	noise_level = 0.0 if moving < 0.5 else (4.0 if crouching else (22.0 if speed >= SPRINT else 10.0))
+
+func _swim(delta: float, wl: float) -> void:
+	crouching = false
+	Ctl.take("crouch")
+	var fwd := -head.global_transform.basis.z
+	var right := global_transform.basis.x
+	var speed := SWIM_FAST if Ctl.held["sprint"] else SWIM
+	var desired := (fwd * Ctl.move.y + right * Ctl.move.x) * speed
+	if Ctl.take("jump"):
+		velocity.y = 4.0
+	if Ctl.move.length() < 0.1:
+		desired.y = clampf((wl - 1.2 - global_position.y) * 3.0, -3.0, 3.0)
+	elif global_position.y + 1.2 > wl and desired.y > 0.0:
+		desired.y = 0.0
+	velocity = velocity.lerp(desired, 1.0 - exp(-4.0 * delta))
+	noise_level = 6.0 if Ctl.move.length() > 0.2 else 0.0
+
+func take_damage(amount: float, from_pos: Vector3, silent: bool = false) -> void:
+	if dead:
+		return
+	var a := amount
+	if armor > 0.0 and not silent:
+		var absorbed := minf(armor, a * 0.6)
+		armor -= absorbed
+		a -= absorbed
+	health -= a
+	if not silent:
+		damaged.emit(amount, from_pos)
+	if health <= 0.0:
+		health = 0.0
+		dead = true
+		died.emit()
+
+func heal(v: float) -> void:
+	health = minf(100.0, health + v)
+
+func add_armor(v: float) -> void:
+	armor = minf(100.0, armor + v)
