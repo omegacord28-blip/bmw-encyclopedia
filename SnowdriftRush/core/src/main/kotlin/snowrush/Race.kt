@@ -1,0 +1,320 @@
+package snowrush
+
+import java.util.Random
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** Steers one AI sled along the track with its own pace, lane habits and occasional mistakes. */
+class AiDriver(private val track: Track, private val sled: Sled, private val skill: Float, private val mistakes: Float, seed: Long) {
+    private val rng = Random(seed)
+    private var lane = 0f
+    private var laneTarget = 0f
+    private var laneTimer = rng.nextFloat() * 3f
+    private var mistakeTimer = 4f + rng.nextFloat() * 10f
+    private var mistakeLeft = 0f
+    private var mistakeSteer = 0f
+    private var mistakeBrake = false
+    private var forkSide = if (rng.nextBoolean()) 1f else -1f
+    private var turboTimer = 0f
+
+    private fun maxSpeedForRadius(r: Float): Float {
+        val reff = 0.85f * r
+        return (-25f + sqrt(625f + 170f * reff)) / 2f
+    }
+
+    fun update(dt: Float, rubber: Float) {
+        val sp = sled.speed
+        val s = sled.pos.s
+        laneTimer -= dt
+        if (laneTimer <= 0f) {
+            laneTarget = (rng.nextFloat() * 2f - 1f) * 4.5f
+            laneTimer = 3f + rng.nextFloat() * 5f
+            if (rng.nextFloat() < 0.15f) forkSide = -forkSide
+        }
+        lane += (laneTarget - lane) * min(1f, dt * 0.8f)
+
+        val look = 9f + sp * 0.55f
+        val sLook = s + look
+        var targetD = lane
+        val hwL = track.halfWidth(sLook)
+        // fork: commit to a branch well before the island appears
+        val fb = smooth((sLook - (track.forkS0 - 130f)) / 70f) * smooth((track.forkS1 + 5f - sLook) / 30f)
+        if (fb > 0f) {
+            val center = (Track.HW0 + Track.FORK_EXTRA + 8.5f) * 0.5f   // middle of a fully open branch
+            targetD = lane * (1f - fb) + forkSide * center * fb
+        }
+        targetD = targetD.coerceIn(-(hwL - 2.5f), hwL - 2.5f)
+        val tx = track.xAt(sLook, targetD); val tz = track.zAt(sLook, targetD)
+        val want = atan2(tz - sled.z, tx - sled.x)
+        val err = wrapPi(want - sled.heading)
+        var steer = (err * 2.0f).coerceIn(-1f, 1f)
+
+        // mistakes
+        mistakeTimer -= dt
+        if (mistakeLeft > 0f) {
+            mistakeLeft -= dt
+            steer = (steer + mistakeSteer).coerceIn(-1f, 1f)
+        } else if (mistakeTimer <= 0f) {
+            mistakeTimer = (6f + rng.nextFloat() * 16f) / max(0.2f, mistakes)
+            mistakeLeft = 0.5f + rng.nextFloat() * 0.8f
+            mistakeSteer = (if (rng.nextBoolean()) 1f else -1f) * (0.4f + rng.nextFloat() * 0.5f)
+            mistakeBrake = rng.nextFloat() < 0.4f
+        }
+
+        // target speed from the sharpest curve ahead
+        var kMax = 0f
+        val span = 25f + sp * 1.6f
+        var o = 0f
+        while (o <= span) {
+            kMax = max(kMax, abs(track.curvAt(s + o)))
+            o += 8f
+        }
+        val r = if (kMax < 0.0006f) 2000f else 1f / kMax
+        var vTarget = min(maxSpeedForRadius(r), Tune.MAX_SPEED * 0.97f) * skill * rubber
+        when (sled.surface) {
+            Surface.ICE -> vTarget *= 0.8f
+            Surface.DEEP -> vTarget *= 0.6f
+            else -> {}
+        }
+        if (track.forkEnv(s) > 0.3f && forkSide < 0f) vTarget = min(vTarget, 30f)  // ice branch: careful
+        if (mistakeLeft > 0f && mistakeBrake) vTarget *= 0.7f
+
+        sled.steer = steer
+        sled.throttle = if (sp < vTarget) 1f else 0f
+        sled.brake = if (sp > vTarget + 2.5f) ((sp - vTarget) / 8f).coerceIn(0.2f, 1f) else 0f
+        sled.trick1 = false; sled.trick2 = false
+        // short turbo bursts on straights once the meter is reasonably full
+        sled.turboMeter = min(1f, sled.turboMeter + 0.035f * dt)
+        if (turboTimer > 0f) {
+            turboTimer -= dt
+            sled.turbo = true
+        } else {
+            sled.turbo = false
+            if (sled.turboMeter > 0.5f && kMax < 0.003f && sled.onGround && sp > 22f && sled.surface == Surface.SNOW &&
+                rng.nextFloat() < 0.01f) turboTimer = 1.2f + rng.nextFloat() * 1.5f
+        }
+    }
+}
+
+class PlayerInput {
+    var steer = 0f
+    var throttle = 0f
+    var brake = 0f
+    var turbo = false
+    var trick1 = false
+    var trick2 = false
+}
+
+enum class RaceState { COUNTDOWN, RACING, FINISHED }
+
+class ResultRow(val name: String, val place: Int, val time: Float, val finished: Boolean, val gap: Float, val bestLap: Float, val isPlayer: Boolean, val tricks: Int)
+
+interface RaceEvents : SledEvents {
+    fun onCountdown(n: Int) {}
+    fun onGo() {}
+    fun onLap(s: Sled, lapTime: Float, lap: Int, best: Boolean) {}
+    fun onFinish(s: Sled, place: Int) {}
+}
+
+/** Owns the six sleds and runs the whole race simulation with a fixed time step. */
+class Race(val track: Track, val laps: Int = 3, val seed: Long = System.nanoTime(), var events: RaceEvents? = null) {
+    companion object {
+        val NAMES = arrayOf("ТИ", "ВОВК", "ЛИСА", "ЯСЕН", "КРИГА", "БУРАН")
+        val BODY = intArrayOf(0xE8401C, 0x2C6BE0, 0x2FA84F, 0xE8C21C, 0x8A3FD0, 0xE8E8F0)
+        val SUIT = intArrayOf(0x1B1F2A, 0xF2F2F2, 0xF0A020, 0x2A2A8A, 0xE04080, 0x20A0A0)
+        const val COUNTDOWN_TIME = 4.0f
+        const val PLAYER_SLOT = 4
+    }
+
+    val rng = Random(seed)
+    val sleds = ArrayList<Sled>()
+    val drivers = ArrayList<AiDriver?>()
+    val input = PlayerInput()
+    var state = RaceState.COUNTDOWN
+    var clock = 0f              // racing time (starts at GO)
+    var countdown = COUNTDOWN_TIME
+    private var lastCount = 99
+    private var acc = 0f
+    val player: Sled get() = sleds[0]
+    var playerFinishedAt = -1f
+    var newBestLap = false
+    var newBestRace = false
+    var resultTimer = 0f
+    private var cooldownDriver: AiDriver? = null
+
+    private val proxy = object : SledEvents {
+        override fun onLand(s: Sled, impact: Float) { events?.onLand(s, impact) }
+        override fun onCrash(s: Sled) { events?.onCrash(s) }
+        override fun onTrick(s: Sled, points: Int, flips: Int, rolls: Int) { events?.onTrick(s, points, flips, rolls) }
+        override fun onWall(s: Sled, speed: Float) { events?.onWall(s, speed) }
+        override fun onTurboStart(s: Sled) { events?.onTurboStart(s) }
+    }
+
+    init {
+        val skills = floatArrayOf(0.985f, 0.96f, 0.94f, 0.915f, 0.89f)
+        // shuffle which AI gets which skill
+        val order = (0 until 5).toMutableList()
+        order.shuffle(rng)
+        for (i in 0 until 6) {
+            sleds.add(Sled(i, NAMES[i], i == 0, BODY[i], SUIT[i]))
+        }
+        // grid: two columns, rows of 8 m behind the line. Slot 0 = pole.
+        val slotOf = IntArray(6)
+        var next = 0
+        for (i in 1 until 6) {
+            if (next == PLAYER_SLOT) next++
+            slotOf[i] = next++
+        }
+        slotOf[0] = PLAYER_SLOT
+        for (i in 0 until 6) {
+            val slot = slotOf[i]
+            val row = slot / 2
+            val col = slot % 2
+            val s = track.length - 7f - row * 8f
+            val d = if (col == 0) -3.2f else 3.2f
+            val sl = sleds[i]
+            sl.place(track, s, d)
+            sl.prevS = sl.pos.s
+            sl.lapCount = -1
+            if (i == 0) drivers.add(null)
+            else drivers.add(AiDriver(track, sl, skills[order[i - 1]], 0.5f + rng.nextFloat() * 1.2f, seed + i * 97L))
+        }
+        for (sl in sleds) { sl.frozen = true }
+    }
+
+    fun lapOf(s: Sled) = (s.lapCount + 1).coerceIn(1, laps)
+
+    fun update(frameDt: Float) {
+        acc += min(frameDt, 0.1f)
+        while (acc >= Tune.DT) {
+            acc -= Tune.DT
+            step(Tune.DT)
+        }
+    }
+
+    private fun step(dt: Float) {
+        when (state) {
+            RaceState.COUNTDOWN -> {
+                countdown -= dt
+                val n = kotlin.math.ceil(countdown - 1f).toInt()   // 3,2,1,0=GO
+                if (n < lastCount && n >= 0) { lastCount = n; if (n > 0) events?.onCountdown(n) }
+                if (countdown <= 1f && sleds[0].frozen) {
+                    for (sl in sleds) sl.frozen = false
+                    events?.onGo()
+                    state = RaceState.RACING
+                    clock = 0f
+                }
+            }
+            RaceState.RACING -> clock += dt
+            RaceState.FINISHED -> { clock += dt; resultTimer += dt }
+        }
+        if (state == RaceState.COUNTDOWN) {
+            for (sl in sleds) { sl.throttle = 0f; sl.brake = 0f; sl.steer = 0f; sl.turbo = false }
+        } else {
+            val p = sleds[0]
+            if (!p.finished) {
+                p.steer = input.steer; p.throttle = input.throttle; p.brake = input.brake
+                p.turbo = input.turbo; p.trick1 = input.trick1; p.trick2 = input.trick2
+            } else {
+                // after the flag the player's sled cruises on autopilot
+                if (cooldownDriver == null) cooldownDriver = AiDriver(track, p, 0.8f, 0.0f, 5L)
+                cooldownDriver!!.update(dt, 1f)
+            }
+            for (i in 1 until sleds.size) {
+                val sl = sleds[i]
+                val gap = (p.progress - sl.progress)
+                val rubber = if (sl.finished) 0.85f else 1f + (gap / 400f).coerceIn(-0.05f, 0.06f)
+                drivers[i]?.update(dt, rubber)
+            }
+        }
+        for (sl in sleds) {
+            sl.update(dt, track, proxy)
+            trackLaps(sl)
+            if (sl.stuckTime > 3.5f && state == RaceState.RACING) { sl.recover(track); sl.stuckTime = 0f }
+        }
+        collideSleds()
+        updateRanks()
+    }
+
+    private fun trackLaps(sl: Sled) {
+        val s = sl.pos.s
+        val prev = sl.prevS
+        if (prev > track.length * 0.75f && s < track.length * 0.25f) {
+            sl.lapCount++
+            if (sl.lapCount == 0) {
+                sl.lapStart = clock
+            } else if (sl.lapCount >= 1) {
+                val lt = clock - sl.lapStart
+                sl.lapStart = clock
+                sl.lastLap = lt
+                val best = lt < sl.bestLap
+                if (best) sl.bestLap = lt
+                events?.onLap(sl, lt, sl.lapCount, best && sl.isPlayer)
+                if (sl.lapCount >= laps && !sl.finished) {
+                    sl.finished = true
+                    sl.finishedDriving = true
+                    sl.finishTime = clock
+                    val place = sleds.count { it.finished }
+                    sl.rank = place
+                    events?.onFinish(sl, place)
+                    if (sl.isPlayer) { state = RaceState.FINISHED; playerFinishedAt = clock; resultTimer = 0f }
+                }
+            }
+        } else if (prev < track.length * 0.25f && s > track.length * 0.75f) {
+            sl.lapCount--
+        }
+        sl.prevS = s
+        sl.progress = sl.lapCount * track.length + s
+    }
+
+    private fun collideSleds() {
+        val r2 = 2f * Tune.SLED_RADIUS
+        for (i in 0 until sleds.size) for (j in i + 1 until sleds.size) {
+            val a = sleds[i]; val b = sleds[j]
+            val dx = b.x - a.x; val dz = b.z - a.z
+            if (abs(dx) > r2 || abs(dz) > r2) continue
+            if (abs(a.y - b.y) > 1.6f) continue
+            val dist = sqrt(dx * dx + dz * dz)
+            if (dist >= r2 || dist < 0.001f) continue
+            val nx = dx / dist; val nz = dz / dist
+            val push = (r2 - dist) * 0.5f
+            a.x -= nx * push; a.z -= nz * push
+            b.x += nx * push; b.z += nz * push
+            val rel = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz
+            if (rel < 0f) {
+                val jv = -rel * 0.65f
+                a.vx -= nx * jv; a.vz -= nz * jv
+                b.vx += nx * jv; b.vz += nz * jv
+                if (-rel > 6f) { events?.onWall(a, -rel * 0.6f) }
+            }
+        }
+    }
+
+    private fun updateRanks() {
+        val order = sleds.sortedWith(Comparator { a, b ->
+            if (a.finished && b.finished) a.finishTime.compareTo(b.finishTime)
+            else if (a.finished) -1 else if (b.finished) 1
+            else b.progress.compareTo(a.progress)
+        })
+        for ((i, s) in order.withIndex()) s.rank = i + 1
+    }
+
+    /** Final table. Sleds that did not finish are ranked by progress with an estimated gap. */
+    fun results(): List<ResultRow> {
+        val order = sleds.sortedBy { it.rank }
+        val winnerTime = order.firstOrNull { it.finished }?.finishTime ?: clock
+        return order.map { s ->
+            val remaining = max(0f, laps * track.length - s.progress)
+            val est = if (s.finished) s.finishTime else clock + remaining / max(12f, s.speed.coerceAtLeast(20f))
+            ResultRow(s.name, s.rank, est, s.finished, est - winnerTime, if (s.bestLap == Float.MAX_VALUE) 0f else s.bestLap, s.isPlayer, s.trickScore)
+        }
+    }
+
+    // helpers for the HUD
+    fun playerLapTime(): Float = if (player.lapCount < 0) 0f else clock - player.lapStart
+}

@@ -1,0 +1,82 @@
+package snowrush.desktop
+
+import com.badlogic.gdx.ApplicationListener
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
+import com.badlogic.gdx.files.FileHandle
+import com.badlogic.gdx.graphics.Pixmap
+import com.badlogic.gdx.graphics.PixmapIO
+import snowrush.Screen
+import snowrush.SnowGame
+
+/** Development helper: runs the game with an autopilot and writes PNG screenshots to a directory. */
+class Stop(val s: Float, val d: Float, val v: Float, val wait: Int)
+
+private fun race0(g: SnowGame) = g.currentRace?.state == snowrush.RaceState.RACING
+
+object ShotLauncher {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val dir = args.getOrElse(0) { "shots" }
+        val w = args.getOrElse(1) { "960" }.toInt()
+        val h = args.getOrElse(2) { "540" }.toInt()
+        val plan = args.getOrElse(3) { "menu@5,race@40,race@300,race@600" }
+        val game = SnowGame()
+        game.debugAutopilot = true
+        val pixel = System.getenv("PIXEL") != "0"
+        game.debugTimeScale = (System.getenv("TS") ?: "1").toFloat()
+        val shots = plan.split(",").map { val (n, f) = it.split("@"); n to f.toInt() }
+        var frame = 0
+        var tourIdx = 0; var tourFrame = 0
+        // TOUR="s:d:v:wait;..." teleports the player and shoots after `wait` frames
+        val tour = System.getenv("TOUR")?.split(";")?.map { val a = it.split(":"); Stop(a[0].toFloat(), a[1].toFloat(), a[2].toFloat(), a[3].toInt()) }
+        var started = false
+        val wrapper = object : ApplicationListener by game {
+            override fun render() {
+                if (frame == 0) game.debugSetPixel(pixel)
+                game.render()
+                frame++
+                val rc = game.currentRace
+                if (started && rc != null && frame % 120 == 0) {
+                    val p = rc.player
+                    println("T=%.1f rank=%d lap=%d s=%.0f v=%.0f air=%s crash=%s trick=%d turbo=%.2f screen=%s".format(rc.clock, p.rank, p.lapCount, p.pos.s, p.speed * 3.6f, !p.onGround, p.crashed, p.trickScore, p.turboMeter, game.currentScreen))
+                }
+                if (game.currentScreen == Screen.MENU && !started && frame == 30) {
+                    take(dir, "menu", w, h)
+                    game.debugOpenSettings()
+                } else if (game.currentScreen == Screen.SETTINGS && !started && frame == 40) {
+                    take(dir, "settings", w, h)
+                    game.debugOpenRecords()
+                } else if (game.currentScreen == Screen.RECORDS && !started && frame == 50) {
+                    take(dir, "records", w, h)
+                    game.debugStartRace(); started = true; frame = 0
+                } else if (started && tour != null) {
+                    val st = tour[tourIdx.coerceAtMost(tour.size - 1)]
+                    if (tourFrame == 0 && race0(game)) { game.debugTeleport(st.s, st.d, st.v) }
+                    if (race0(game)) tourFrame++
+                    if (tourFrame == st.wait) { take(dir, "tour_%02d".format(tourIdx), w, h); tourIdx++; tourFrame = 0 }
+                    if (tourIdx >= tour.size) Gdx.app.exit()
+                } else if (started) {
+                    for ((i, s) in shots.withIndex()) if (s.second == frame) take(dir, "race_${i}_f${frame}", w, h)
+                    if (frame > shots.maxOf { it.second } + 5) Gdx.app.exit()
+                }
+            }
+        }
+        val cfg = Lwjgl3ApplicationConfiguration()
+        cfg.setTitle("shots")
+        cfg.setWindowedMode(w, h)
+        cfg.useVsync(false)
+        cfg.setForegroundFPS(0)
+        Lwjgl3Application(wrapper, cfg)
+    }
+
+    private fun take(dir: String, name: String, w: Int, h: Int) {
+        println("glError=" + Gdx.gl.glGetError() + " bb=" + Gdx.graphics.backBufferWidth + "x" + Gdx.graphics.backBufferHeight + " gl=" + Gdx.gl.glGetString(com.badlogic.gdx.graphics.GL20.GL_RENDERER) + " ver=" + Gdx.gl.glGetString(com.badlogic.gdx.graphics.GL20.GL_VERSION))
+        val pm = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.backBufferWidth, Gdx.graphics.backBufferHeight)
+        FileHandle(dir).mkdirs()
+        PixmapIO.writePNG(FileHandle("$dir/$name.png"), pm)
+        pm.dispose()
+        println("shot $name")
+    }
+}

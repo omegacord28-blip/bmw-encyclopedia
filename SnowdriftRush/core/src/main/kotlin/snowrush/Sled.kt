@@ -1,0 +1,368 @@
+package snowrush
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+object Tune {
+    const val DT = 1f / 60f
+    const val G = 22f
+    const val MAX_SPEED = 42f          // m/s on snow (~150 km/h)
+    const val TURBO_MAX_SPEED = 53f
+    const val ACCEL = 17f
+    const val TURBO_ACCEL = 15f
+    const val BRAKE = 30f
+    const val TURN_RATE = 1.7f
+    const val TURBO_USE = 0.30f         // meter per second
+    const val FLIP_RATE = 10f
+    const val ROLL_RATE = 10f
+    const val TWO_PI = (2.0 * PI).toFloat()
+    const val PI_F = PI.toFloat()
+    const val SLED_RADIUS = 1.35f
+}
+
+fun wrapPi(a: Float): Float {
+    var r = a % Tune.TWO_PI
+    if (r > Tune.PI_F) r -= Tune.TWO_PI
+    if (r < -Tune.PI_F) r += Tune.TWO_PI
+    return r
+}
+
+fun approach(v: Float, target: Float, maxStep: Float): Float =
+    if (v < target) min(target, v + maxStep) else max(target, v - maxStep)
+
+interface SledEvents {
+    fun onLand(s: Sled, impact: Float) {}
+    fun onCrash(s: Sled) {}
+    fun onTrick(s: Sled, points: Int, flips: Int, rolls: Int) {}
+    fun onWall(s: Sled, speed: Float) {}
+    fun onTurboStart(s: Sled) {}
+}
+
+class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: Int, val suitColor: Int) {
+    // ---- kinematics ----
+    var x = 0f; var y = 0f; var z = 0f
+    var vx = 0f; var vy = 0f; var vz = 0f
+    var heading = 0f
+    var pitch = 0f; var roll = 0f
+    var onGround = true
+    var airTime = 0f
+    var steerVisual = 0f
+    val pos = TrackPos()
+    private val tmp = TrackPos()
+
+    // ---- inputs (set by player UI or AI) ----
+    var steer = 0f
+    var throttle = 0f
+    var brake = 0f
+    var turbo = false
+    var trick1 = false
+    var trick2 = false
+    var frozen = false
+    var finishedDriving = false   // autopilot after the flag: no reverse gear
+
+    // ---- state ----
+    var turboMeter = 0.25f
+    var turboActive = false
+    var crashTimer = 0f
+    var invuln = 0f
+    var flipAcc = 0f
+    var rollAcc = 0f
+    var trickScore = 0
+    var bestCombo = 0
+    var surface = Surface.SNOW
+    var slideAmount = 0f   // 0..1, for spray / skid effects
+    private var crashSpinP = 0f
+    private var crashSpinR = 0f
+    var stuckTime = 0f
+
+    // ---- race bookkeeping ----
+    var lapCount = -1
+    var prevS = 0f
+    var lapStart = 0f
+    var bestLap = Float.MAX_VALUE
+    var lastLap = 0f
+    var finished = false
+    var finishTime = 0f
+    var progress = 0f
+    var rank = 1
+
+    val speed get() = sqrt(vx * vx + vz * vz)
+    val forwardSpeed get() = vx * cos(heading) + vz * sin(heading)
+    val crashed get() = crashTimer > 0f
+
+    fun place(track: Track, s: Float, d: Float, headingOffset: Float = 0f) {
+        x = track.xAt(s, d); z = track.zAt(s, d)
+        heading = track.headingAt(s) + headingOffset
+        vx = 0f; vz = 0f; vy = 0f
+        pos.valid = false
+        y = track.heightAt(x, z, pos)
+        onGround = true; airTime = 0f
+        pitch = 0f; roll = 0f
+        crashTimer = 0f; flipAcc = 0f; rollAcc = 0f
+        invuln = 1f
+        prevS = pos.s
+    }
+
+    private fun groundHeight(track: Track, px: Float, pz: Float): Float {
+        tmp.idx = pos.idx; tmp.valid = true
+        return track.heightAt(px, pz, tmp)
+    }
+
+    fun update(dt: Float, track: Track, ev: SledEvents?) {
+        if (crashTimer > 0f) {
+            crashTimer -= dt
+            if (crashTimer <= 0f) { invuln = 1.2f; flipAcc = 0f; rollAcc = 0f }
+        }
+        if (invuln > 0f) invuln -= dt
+        val ctrl = crashTimer <= 0f && !frozen
+        val thr = if (ctrl) throttle else 0f
+        val brk = if (ctrl) brake else 0f
+        val st = if (ctrl) steer else 0f
+        val wasTurbo = turboActive
+        turboActive = ctrl && turbo && turboMeter > 0.001f
+        if (turboActive) {
+            turboMeter = max(0f, turboMeter - Tune.TURBO_USE * dt)
+            if (!wasTurbo) ev?.onTurboStart(this)
+        }
+
+        val c = cos(heading); val sn = sin(heading)
+        // ---- horizontal dynamics ----
+        if (onGround) {
+            surface = track.surfaceAt(pos.s, pos.d)
+            var grip = 4.5f; var accelK = 1f; var brakeK = 1f; var steerK = 1f; var vmaxK = 1f; var dragK = 0f
+            when (surface) {
+                Surface.SNOW -> {}
+                Surface.ICE -> { grip = 1.0f; accelK = 0.55f; brakeK = 0.3f; steerK = 0.7f }
+                Surface.DEEP -> { grip = 6f; accelK = 0.85f; vmaxK = 0.5f; steerK = 0.85f; dragK = 1.6f }
+            }
+            var vf = vx * c + vz * sn
+            var vl = -vx * sn + vz * c
+            val vmax = (if (turboActive) Tune.TURBO_MAX_SPEED else Tune.MAX_SPEED) * vmaxK
+            if (thr > 0f) {
+                val k = max(0f, 1f - max(0f, vf) / vmax)
+                vf += (Tune.ACCEL * accelK + (if (turboActive) Tune.TURBO_ACCEL else 0f)) * thr * k * dt
+            } else if (turboActive) {
+                val k = max(0f, 1f - max(0f, vf) / vmax)
+                vf += Tune.TURBO_ACCEL * 0.8f * k * dt
+            }
+            if (vf > vmax) vf = max(vmax, vf - 20f * dt)
+            if (brk > 0f) {
+                if (vf > 0.5f) vf = max(0f, vf - Tune.BRAKE * brakeK * brk * dt)
+                else if (thr <= 0f && isPlayer && !finishedDriving) vf = max(-6f, vf - 8f * dt)
+            }
+            // rolling resistance + air drag + deep snow drag
+            val res = (1.0f + 0.0007f * vf * vf) * dt
+            vf = if (vf > 0f) max(0f, vf - res) else min(0f, vf + res)
+            vf -= vf * dragK * dt
+            // lateral grip (drift when braking while turning)
+            var g = grip
+            if (brk > 0.3f && abs(vf) > 8f && abs(st) > 0.2f) g *= 0.45f
+            vl *= exp(-g * dt)
+            slideAmount = min(1f, abs(vl) / 7f)
+            // steering
+            val sf = min(1f, abs(vf) / 5f) * (1f / (1f + abs(vf) / 25f))
+            heading += st * Tune.TURN_RATE * steerK * sf * (if (vf < 0f) -1f else 1f) * dt
+            // slope acceleration
+            val e = 0.8f
+            var gx = (groundHeight(track, x + e, z) - groundHeight(track, x - e, z)) / (2f * e)
+            var gz = (groundHeight(track, x, z + e) - groundHeight(track, x, z - e)) / (2f * e)
+            val gl = sqrt(gx * gx + gz * gz)
+            if (gl > 0.6f) { gx *= 0.6f / gl; gz *= 0.6f / gl }
+            // re-compose velocity with the (possibly changed) heading
+            val c2 = cos(heading); val s2 = sin(heading)
+            vx = vf * c2 - vl * s2
+            vz = vf * s2 + vl * c2
+            vx -= Tune.G * 0.5f * gx * dt
+            vz -= Tune.G * 0.5f * gz * dt
+            // visual attitude
+            val slopeAlong = atan(gx * c2 + gz * s2)
+            val slopeSide = atan(-gx * s2 + gz * c2)
+            val lean = st * 0.30f * min(1f, speed / 15f) + (vl / 25f)
+            if (crashTimer > 0f) {
+                pitch += crashSpinP * dt; roll += crashSpinR * dt
+                vx *= exp(-2.2f * dt); vz *= exp(-2.2f * dt)
+            } else {
+                pitch += wrapPi(slopeAlong - pitch) * min(1f, 8f * dt)
+                roll += wrapPi((-slopeSide + lean) - roll) * min(1f, 8f * dt)
+            }
+            steerVisual += (st - steerVisual) * min(1f, 12f * dt)
+        } else {
+            airTime += dt
+            slideAmount = 0f
+            heading += st * 0.35f * dt
+            vy -= Tune.G * dt
+            val vh = sqrt(vx * vx + vz * vz)
+            val base = atan2(vy, max(0.1f, vh))
+            if (crashTimer > 0f) {
+                pitch += crashSpinP * dt; roll += crashSpinR * dt
+            } else {
+                if (trick1 && ctrl) {
+                    pitch += Tune.FLIP_RATE * dt; flipAcc += Tune.FLIP_RATE * dt
+                } else {
+                    val tgt = base + Tune.TWO_PI * Math.round((pitch - base) / Tune.TWO_PI)
+                    pitch = approach(pitch, tgt, 4.5f * dt)
+                }
+                if (trick2 && ctrl) {
+                    roll += Tune.ROLL_RATE * dt; rollAcc += Tune.ROLL_RATE * dt
+                } else {
+                    val tgt = Tune.TWO_PI * Math.round(roll / Tune.TWO_PI)
+                    roll = approach(roll, tgt, 4.5f * dt)
+                }
+            }
+        }
+
+        // ---- integrate ----
+        val oldY = y
+        val oldX = x; val oldZ = z
+        x += vx * dt
+        z += vz * dt
+
+        // ---- walls and ground contact ----
+        track.project(x, z, pos)
+        collideWalls(track, ev)
+        collideRocks(track, ev)
+        var gNew = track.heightAt(x, z, pos)
+        if (onGround && gNew - oldY > 0.6f) {
+            // a vertical step: bonk into it instead of being launched
+            val sp = speed
+            x = oldX; z = oldZ
+            vx *= 0.2f; vz *= 0.2f
+            track.project(x, z, pos)
+            gNew = track.heightAt(x, z, pos)
+            if (sp > 6f) ev?.onWall(this, sp * 0.5f)
+        }
+        if (onGround) {
+            val yb = oldY + vy * dt - 0.5f * Tune.G * dt * dt
+            if (yb > gNew + 0.04f) {
+                // ground fell away faster than gravity: take off
+                onGround = false
+                airTime = 0f
+                y = yb
+                vy -= Tune.G * dt
+            } else {
+                y = gNew
+                vy = ((gNew - oldY) / dt).coerceIn(-14f, 14f)
+            }
+        } else {
+            y += vy * dt
+            if (y <= gNew) land(track, gNew, ev)
+        }
+        // safety: never sink under the ground
+        if (y < gNew - 0.5f) { y = gNew }
+        if (onGround) y = gNew
+
+        stuckTime = if (speed < 1.5f && !frozen && crashTimer <= 0f) stuckTime + dt else 0f
+    }
+
+    private fun land(track: Track, g: Float, ev: SledEvents?) {
+        val impact = -vy
+        val real = airTime > 0.3f
+        val c = cos(heading); val sn = sin(heading)
+        val e = 0.8f
+        val gx = (groundHeight(track, x + e, z) - groundHeight(track, x - e, z)) / (2f * e)
+        val gz = (groundHeight(track, x, z + e) - groundHeight(track, x, z - e)) / (2f * e)
+        val slopeAlong = atan(gx * c + gz * sn)
+        val slopeSide = atan(-gx * sn + gz * c)
+        y = g
+        onGround = true
+        if (real) {
+            val ep = wrapPi(pitch - slopeAlong)
+            val er = wrapPi(roll + slopeSide)
+            pitch = slopeAlong + ep
+            roll = -slopeSide + er
+            val bad = (abs(ep) > 0.85f || abs(er) > 0.95f) && invuln <= 0f
+            if (bad) {
+                startCrash(ev)
+            } else {
+                val flips = floor(flipAcc / Tune.TWO_PI + 0.2f).toInt()
+                val rolls = floor(rollAcc / Tune.TWO_PI + 0.2f).toInt()
+                if (flips + rolls > 0) {
+                    val combo = flips + rolls
+                    val pts = ((300 * flips + 250 * rolls) * (1f + 0.5f * (combo - 1))).toInt()
+                    trickScore += pts
+                    if (pts > bestCombo) bestCombo = pts
+                    turboMeter = min(1f, turboMeter + 0.3f * flips + 0.25f * rolls)
+                    ev?.onTrick(this, pts, flips, rolls)
+                }
+                ev?.onLand(this, impact)
+            }
+        } else if (impact > 6f) {
+            ev?.onLand(this, impact * 0.5f)
+        }
+        flipAcc = 0f; rollAcc = 0f
+        // vertical speed now follows the surface
+        vy = 0f
+    }
+
+    private fun startCrash(ev: SledEvents?) {
+        crashTimer = 1.1f
+        vx *= 0.35f; vz *= 0.35f
+        crashSpinP = 7f * (if (Math.random() < 0.5) 1f else -1f)
+        crashSpinR = 5f * (if (Math.random() < 0.5) 1f else -1f)
+        flipAcc = 0f; rollAcc = 0f
+        ev?.onCrash(this)
+    }
+
+    /** Called when a collision with rocks makes the sled wipe out. */
+    fun wipeOut(ev: SledEvents?) {
+        if (crashTimer <= 0f && invuln <= 0f) startCrash(ev)
+    }
+
+    private fun collideWalls(track: Track, ev: SledEvents?) {
+        val wall = track.wallDist(pos.s)
+        if (abs(pos.d) > wall) {
+            val sign = if (pos.d > 0f) 1f else -1f
+            val tx = track.tanX(pos.s); val tz = track.tanZ(pos.s)
+            val nx = -tz * sign; val nz = tx * sign   // outward normal
+            val over = abs(pos.d) - wall
+            x -= nx * over; z -= nz * over
+            val vn = vx * nx + vz * nz
+            if (vn > 0f) {
+                vx -= 1.25f * vn * nx; vz -= 1.25f * vn * nz
+                vx *= 0.94f; vz *= 0.94f
+                if (vn > 5f) ev?.onWall(this, vn)
+            }
+            pos.d = sign * wall
+        }
+    }
+
+    fun collideRocks(track: Track, ev: SledEvents?) {
+        for (r in track.rocks) {
+            val dx = x - r.x; val dz = z - r.z
+            if (abs(dx) > 6f || abs(dz) > 6f) continue
+            val dist = sqrt(dx * dx + dz * dz)
+            val minD = r.r + Tune.SLED_RADIUS
+            if (dist < minD && dist > 0.001f) {
+                val nx = dx / dist; val nz = dz / dist
+                x += nx * (minD - dist); z += nz * (minD - dist)
+                val vn = vx * nx + vz * nz
+                if (vn < 0f) {
+                    vx -= 1.4f * vn * nx; vz -= 1.4f * vn * nz
+                    vx *= 0.75f; vz *= 0.75f
+                    if (-vn > 5f) ev?.onWall(this, -vn)
+                    if (-vn > 20f) wipeOut(ev)
+                }
+            }
+        }
+    }
+
+    /** Re-seat the sled on the track centre, used when stuck. */
+    fun recover(track: Track) {
+        val s = pos.s
+        val hw = track.halfWidth(s)
+        var d = pos.d.coerceIn(-hw + 2f, hw - 2f)
+        if (track.inFork(s) && abs(d) < track.islandHalf(s) + 3f) d = (if (d < 0f) -1f else 1f) * (track.islandHalf(s) + 6f)
+        place(track, s, d)
+        heading = track.headingAt(s)
+        invuln = 1.5f
+    }
+}

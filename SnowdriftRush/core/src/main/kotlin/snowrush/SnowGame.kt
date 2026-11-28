@@ -1,0 +1,721 @@
+package snowrush
+
+import com.badlogic.gdx.ApplicationListener
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.Input
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+enum class Screen { LOADING, MENU, SETTINGS, RECORDS, RACE, RESULTS }
+
+/** An on-screen rectangular touch button. */
+class Pad(val id: Int, val label: String) {
+    var x = 0f; var y = 0f; var w = 0f; var h = 0f
+    var down = false
+    fun hit(px: Float, py: Float, slop: Float) = px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop
+}
+
+class MenuButton(val label: () -> String, val action: () -> Unit) {
+    var x = 0f; var y = 0f; var w = 0f; var h = 0f
+}
+
+class Popup(val text: String, val color: Color, var t: Float, val scale: Float)
+
+class SnowGame : ApplicationListener, RaceEvents {
+    companion object {
+        const val PAD_LEFT = 0; const val PAD_RIGHT = 1; const val PAD_GAS = 2; const val PAD_BRAKE = 3
+        const val PAD_TURBO = 4; const val PAD_TRICK1 = 5; const val PAD_TRICK2 = 6
+        val WHITE = Color(1f, 1f, 1f, 1f)
+        val GOLD = Color(1f, 0.85f, 0.25f, 1f)
+        val ORANGE = Color(1f, 0.55f, 0.15f, 1f)
+        val CYAN = Color(0.55f, 0.9f, 1f, 1f)
+        val RED = Color(1f, 0.3f, 0.25f, 1f)
+        val GREY = Color(0.75f, 0.8f, 0.9f, 1f)
+        val PANEL = Color(0.04f, 0.09f, 0.18f, 0.78f)
+        val PANEL_HI = Color(0.12f, 0.3f, 0.55f, 0.9f)
+    }
+
+    // ---- services ----
+    private lateinit var settings: Settings
+    private lateinit var records: Records
+    private lateinit var track: Track
+    private lateinit var renderer: Renderer
+    private lateinit var font: PixelFont
+    private lateinit var batch: SpriteBatch
+    private lateinit var sound: SoundEngine
+
+    // ---- state ----
+    private var screen = Screen.LOADING
+    private var race: Race? = null
+    private var menuRace: Race? = null
+    private var paused = false
+    private var time = 0f
+    private var sw = 1; private var sh = 1
+    private val pads = arrayOf(
+        Pad(PAD_LEFT, "<"), Pad(PAD_RIGHT, ">"), Pad(PAD_GAS, "ГАЗ"), Pad(PAD_BRAKE, "ГАЛЬМО"),
+        Pad(PAD_TURBO, "ТУРБО"), Pad(PAD_TRICK1, "САЛЬТО"), Pad(PAD_TRICK2, "БОЧКА"),
+    )
+    private var steerSmooth = 0f
+    private val popups = ArrayList<Popup>()
+    private var menuButtons = ArrayList<MenuButton>()
+    private var lastTouched = false
+    private var results: List<ResultRow>? = null
+    private var outcome: Records.Outcome? = null
+    private var resultSubmitted = false
+    private var menuAngle = 0f
+    private var lastCountShown = 0
+    private var finishPlace = 0
+    private var wasAir = false
+
+    // ---- test hooks (used by the desktop screenshot runner) ----
+    var debugAutopilot = false
+    var debugTimeScale = 1f
+    var debugRoll = false
+    private var bot: AiDriver? = null
+    val currentScreen get() = screen
+    val currentRace get() = race
+    fun debugStartRace() { startRace() }
+    fun debugSetPixel(v: Boolean) { settings.pixelated = v }
+    fun debugTeleport(s: Float, d: Float, speed: Float) {
+        val p = race?.player ?: return
+        p.place(track, s, d)
+        p.vx = cos(p.heading) * speed; p.vz = sin(p.heading) * speed
+        renderer.chase.snapTo(p)
+    }
+    fun debugOpenSettings() { buildSettings() }
+    fun debugOpenRecords() { buildRecords() }
+
+    // ================================================================================================
+    override fun create() {
+        val prefs = Records.open()
+        settings = Settings(prefs)
+        records = Records(prefs)
+        track = Track()
+        renderer = Renderer(track, settings)
+        renderer.create()
+        font = PixelFont().also { it.build() }
+        batch = SpriteBatch()
+        sound = SoundEngine().also { it.start() }
+        sound.enabled = settings.sound
+        menuRace = Race(track, 3, seed = 11L)
+        Gdx.input.setCatchKey(Input.Keys.BACK, true)
+        screen = Screen.LOADING
+    }
+
+    override fun resize(width: Int, height: Int) {
+        sw = max(1, width); sh = max(1, height)
+        renderer.resize(sw, sh)
+        layoutPads()
+    }
+
+    private fun layoutPads() {
+        val h = sh.toFloat(); val w = sw.toFloat()
+        fun set(p: Pad, cx: Float, cy: Float, half: Float) { p.x = cx - half; p.y = cy - half; p.w = half * 2; p.h = half * 2 }
+        set(pads[PAD_LEFT], 0.17f * h, 0.19f * h, 0.135f * h)
+        set(pads[PAD_RIGHT], 0.47f * h, 0.19f * h, 0.135f * h)
+        set(pads[PAD_GAS], w - 0.17f * h, 0.20f * h, 0.15f * h)
+        set(pads[PAD_BRAKE], w - 0.50f * h, 0.15f * h, 0.115f * h)
+        set(pads[PAD_TURBO], w - 0.17f * h, 0.55f * h, 0.10f * h)
+        set(pads[PAD_TRICK1], w - 0.47f * h, 0.40f * h, 0.095f * h)
+        set(pads[PAD_TRICK2], w - 0.74f * h, 0.27f * h, 0.095f * h)
+    }
+
+    // ================================================================================================
+    override fun render() {
+        val dt = min(Gdx.graphics.deltaTime * debugTimeScale, 0.05f)
+        time += dt
+        when (screen) {
+            Screen.LOADING -> drawLoading()
+            Screen.MENU, Screen.SETTINGS, Screen.RECORDS -> updateMenu(dt)
+            Screen.RACE, Screen.RESULTS -> updateRace(dt)
+        }
+        lastTouched = Gdx.input.isTouched
+    }
+
+    private fun drawLoading() {
+        Gdx.gl.glClearColor(0.05f, 0.09f, 0.16f, 1f)
+        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+        beginUi()
+        val s = ts(2f)
+        font.drawCentered(batch, "SNOWDRIFT RUSH", sw / 2f, sh * 0.58f, s * 1.6f, WHITE)
+        font.drawCentered(batch, "ЗАВАНТАЖЕННЯ " + renderer.loadLabel + "...", sw / 2f, sh * 0.42f, s * 0.7f, GREY)
+        val bw = sh * 0.8f; val bx = (sw - bw) / 2f; val by = sh * 0.32f
+        font.rect(batch, bx - 4, by - 4, bw + 8, sh * 0.04f + 8, Color(1f, 1f, 1f, 0.5f))
+        font.rect(batch, bx, by, bw, sh * 0.04f, Color(0.05f, 0.09f, 0.16f, 1f))
+        font.rect(batch, bx, by, bw * renderer.loadProgress, sh * 0.04f, CYAN)
+        endUi()
+        if (renderer.loadStep()) {
+            screen = Screen.MENU
+            buildMainMenu()
+        }
+    }
+
+    // ---- scale helpers -----------------------------------------------------------------------------
+    /** Pixel scale of the font: integer multiple so glyphs stay crisp. */
+    private fun ts(mult: Float = 1f): Float = max(1f, (sh / 270f * mult).roundToInt().toFloat())
+
+    private fun beginUi() {
+        Gdx.gl.glViewport(0, 0, sw, sh)
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        batch.projectionMatrix.setToOrtho2D(0f, 0f, sw.toFloat(), sh.toFloat())
+        batch.begin()
+    }
+
+    private fun endUi() { batch.end() }
+
+    // ================================================================================================
+    // Menus
+    // ================================================================================================
+    private fun buildMainMenu() {
+        screen = Screen.MENU
+        menuButtons = arrayListOf(
+            MenuButton({ "ГОНКА" }) { sound.click(); startRace() },
+            MenuButton({ "НАЛАШТУВАННЯ" }) { sound.click(); buildSettings() },
+            MenuButton({ "РЕКОРДИ" }) { sound.click(); buildRecords() },
+        )
+    }
+
+    private fun buildSettings() {
+        screen = Screen.SETTINGS
+        menuButtons = arrayListOf(
+            MenuButton({ "КЕРУВАННЯ: " + if (settings.tilt) "НАХИЛ" else "КНОПКИ" }) { settings.tilt = !settings.tilt; sound.click() },
+            MenuButton({ "ЗВУК: " + if (settings.sound) "УВІМК." else "ВИМК." }) {
+                settings.sound = !settings.sound; sound.enabled = settings.sound; sound.click()
+            },
+            MenuButton({ "ГРАФІКА: " + if (settings.pixelated) "PS1 240P" else "ЧІТКА" }) { settings.pixelated = !settings.pixelated; sound.click() },
+            MenuButton({ "ВІБРАЦІЯ: " + if (settings.vibration) "УВІМК." else "ВИМК." }) { settings.vibration = !settings.vibration; sound.click() },
+            MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() },
+        )
+    }
+
+    private fun buildRecords() {
+        screen = Screen.RECORDS
+        menuButtons = arrayListOf(MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() })
+    }
+
+    private fun layoutMenuButtons(top: Float, bw: Float, bh: Float, gap: Float, bottomAlign: Boolean = false) {
+        var y = top
+        for (b in menuButtons) {
+            b.w = bw; b.h = bh; b.x = (sw - bw) / 2f; b.y = y - bh
+            y -= bh + gap
+        }
+        if (bottomAlign && menuButtons.isNotEmpty()) {
+            val b = menuButtons.last()
+            b.y = sh * 0.05f
+        }
+    }
+
+    private fun touchPoint(): Pair<Float, Float>? {
+        if (Gdx.input.justTouched()) return Pair(Gdx.input.x.toFloat(), sh - Gdx.input.y.toFloat())
+        return null
+    }
+
+    private fun updateMenu(dt: Float) {
+        menuAngle += dt * 0.18f
+        val mr = menuRace!!
+        // camera orbits the starting grid
+        val cs = track.length - 20f
+        val cx = track.xAt(cs, 0f); val cz = track.zAt(cs, 0f); val cy = track.heightAt(cx, cz)
+        val rad = 20f
+        renderer.chase.pos.set(cx + cos(menuAngle) * rad, cy + 7f, cz + sin(menuAngle) * rad)
+        renderer.chase.look.set(cx, cy + 1.2f, cz)
+        renderer.chase.fov = 58f
+        renderer.cam.position.set(renderer.chase.pos)
+        renderer.updateParticles(dt, mr)
+        renderer.render(mr, sw, sh, time)
+
+        beginUi()
+        val s = ts(1f)
+        when (screen) {
+            Screen.MENU -> {
+                val title = ts(2.2f)
+                val ty = sh * 0.90f - font.height(title)
+                font.drawShadow(batch, "SNOWDRIFT", sw / 2f - font.width("SNOWDRIFT", title) / 2f, ty, title, WHITE)
+                val ry = ty - font.height(title * 1.5f) - title * 3f
+                font.drawShadow(batch, "RUSH", sw / 2f - font.width("RUSH", title * 1.5f) / 2f, ry, title * 1.5f, ORANGE)
+                font.drawShadow(batch, "ГОНКИ НА СНІГОХОДАХ", sw / 2f - font.width("ГОНКИ НА СНІГОХОДАХ", s * 1.3f) / 2f, ry - s * 12f, s * 1.3f, CYAN)
+                layoutMenuButtons(sh * 0.50f, sh * 0.62f, sh * 0.105f, sh * 0.03f)
+            }
+            Screen.SETTINGS -> {
+                font.drawShadow(batch, "НАЛАШТУВАННЯ", sw / 2f - font.width("НАЛАШТУВАННЯ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
+                layoutMenuButtons(sh * 0.78f, sh * 0.70f, sh * 0.095f, sh * 0.025f)
+            }
+            Screen.RECORDS -> {
+                drawRecords()
+                layoutMenuButtons(sh * 0.2f, sh * 0.5f, sh * 0.10f, 0f, true)
+            }
+            else -> {}
+        }
+        val tp = touchPoint()
+        for (b in menuButtons) {
+            val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
+            drawMenuButton(b)
+            if (hot) { b.action(); break }
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) && screen == Screen.MENU) { startRace() }
+        font.drawRight(batch, "V1.0", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
+        endUi()
+    }
+
+    private fun drawMenuButton(b: MenuButton) {
+        val s = ts(1.4f)
+        font.rect(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, Color(0.7f, 0.9f, 1f, 0.7f))
+        font.rect(batch, b.x, b.y, b.w, b.h, PANEL)
+        font.rect(batch, b.x, b.y + b.h * 0.5f, b.w, b.h * 0.5f, Color(0.15f, 0.3f, 0.5f, 0.35f))
+        val txt = b.label()
+        font.drawCentered(batch, txt, b.x + b.w / 2f, b.y + (b.h - font.height(s)) / 2f, s, WHITE)
+    }
+
+    private fun drawRecords() {
+        val s = ts(1.3f)
+        val title = ts(2f)
+        font.drawShadow(batch, "РЕКОРДИ", sw / 2f - font.width("РЕКОРДИ", title) / 2f, sh * 0.88f, title, WHITE)
+        val px = sw * 0.5f - sh * 0.5f; val pw = sh * 1.0f
+        font.rect(batch, px, sh * 0.32f, pw, sh * 0.52f, PANEL)
+        var y = sh * 0.78f
+        val line = s * 11f
+        font.draw(batch, "НАЙКРАЩЕ КОЛО", px + s * 6, y, s, GREY); font.drawRight(batch, formatTime(records.bestLap), px + pw - s * 6, y, s, GOLD); y -= line
+        font.draw(batch, "НАЙКРАЩА ГОНКА", px + s * 6, y, s, GREY); font.drawRight(batch, formatTime(records.bestRace), px + pw - s * 6, y, s, GOLD); y -= line
+        font.draw(batch, "РЕКОРД ТРЮКІВ", px + s * 6, y, s, GREY); font.drawRight(batch, records.bestTricks.toString(), px + pw - s * 6, y, s, GOLD); y -= line
+        font.draw(batch, "ГОНОК / ПЕРЕМОГ", px + s * 6, y, s, GREY); font.drawRight(batch, "${records.races} / ${records.wins}", px + pw - s * 6, y, s, GOLD); y -= line * 1.4f
+        font.draw(batch, "ТОП ГОНОК", px + s * 6, y, s, CYAN); y -= line
+        val top = records.top()
+        if (top.isEmpty()) font.draw(batch, "ПОКИ ПОРОЖНЬО", px + s * 6, y, s, GREY)
+        for ((i, e) in top.withIndex()) {
+            font.draw(batch, "${i + 1}. ${formatTime(e.time)}", px + s * 6, y, s, WHITE)
+            font.drawRight(batch, "МІСЦЕ ${e.place}  ТРЮКИ ${e.tricks}", px + pw - s * 6, y, s, GREY)
+            y -= line * 0.95f
+        }
+    }
+
+    // ================================================================================================
+    // Race
+    // ================================================================================================
+    private fun startRace() {
+        val r = Race(track, 3)
+        r.events = this
+        race = r
+        bot = null
+        paused = false
+        results = null; outcome = null; resultSubmitted = false
+        popups.clear()
+        steerSmooth = 0f
+        lastCountShown = 0
+        finishPlace = 0
+        wasAir = false
+        renderer.chase.snapTo(r.player)
+        screen = Screen.RACE
+        menuButtons.clear()
+    }
+
+    private fun readInput(r: Race) {
+        val inp = r.input
+        var steer = 0f; var gas = 0f; var brake = 0f; var turbo = false; var t1 = false; var t2 = false
+        for (p in pads) p.down = false
+        val h = sh.toFloat()
+        val slop = h * 0.02f
+        for (i in 0 until 5) {
+            if (!Gdx.input.isTouched(i)) continue
+            val px = Gdx.input.getX(i).toFloat(); val py = sh - Gdx.input.getY(i).toFloat()
+            for (p in pads) {
+                if (settings.tilt && (p.id == PAD_LEFT || p.id == PAD_RIGHT)) continue
+                if (p.hit(px, py, slop)) p.down = true
+            }
+        }
+        if (!settings.tilt) {
+            if (pads[PAD_LEFT].down) steer -= 1f
+            if (pads[PAD_RIGHT].down) steer += 1f
+        } else {
+            val acc = Gdx.input.accelerometerY
+            val rot = Gdx.input.rotation
+            val sign = if (rot == 270) -1f else 1f
+            steer = (acc * sign / 4.0f).let { if (abs(it) < 0.06f) 0f else it }.coerceIn(-1f, 1f)
+        }
+        gas = if (pads[PAD_GAS].down) 1f else 0f
+        brake = if (pads[PAD_BRAKE].down) 1f else 0f
+        turbo = pads[PAD_TURBO].down
+        t1 = pads[PAD_TRICK1].down; t2 = pads[PAD_TRICK2].down
+        // keyboard (desktop testing)
+        val k = Gdx.input
+        if (k.isKeyPressed(Input.Keys.LEFT) || k.isKeyPressed(Input.Keys.A)) steer -= 1f
+        if (k.isKeyPressed(Input.Keys.RIGHT) || k.isKeyPressed(Input.Keys.D)) steer += 1f
+        if (k.isKeyPressed(Input.Keys.UP) || k.isKeyPressed(Input.Keys.W)) gas = 1f
+        if (k.isKeyPressed(Input.Keys.DOWN) || k.isKeyPressed(Input.Keys.S)) brake = 1f
+        if (k.isKeyPressed(Input.Keys.SPACE) || k.isKeyPressed(Input.Keys.SHIFT_LEFT)) turbo = true
+        if (k.isKeyPressed(Input.Keys.Z)) t1 = true
+        if (k.isKeyPressed(Input.Keys.X)) t2 = true
+        steer = steer.coerceIn(-1f, 1f)
+        steerSmooth = approach(steerSmooth, steer, (if (steer == 0f) 7f else 5.5f) * Gdx.graphics.deltaTime)
+        inp.steer = steerSmooth; inp.throttle = gas; inp.brake = brake; inp.turbo = turbo; inp.trick1 = t1; inp.trick2 = t2
+    }
+
+    private fun updateRace(dt: Float) {
+        val r = race ?: return
+        val tp = if (Gdx.input.justTouched()) Pair(Gdx.input.x.toFloat(), sh - Gdx.input.y.toFloat()) else null
+
+        if (screen == Screen.RACE) {
+            val pauseSize = sh * 0.09f
+            val pauseX = sw - pauseSize - sh * 0.03f; val pauseY = sh - pauseSize - sh * 0.03f
+            if (!paused && tp != null && tp.first >= pauseX - 10 && tp.second >= pauseY - 10) { setPaused(true) }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) || Gdx.input.isKeyJustPressed(Input.Keys.P)) setPaused(!paused)
+        }
+        if (!paused) {
+            readInput(r)
+            if (debugAutopilot && r.state != RaceState.COUNTDOWN && !r.player.finished) {
+                val b = bot ?: AiDriver(track, r.player, 0.97f, 0.3f, 3L).also { bot = it }
+                b.update(dt, 1f)
+                r.input.steer = r.player.steer; r.input.throttle = r.player.throttle; r.input.brake = r.player.brake
+                r.input.turbo = r.player.turbo
+                val pl = r.player
+                if (!pl.onGround && pl.airTime > 0.15f) { r.input.trick1 = pl.flipAcc < Tune.TWO_PI + 0.3f; r.input.trick2 = debugRoll && pl.airTime > 0.5f && pl.rollAcc < Tune.TWO_PI + 0.3f }
+            }
+            r.update(dt)
+        }
+        val p = r.player
+        // camera
+        if (screen == Screen.RESULTS) {
+            menuAngle += dt * 0.3f
+            val rad = 14f
+            renderer.chase.pos.set(p.x + cos(menuAngle) * rad, p.y + 5f, p.z + sin(menuAngle) * rad)
+            renderer.chase.look.set(p.x, p.y + 1.2f, p.z)
+            renderer.chase.fov = 55f
+        } else if (!paused) {
+            renderer.chase.update(dt, p, p.crashed)
+        }
+        renderer.cam.position.set(renderer.chase.pos)
+        if (!paused) renderer.updateParticles(dt, r)
+        // audio
+        sound.engineActive = !paused && screen == Screen.RACE
+        sound.enginePitch = (p.speed / Tune.TURBO_MAX_SPEED).coerceIn(0f, 1f)
+        sound.engineLoad = if (p.crashed) 0f else if (r.state == RaceState.COUNTDOWN) (if (r.input.throttle > 0f) 1f else 0.2f) else r.input.throttle
+        sound.turbo = p.turboActive
+        sound.slide = if (p.onGround) p.slideAmount * min(1f, p.speed / 20f) else 0f
+
+        // finish -> results
+        if (r.state == RaceState.FINISHED && screen == Screen.RACE && r.resultTimer > 2.2f) enterResults(r)
+
+        renderer.render(r, sw, sh, time)
+        beginUi()
+        if (screen == Screen.RACE) {
+            drawHud(r, dt)
+            if (paused) drawPause(tp)
+        } else {
+            drawResults(tp)
+        }
+        endUi()
+    }
+
+    private fun setPaused(v: Boolean) {
+        paused = v
+        sound.engineActive = !v
+        if (v) {
+            menuButtons = arrayListOf(
+                MenuButton({ "ПРОДОВЖИТИ" }) { sound.click(); paused = false },
+                MenuButton({ "ПОЧАТИ ЗНОВУ" }) { sound.click(); startRace() },
+                MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); goMenu() },
+            )
+        }
+    }
+
+    private fun goMenu() {
+        race = null
+        paused = false
+        sound.engineActive = false
+        screen = Screen.MENU
+        buildMainMenu()
+    }
+
+    private fun enterResults(r: Race) {
+        val rows = r.results()
+        results = rows
+        val me = rows.first { it.isPlayer }
+        if (!resultSubmitted) {
+            resultSubmitted = true
+            outcome = records.submit(me.time, if (r.player.bestLap == Float.MAX_VALUE) 0f else r.player.bestLap, r.player.trickScore, me.place)
+        }
+        screen = Screen.RESULTS
+        menuButtons = arrayListOf(
+            MenuButton({ "ЩЕ РАЗ" }) { sound.click(); startRace() },
+            MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); goMenu() },
+        )
+        sound.finish()
+    }
+
+    // ---- HUD -----------------------------------------------------------------------------------------
+    private fun drawPad(p: Pad, active: Boolean = true, big: Float = 2.6f) {
+        val a = if (!active) 0.12f else if (p.down) 0.55f else 0.28f
+        val border = Color(1f, 1f, 1f, if (!active) 0.18f else 0.65f)
+        val fill = when (p.id) {
+            PAD_GAS -> Color(0.2f, 0.9f, 0.4f, a)
+            PAD_BRAKE -> Color(1f, 0.3f, 0.25f, a)
+            PAD_TURBO -> Color(1f, 0.6f, 0.1f, a)
+            PAD_TRICK1, PAD_TRICK2 -> Color(0.75f, 0.4f, 1f, a)
+            else -> Color(0.5f, 0.8f, 1f, a)
+        }
+        val b = max(2f, sh / 270f)
+        font.rect(batch, p.x, p.y, p.w, p.h, border)
+        font.rect(batch, p.x + b, p.y + b, p.w - 2 * b, p.h - 2 * b, Color(0.03f, 0.06f, 0.12f, 0.35f))
+        font.rect(batch, p.x + b, p.y + b, p.w - 2 * b, p.h - 2 * b, fill)
+        val sc = if (p.label.length <= 1) ts(6f) else if (p.label.length > 5) ts(1.15f) else ts(1.5f)
+        font.drawCentered(batch, p.label, p.x + p.w / 2f, p.y + (p.h - font.height(sc)) / 2f, sc, Color(1f, 1f, 1f, if (active) 0.95f else 0.4f))
+    }
+
+    private fun drawHud(r: Race, dt: Float) {
+        val p = r.player
+        val h = sh.toFloat(); val w = sw.toFloat()
+        val s = ts(1f)
+        val m = h * 0.035f
+        // position (top-left)
+        font.drawShadow(batch, "ПОЗИЦІЯ", m, h - m - font.height(s * 1.2f), s * 1.2f, GREY)
+        val ps = ts(4.2f)
+        val posTxt = "${p.rank}"
+        val py0 = h - m - font.height(s * 1.2f) - font.height(ps) - s * 3
+        font.drawShadow(batch, posTxt, m, py0, ps, if (p.rank == 1) GOLD else WHITE)
+        font.drawShadow(batch, "/6", m + font.width(posTxt, ps) + ps, py0, ps * 0.7f, GREY)
+        // tricks
+        font.drawShadow(batch, "ТРЮКИ ${p.trickScore}", m, py0 - font.height(s * 1.2f) - s * 5, s * 1.2f, CYAN)
+
+        // lap + time (top-centre)
+        val lapTxt = "КОЛО ${r.lapOf(p)}/${r.laps}"
+        font.drawShadow(batch, lapTxt, w / 2f - font.width(lapTxt, s * 1.6f) / 2f, h - m - font.height(s * 1.6f), s * 1.6f, WHITE)
+        val shown = if (r.state == RaceState.COUNTDOWN) 0f else if (p.finished) r.playerFinishedAt else r.clock
+        val tt = formatTime(shown)
+        font.drawShadow(batch, tt, w / 2f - font.width(tt, s * 2.2f) / 2f, h - m - font.height(s * 1.6f) - font.height(s * 2.2f) - s * 4, s * 2.2f, WHITE)
+        val lt = "ЛАП " + formatTime(if (p.lapCount < 0 || p.finished) p.lastLap else r.playerLapTime())
+        font.drawShadow(batch, lt, w / 2f - font.width(lt, s) / 2f, h - m - font.height(s * 1.6f) - font.height(s * 2.2f) - s * 14, s, GREY)
+
+        // best lap (top-right, left of the pause button)
+        val pauseSize = h * 0.09f
+        val bx = w - pauseSize - h * 0.03f - m
+        font.drawRight(batch, "КРАЩЕ КОЛО", bx, h - m - font.height(s), s, GREY)
+        font.drawRight(batch, formatTime(if (p.bestLap == Float.MAX_VALUE) 0f else p.bestLap), bx, h - m - font.height(s) - font.height(s * 1.5f) - s * 3, s * 1.5f, GOLD)
+        // pause button
+        val px = w - pauseSize - h * 0.03f; val py = h - pauseSize - h * 0.03f
+        font.rect(batch, px, py, pauseSize, pauseSize, Color(1f, 1f, 1f, 0.55f))
+        font.rect(batch, px + 3, py + 3, pauseSize - 6, pauseSize - 6, Color(0.05f, 0.1f, 0.2f, 0.7f))
+        font.rect(batch, px + pauseSize * 0.30f, py + pauseSize * 0.22f, pauseSize * 0.14f, pauseSize * 0.56f, WHITE)
+        font.rect(batch, px + pauseSize * 0.56f, py + pauseSize * 0.22f, pauseSize * 0.14f, pauseSize * 0.56f, WHITE)
+
+        // speed + turbo meter (bottom centre)
+        val cx = (pads[PAD_RIGHT].x + pads[PAD_RIGHT].w + pads[PAD_TRICK2].x) / 2f
+        val kmh = (p.speed * 3.6f).toInt()
+        val sp = ts(3.6f)
+        val sTxt = kmh.toString()
+        font.drawShadow(batch, sTxt, cx - font.width(sTxt, sp) / 2f, h * 0.075f, sp, if (p.turboActive) ORANGE else WHITE)
+        font.drawShadow(batch, "КМ/Г", cx - font.width("КМ/Г", s) / 2f, h * 0.075f - font.height(s) - s * 2, s, GREY)
+        val bw = h * 0.30f; val bh = h * 0.04f; val by = h * 0.075f + font.height(sp) + h * 0.03f
+        font.rect(batch, cx - bw / 2f - 3, by - 3, bw + 6, bh + 6, Color(1f, 1f, 1f, 0.6f))
+        font.rect(batch, cx - bw / 2f, by, bw, bh, Color(0.05f, 0.08f, 0.15f, 0.85f))
+        val full = p.turboMeter >= 0.999f
+        val col = if (full && (time * 6f).toInt() % 2 == 0) GOLD else ORANGE
+        font.rect(batch, cx - bw / 2f, by, bw * p.turboMeter.coerceIn(0f, 1f), bh, col)
+        font.drawShadow(batch, "ТУРБО", cx - font.width("ТУРБО", s) / 2f, by + bh + s * 3, s, ORANGE)
+
+        // touch pads
+        val air = !p.onGround && p.airTime > 0.15f
+        if (!settings.tilt) { drawPad(pads[PAD_LEFT]); drawPad(pads[PAD_RIGHT]) } else drawTiltIndicator(p)
+        drawPad(pads[PAD_GAS]); drawPad(pads[PAD_BRAKE]); drawPad(pads[PAD_TURBO], p.turboMeter > 0.01f)
+        drawPad(pads[PAD_TRICK1], air); drawPad(pads[PAD_TRICK2], air)
+
+        // popups
+        var py2 = h * 0.70f
+        val it = popups.iterator()
+        while (it.hasNext()) {
+            val pp = it.next()
+            pp.t -= dt
+            if (pp.t <= 0f) { it.remove(); continue }
+            val a = min(1f, pp.t * 2.5f)
+            val sc = ts(pp.scale)
+            val col = Color(pp.color.r, pp.color.g, pp.color.b, a)
+            font.drawShadow(batch, pp.text, w / 2f - font.width(pp.text, sc) / 2f, py2, sc, col)
+            py2 -= font.height(sc) * 1.6f
+        }
+        // countdown
+        if (r.state == RaceState.COUNTDOWN) {
+            val n = kotlin.math.ceil(r.countdown - 1f).toInt()
+            val txt = if (n > 0) n.toString() else "СТАРТ!"
+            val sc = ts(if (n > 0) 11f else 6f)
+            font.drawShadow(batch, txt, w / 2f - font.width(txt, sc) / 2f, h * 0.46f, sc, if (n > 0) WHITE else GOLD)
+        } else if (r.clock < 1.2f) {
+            val sc = ts(6f)
+            font.drawShadow(batch, "СТАРТ!", w / 2f - font.width("СТАРТ!", sc) / 2f, h * 0.46f, sc, Color(1f, 0.85f, 0.25f, (1.2f - r.clock).coerceIn(0f, 1f)))
+        }
+        if (r.state == RaceState.FINISHED) {
+            val sc = ts(6f)
+            font.drawShadow(batch, "ФІНІШ!", w / 2f - font.width("ФІНІШ!", sc) / 2f, h * 0.5f, sc, GOLD)
+            val sp2 = ts(2f)
+            val t = "МІСЦЕ $finishPlace"
+            font.drawShadow(batch, t, w / 2f - font.width(t, sp2) / 2f, h * 0.5f - font.height(sc) - sp2 * 3, sp2, WHITE)
+        }
+        if (p.crashed) {
+            val sc = ts(4f)
+            font.drawShadow(batch, "ПАДІННЯ!", w / 2f - font.width("ПАДІННЯ!", sc) / 2f, h * 0.55f, sc, RED)
+        }
+        if (p.stuckTime > 2.2f) {
+            val sc = ts(1.4f)
+            font.drawShadow(batch, "ВІДНОВЛЕННЯ НА ТРАСІ...", w / 2f - font.width("ВІДНОВЛЕННЯ НА ТРАСІ...", sc) / 2f, h * 0.3f, sc, GREY)
+        }
+    }
+
+    private fun drawTiltIndicator(p: Sled) {
+        val h = sh.toFloat()
+        val w = h * 0.5f; val x = h * 0.08f; val y = h * 0.08f; val bh = h * 0.05f
+        font.rect(batch, x - 3, y - 3, w + 6, bh + 6, Color(1f, 1f, 1f, 0.5f))
+        font.rect(batch, x, y, w, bh, Color(0.05f, 0.1f, 0.2f, 0.6f))
+        val c = x + w / 2f
+        val v = steerSmooth
+        font.rect(batch, min(c, c + v * w / 2f), y, abs(v) * w / 2f, bh, CYAN)
+        font.drawCentered(batch, "НАХИЛ", c, y + bh + ts(1f) * 3, ts(1f), GREY)
+    }
+
+    private fun drawPause(tp: Pair<Float, Float>?) {
+        font.rect(batch, 0f, 0f, sw.toFloat(), sh.toFloat(), Color(0f, 0.02f, 0.06f, 0.6f))
+        val t = ts(2.4f)
+        font.drawShadow(batch, "ПАУЗА", sw / 2f - font.width("ПАУЗА", t) / 2f, sh * 0.78f, t, WHITE)
+        layoutMenuButtons(sh * 0.66f, sh * 0.62f, sh * 0.11f, sh * 0.03f)
+        for (b in ArrayList(menuButtons)) {
+            val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
+            drawMenuButton(b)
+            if (hot) { b.action(); break }
+        }
+    }
+
+    private fun drawResults(tp: Pair<Float, Float>?) {
+        val rows = results ?: return
+        font.rect(batch, 0f, 0f, sw.toFloat(), sh.toFloat(), Color(0f, 0.02f, 0.06f, 0.55f))
+        val s = ts(1.25f)
+        val t = ts(2.2f)
+        font.drawShadow(batch, "ФІНІШ", sw / 2f - font.width("ФІНІШ", t) / 2f, sh * 0.89f, t, GOLD)
+        val pw = sh * 1.15f; val px = (sw - pw) / 2f
+        val line = s * 11f
+        val top = sh * 0.80f
+        font.rect(batch, px, top - line * 7.6f, pw, line * 7.9f, PANEL)
+        var y = top - line * 0.2f
+        font.draw(batch, "#", px + s * 5, y, s, GREY)
+        font.draw(batch, "ГОНЩИК", px + s * 20, y, s, GREY)
+        font.drawRight(batch, "ЧАС", px + pw * 0.72f, y, s, GREY)
+        font.drawRight(batch, "ТРЮКИ", px + pw - s * 5, y, s, GREY)
+        y -= line * 1.1f
+        for (r in rows) {
+            val col = if (r.isPlayer) GOLD else WHITE
+            if (r.isPlayer) font.rect(batch, px + 2, y - s * 2, pw - 4, line, Color(0.3f, 0.5f, 0.9f, 0.4f))
+            font.draw(batch, r.place.toString(), px + s * 5, y, s, col)
+            font.draw(batch, r.name, px + s * 20, y, s, col)
+            font.drawRight(batch, if (r.place == 1) formatTime(r.time) else "+" + "%.2f".format(r.gap), px + pw * 0.72f, y, s, col)
+            font.drawRight(batch, r.tricks.toString(), px + pw - s * 5, y, s, col)
+            y -= line
+        }
+        val o = outcome
+        val me = rows.first { it.isPlayer }
+        var ny = top - line * 7.6f - s * 3
+        font.drawCentered(batch, "КРАЩЕ КОЛО " + formatTime(me.bestLap), sw / 2f, ny, s, CYAN)
+        ny -= line
+        if (o != null) {
+            val msgs = ArrayList<String>()
+            if (o.newBestRace) msgs.add("НОВИЙ РЕКОРД ГОНКИ!")
+            if (o.newBestLap) msgs.add("НОВИЙ РЕКОРД КОЛА!")
+            if (o.newBestTricks) msgs.add("НОВИЙ РЕКОРД ТРЮКІВ!")
+            for (m in msgs) { font.drawCentered(batch, m, sw / 2f, ny, s * 1.1f, if ((time * 4).toInt() % 2 == 0) GOLD else WHITE); ny -= line }
+        }
+        // two buttons side by side along the bottom
+        val bw = sh * 0.55f; val bh = sh * 0.095f; val gap = sh * 0.03f
+        var bx = (sw - (menuButtons.size * bw + (menuButtons.size - 1) * gap)) / 2f
+        for (b in menuButtons) { b.w = bw; b.h = bh; b.x = bx; b.y = sh * 0.035f; bx += bw + gap }
+        for (b in ArrayList(menuButtons)) {
+            val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
+            drawMenuButton(b)
+            if (hot) { b.action(); break }
+        }
+    }
+
+    // ================================================================================================
+    // Race events -> sound, effects, popups
+    // ================================================================================================
+    private fun popup(text: String, color: Color, t: Float = 1.8f, scale: Float = 2.2f) {
+        popups.add(Popup(text, color, t, scale))
+        if (popups.size > 3) popups.removeAt(0)
+    }
+
+    private fun buzz(ms: Int) { if (settings.vibration) try { Gdx.input.vibrate(ms) } catch (_: Throwable) {} }
+
+    override fun onCountdown(n: Int) { sound.beep() }
+    override fun onGo() { sound.go() }
+
+    override fun onLand(s: Sled, impact: Float) {
+        renderer.puff(s, impact)
+        if (s.isPlayer) {
+            sound.land(impact)
+            if (impact > 10f) { renderer.chase.shake = min(1.2f, impact / 20f); buzz(30) }
+        } else if (distToPlayer(s) < 60f) sound.land(impact * 0.4f)
+    }
+
+    override fun onCrash(s: Sled) {
+        renderer.puff(s, 20f)
+        if (s.isPlayer) { sound.crash(); renderer.chase.shake = 1.6f; buzz(250) }
+        else if (distToPlayer(s) < 70f) sound.wall(15f)
+    }
+
+    override fun onTrick(s: Sled, points: Int, flips: Int, rolls: Int) {
+        if (!s.isPlayer) return
+        sound.trick()
+        val name = when {
+            flips > 0 && rolls > 0 -> "КОМБО"
+            flips > 0 -> if (flips > 1) "ПОДВІЙНЕ САЛЬТО" else "САЛЬТО"
+            else -> if (rolls > 1) "ПОДВІЙНА БОЧКА" else "БОЧКА"
+        }
+        popup("$name +$points", GOLD)
+        buzz(40)
+    }
+
+    override fun onWall(s: Sled, speed: Float) {
+        if (s.isPlayer) { sound.wall(speed); renderer.chase.shake = max(renderer.chase.shake, min(1f, speed / 25f)); if (speed > 12f) buzz(40) }
+        else if (distToPlayer(s) < 50f) sound.wall(speed * 0.4f)
+    }
+
+    override fun onTurboStart(s: Sled) { if (s.isPlayer) sound.turboStart() }
+
+    override fun onLap(s: Sled, lapTime: Float, lap: Int, best: Boolean) {
+        if (!s.isPlayer) return
+        val r = race ?: return
+        if (lap < r.laps) {
+            sound.lap(best)
+            popup("КОЛО $lap  ${formatTime(lapTime)}", if (best) GOLD else WHITE, 2.4f, 1.6f)
+            if (best) popup("КРАЩЕ КОЛО!", GOLD, 2.0f, 1.6f)
+        }
+    }
+
+    override fun onFinish(s: Sled, place: Int) {
+        if (s.isPlayer) { finishPlace = place; sound.finish(); popup("ФІНІШ!", GOLD, 2f, 3f) }
+    }
+
+    private fun distToPlayer(s: Sled): Float {
+        val p = race?.player ?: return 1e9f
+        val dx = s.x - p.x; val dz = s.z - p.z
+        return kotlin.math.sqrt(dx * dx + dz * dz)
+    }
+
+    // ================================================================================================
+    override fun pause() {
+        sound.engineActive = false
+        if (screen == Screen.RACE && !paused && race != null) setPaused(true)
+    }
+
+    override fun resume() {}
+
+    override fun dispose() {
+        sound.stop()
+        renderer.dispose()
+        font.dispose()
+        batch.dispose()
+    }
+}

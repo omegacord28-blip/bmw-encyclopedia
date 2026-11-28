@@ -1,0 +1,202 @@
+package snowrush
+
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Mesh
+import com.badlogic.gdx.graphics.VertexAttribute
+import com.badlogic.gdx.graphics.VertexAttributes
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Non-indexed triangle soup with flat shading baked into vertex colours (PS1 style).
+ * Vertex layout: position(3) + packed colour(1) = 4 floats.
+ */
+class Geo {
+    companion object {
+        const val STRIDE = 4
+        val ATTRS = VertexAttributes(
+            VertexAttribute(VertexAttributes.Usage.Position, 3, "a_position"),
+            VertexAttribute(VertexAttributes.Usage.ColorPacked, 4, "a_color"),
+        )
+        // light from above-left-behind; shadow side tinted blue
+        private const val LX = -0.38f; private const val LY = 0.82f; private const val LZ = 0.43f
+        private const val SH_R = 0.50f; private const val SH_G = 0.58f; private const val SH_B = 0.80f
+        private const val LI_R = 1.00f; private const val LI_G = 0.98f; private const val LI_B = 0.93f
+
+        fun rgb(hex: Int) = floatArrayOf(((hex shr 16) and 255) / 255f, ((hex shr 8) and 255) / 255f, (hex and 255) / 255f)
+    }
+
+    var data = FloatArray(STRIDE * 3 * 512)
+    var count = 0          // vertices
+        private set
+    var minX = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE
+    var minZ = Float.MAX_VALUE; var maxZ = -Float.MAX_VALUE
+    var lit = true         // false => vertex colour used as-is
+
+    private fun put(x: Float, y: Float, z: Float, bits: Float) {
+        if ((count + 1) * STRIDE > data.size) data = data.copyOf(data.size * 2)
+        val o = count * STRIDE
+        data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = bits
+        count++
+        if (x < minX) minX = x; if (x > maxX) maxX = x
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+    }
+
+    /** One triangle; front side is counter-clockwise. */
+    fun tri(
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
+        r: Float, g: Float, b: Float, a: Float = 1f,
+    ) {
+        var cr = r; var cg = g; var cb = b
+        if (lit) {
+            val ux = bx - ax; val uy = by - ay; val uz = bz - az
+            val vx = cx - ax; val vy = cy - ay; val vz = cz - az
+            var nx = uy * vz - uz * vy; var ny = uz * vx - ux * vz; var nz = ux * vy - uy * vx
+            val l = sqrt(nx * nx + ny * ny + nz * nz)
+            if (l > 1e-6f) { nx /= l; ny /= l; nz /= l }
+            val d = max(0f, nx * LX + ny * LY + nz * LZ)
+            cr *= SH_R + (LI_R - SH_R) * d
+            cg *= SH_G + (LI_G - SH_G) * d
+            cb *= SH_B + (LI_B - SH_B) * d
+        }
+        val bits = Color.toFloatBits(cr.coerceIn(0f, 1f), cg.coerceIn(0f, 1f), cb.coerceIn(0f, 1f), a)
+        put(ax, ay, az, bits); put(bx, by, bz, bits); put(cx, cy, cz, bits)
+    }
+
+    /** Triangle forced to face away from the point (ox, oy, oz) - for closed convex solids. */
+    fun triOut(
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
+        ox: Float, oy: Float, oz: Float, r: Float, g: Float, b: Float, a: Float = 1f,
+    ) {
+        val ux = bx - ax; val uy = by - ay; val uz = bz - az
+        val vx = cx - ax; val vy = cy - ay; val vz = cz - az
+        val nx = uy * vz - uz * vy; val ny = uz * vx - ux * vz; val nz = ux * vy - uy * vx
+        val mx = (ax + bx + cx) / 3f - ox; val my = (ay + by + cy) / 3f - oy; val mz = (az + bz + cz) / 3f - oz
+        if (nx * mx + ny * my + nz * mz >= 0f) tri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, a)
+        else tri(ax, ay, az, cx, cy, cz, bx, by, bz, r, g, b, a)
+    }
+
+    /** Both windings (flags, thin sheets). */
+    fun tri2(
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, cx: Float, cy: Float, cz: Float,
+        r: Float, g: Float, b: Float, a: Float = 1f,
+    ) {
+        tri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, a)
+        tri(ax, ay, az, cx, cy, cz, bx, by, bz, r, g, b, a)
+    }
+
+    /** Quad a-b-c-d (counter-clockwise from the front). */
+    fun quad(
+        ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float,
+        cx: Float, cy: Float, cz: Float, dx: Float, dy: Float, dz: Float,
+        r: Float, g: Float, b: Float, a: Float = 1f,
+    ) {
+        tri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, a)
+        tri(ax, ay, az, cx, cy, cz, dx, dy, dz, r, g, b, a)
+    }
+
+    /** Closed solid between two quadrilaterals (bottom p[0..3], top q[0..3], same winding order). */
+    fun loft(p: FloatArray, q: FloatArray, col: FloatArray, topCol: FloatArray = col) {
+        var ox = 0f; var oy = 0f; var oz = 0f
+        for (i in 0 until 4) { ox += p[i * 3] + q[i * 3]; oy += p[i * 3 + 1] + q[i * 3 + 1]; oz += p[i * 3 + 2] + q[i * 3 + 2] }
+        ox /= 8f; oy /= 8f; oz /= 8f
+        for (i in 0 until 4) {
+            val j = (i + 1) % 4
+            triOut(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], p[j * 3], p[j * 3 + 1], p[j * 3 + 2], q[j * 3], q[j * 3 + 1], q[j * 3 + 2], ox, oy, oz, col[0], col[1], col[2])
+            triOut(p[i * 3], p[i * 3 + 1], p[i * 3 + 2], q[j * 3], q[j * 3 + 1], q[j * 3 + 2], q[i * 3], q[i * 3 + 1], q[i * 3 + 2], ox, oy, oz, col[0], col[1], col[2])
+        }
+        // bottom and top caps
+        triOut(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], ox, oy, oz, col[0], col[1], col[2])
+        triOut(p[0], p[1], p[2], p[6], p[7], p[8], p[9], p[10], p[11], ox, oy, oz, col[0], col[1], col[2])
+        triOut(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], ox, oy, oz, topCol[0], topCol[1], topCol[2])
+        triOut(q[0], q[1], q[2], q[6], q[7], q[8], q[9], q[10], q[11], ox, oy, oz, topCol[0], topCol[1], topCol[2])
+    }
+
+    fun box(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, col: FloatArray, topCol: FloatArray = col) {
+        val p = floatArrayOf(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1)
+        val q = floatArrayOf(x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1)
+        loft(p, q, col, topCol)
+    }
+
+    /** Box whose top face is a smaller rectangle: x/z extents given for bottom and top. */
+    fun frustum(
+        bx0: Float, bx1: Float, bz0: Float, bz1: Float, y0: Float,
+        tx0: Float, tx1: Float, tz0: Float, tz1: Float, y1: Float, col: FloatArray, topCol: FloatArray = col,
+    ) {
+        val p = floatArrayOf(bx0, y0, bz0, bx1, y0, bz0, bx1, y0, bz1, bx0, y0, bz1)
+        val q = floatArrayOf(tx0, y1, tz0, tx1, y1, tz0, tx1, y1, tz1, tx0, y1, tz1)
+        loft(p, q, col, topCol)
+    }
+
+    /** Cone (or truncated cone when topR > 0) around the vertical axis. */
+    fun cone(
+        cx: Float, y0: Float, cz: Float, r0: Float, h: Float, sides: Int, col: FloatArray,
+        topR: Float = 0f, rot: Float = 0f, capCol: FloatArray = col, capFrom: Float = 1f,
+    ) {
+        val y1 = y0 + h
+        val mx = cx; val my = y0 + h * 0.45f; val mz = cz
+        for (i in 0 until sides) {
+            val a0 = rot + i * 2f * PI.toFloat() / sides
+            val a1 = rot + (i + 1) * 2f * PI.toFloat() / sides
+            val x00 = cx + cos(a0) * r0; val z00 = cz + sin(a0) * r0
+            val x01 = cx + cos(a1) * r0; val z01 = cz + sin(a1) * r0
+            val c = if (i % 2 == 0) col else floatArrayOf(col[0] * 0.93f, col[1] * 0.93f, col[2] * 0.93f)
+            val cc = if (capFrom < 1f) capCol else c
+            if (topR <= 0.001f) {
+                triOut(x00, y0, z00, x01, y0, z01, cx, y1, cz, mx, my, mz, cc[0], cc[1], cc[2])
+            } else {
+                val x10 = cx + cos(a0) * topR; val z10 = cz + sin(a0) * topR
+                val x11 = cx + cos(a1) * topR; val z11 = cz + sin(a1) * topR
+                triOut(x00, y0, z00, x01, y0, z01, x11, y1, z11, mx, my, mz, c[0], c[1], c[2])
+                triOut(x00, y0, z00, x11, y1, z11, x10, y1, z10, mx, my, mz, c[0], c[1], c[2])
+                triOut(cx, y1, cz, x10, y1, z10, x11, y1, z11, mx, my, mz, cc[0], cc[1], cc[2])
+            }
+        }
+    }
+
+    /** Lumpy low-poly boulder. */
+    fun rock(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float, seed: Int, col: FloatArray) {
+        val ring = 7
+        val rnd = java.util.Random(seed.toLong() * 7919L + 13L)
+        val top = FloatArray(ring * 3); val low = FloatArray(ring * 3)
+        for (i in 0 until ring) {
+            val a = i * 2f * PI.toFloat() / ring + rnd.nextFloat() * 0.3f
+            val j1 = 0.75f + rnd.nextFloat() * 0.45f
+            val j2 = 0.85f + rnd.nextFloat() * 0.4f
+            low[i * 3] = cx + cos(a) * rx * j2; low[i * 3 + 1] = cy; low[i * 3 + 2] = cz + sin(a) * rz * j2
+            top[i * 3] = cx + cos(a + 0.2f) * rx * 0.62f * j1; top[i * 3 + 1] = cy + ry * (0.62f + rnd.nextFloat() * 0.25f)
+            top[i * 3 + 2] = cz + sin(a + 0.2f) * rz * 0.62f * j1
+        }
+        val apx = cx + (rnd.nextFloat() - 0.5f) * rx * 0.3f; val apy = cy + ry; val apz = cz + (rnd.nextFloat() - 0.5f) * rz * 0.3f
+        val mx = cx; val my = cy + ry * 0.4f; val mz = cz
+        for (i in 0 until ring) {
+            val j = (i + 1) % ring
+            val k = 0.9f + 0.1f * ((i * 37 + seed) % 5) / 4f
+            val c = floatArrayOf(col[0] * k, col[1] * k, col[2] * k)
+            triOut(low[i * 3], low[i * 3 + 1], low[i * 3 + 2], low[j * 3], low[j * 3 + 1], low[j * 3 + 2], top[j * 3], top[j * 3 + 1], top[j * 3 + 2], mx, my, mz, c[0], c[1], c[2])
+            triOut(low[i * 3], low[i * 3 + 1], low[i * 3 + 2], top[j * 3], top[j * 3 + 1], top[j * 3 + 2], top[i * 3], top[i * 3 + 1], top[i * 3 + 2], mx, my, mz, c[0], c[1], c[2])
+            // snowy cap
+            triOut(top[i * 3], top[i * 3 + 1], top[i * 3 + 2], top[j * 3], top[j * 3 + 1], top[j * 3 + 2], apx, apy, apz, mx, my, mz, 0.93f, 0.96f, 1f)
+        }
+    }
+
+    fun toMesh(): Mesh? {
+        if (count == 0) return null
+        val m = Mesh(true, count, 0, ATTRS)
+        m.setVertices(data, 0, count * STRIDE)
+        return m
+    }
+
+    fun append(other: Geo) {
+        for (i in 0 until other.count) {
+            val o = i * STRIDE
+            put(other.data[o], other.data[o + 1], other.data[o + 2], other.data[o + 3])
+        }
+    }
+}
+
+fun Mesh.drawTris(shader: com.badlogic.gdx.graphics.glutils.ShaderProgram) = render(shader, GL20.GL_TRIANGLES)
