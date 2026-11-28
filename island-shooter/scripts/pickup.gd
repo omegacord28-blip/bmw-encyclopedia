@@ -59,12 +59,18 @@ func _ready() -> void:
 			m.rotation.y = PI / 2.0
 			m.scale = Vector3.ONE * 1.3
 			_mesh.add_child(m)
-	var glow := OmniLight3D.new()
-	glow.omni_range = 3.0
-	glow.light_energy = 0.5
-	glow.light_color = {"health": Color(1, 0.3, 0.3), "armor": Color(0.4, 0.6, 1), "weapon": Color(1, 0.9, 0.5)}.get(kind, Color(0.8, 1, 0.5))
-	glow.position.y = 0.8
-	add_child(glow)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.45
+	tm.outer_radius = 0.55
+	tm.rings = 12
+	tm.ring_segments = 6
+	ring.mesh = tm
+	var rc: Color = {"health": Color(1, 0.3, 0.3), "armor": Color(0.4, 0.6, 1), "weapon": Color(1, 0.9, 0.5)}.get(kind, Color(0.8, 1, 0.5))
+	ring.material_override = MeshLib.mat(rc, 0.5, true)
+	ring.position.y = 0.08
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
 	body_entered.connect(_on_body)
 
 func _process(delta: float) -> void:

@@ -24,8 +24,10 @@ void vertex() {
 	float p1 = dot(w.xz, D1) * k1 + wtime * 1.0;
 	float p2 = dot(w.xz, D2) * k2 + wtime * 1.25;
 	float p3 = dot(w.xz, D3) * k3 + wtime * 1.6;
-	float h = 0.35 * sin(p1) + 0.22 * sin(p2) + 0.10 * sin(p3);
-	vec2 g = 0.35 * k1 * cos(p1) * D1 + 0.22 * k2 * cos(p2) * D2 + 0.10 * k3 * cos(p3) * D3;
+	float dcam = length(w.xz - CAMERA_POSITION_WORLD.xz);
+	float fade = 1.0 - smoothstep(120.0, 420.0, dcam);
+	float h = (0.35 * sin(p1) + 0.22 * sin(p2) + 0.10 * sin(p3)) * fade;
+	vec2 g = (0.35 * k1 * cos(p1) * D1 + 0.22 * k2 * cos(p2) * D2 + 0.10 * k3 * cos(p3) * D3) * fade;
 	VERTEX.y += h * wave_scale;
 	NORMAL = normalize(vec3(-g.x * wave_scale, 1.0, -g.y * wave_scale));
 	wpos = w;

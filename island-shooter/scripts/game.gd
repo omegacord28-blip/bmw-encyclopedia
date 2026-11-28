@@ -34,6 +34,8 @@ var poi: Dictionary = {}           # points of interest filled by Structures
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	is_mobile = OS.has_feature("mobile") or OS.has_feature("android")
+	if is_mobile:
+		quality = 1
 	load_settings()
 
 func load_settings() -> void:

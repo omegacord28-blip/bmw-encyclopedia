@@ -50,6 +50,8 @@ func _process(_d: float) -> void:
 		Ctl.held["fire"] = true
 	if _f == 70:
 		Ctl.held["fire"] = false
+	if _f == 85 and path != "":
+		print("STATS draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " objects=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
 	if _f == 90 and path != "":
 		get_viewport().get_texture().get_image().save_png(path)
 		get_tree().quit()

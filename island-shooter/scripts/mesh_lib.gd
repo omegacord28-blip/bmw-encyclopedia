@@ -143,17 +143,19 @@ static func palm(lod: int) -> ArrayMesh:
 		_frond(st, top, d, len, 0.8, segs, Color(0.12, 0.40, 0.10, 0.15), Color(0.38, 0.75, 0.22, 1.0), 0.38, 0.5)
 	return st.commit()
 
-static func jungle_tree() -> ArrayMesh:
+static func jungle_tree(lod: int = 0) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_tube(st, Vector3.ZERO, 8.5, 0.6, 0.3, 5, 4, Vector3(0.3, 0, 0.2), Color(0.32, 0.23, 0.15, 0.0))
+	_tube(st, Vector3.ZERO, 8.5, 0.6, 0.3, 5 if lod == 0 else 4, 3 if lod == 0 else 2, Vector3(0.3, 0, 0.2), Color(0.32, 0.23, 0.15, 0.0))
 	var blobs := [
 		[Vector3(0, 9.4, 0), 3.5], [Vector3(2.3, 8.6, 1.0), 2.7],
-		[Vector3(-2.2, 8.5, -1.4), 2.9], [Vector3(0.5, 8.1, -2.4), 2.5], [Vector3(-0.8, 10.4, 1.2), 2.3]]
+		[Vector3(-2.2, 8.5, -1.4), 2.9], [Vector3(0.5, 8.1, -2.4), 2.5]]
+	if lod == 1:
+		blobs = [[Vector3(0, 9.4, 0), 4.0], [Vector3(-0.5, 8.4, -1.4), 3.4]]
 	var i := 0
 	for b in blobs:
 		var r: float = b[1]
-		_blob(st, b[0], Vector3(r, r * 0.72, r), Color(0.14, 0.45, 0.14, 0.55), 1, 0.35, float(i))
+		_blob(st, b[0], Vector3(r, r * 0.72, r), Color(0.14, 0.45, 0.14, 0.55), 1 if lod == 0 else 0, 0.35, float(i))
 		i += 1
 	return st.commit()
 
@@ -220,3 +222,77 @@ static func cyl_node(parent: Node, pos: Vector3, radius: float, height: float, c
 		sb.add_child(cs)
 		mi.add_child(sb)
 	return mi
+
+
+# ---------------------------------------------------------------- baking
+static var _vcol_mat: StandardMaterial3D
+
+static func vcol_mat() -> StandardMaterial3D:
+	if _vcol_mat == null:
+		_vcol_mat = StandardMaterial3D.new()
+		_vcol_mat.vertex_color_use_as_albedo = true
+		_vcol_mat.vertex_color_is_srgb = true
+		_vcol_mat.roughness = 0.85
+	return _vcol_mat
+
+## Merges all plain (non-emissive) box/prism/cylinder MeshInstance3D descendants of `root`
+## into one vertex-coloured mesh (1 draw call instead of dozens). Static collision bodies
+## found under them are re-parented to `root` keeping their placement.
+static func bake(root: Node3D) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var bodies: Array = []
+	var dead: Array[Node] = []
+	_collect(root, Transform3D.IDENTITY, verts, norms, cols, idx, bodies, dead)
+	if verts.is_empty():
+		return null
+	for b in bodies:
+		var body: Node3D = b[0]
+		body.get_parent().remove_child(body)
+		root.add_child(body)
+		body.transform = b[1]
+	for d in dead:
+		d.get_parent().remove_child(d)
+		d.queue_free()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, vcol_mat())
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.name = "Baked"
+	root.add_child(mi)
+	return mi
+
+static func _collect(node: Node, acc: Transform3D, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, idx: PackedInt32Array, bodies: Array, dead: Array[Node]) -> void:
+	for child in node.get_children():
+		if child is StaticBody3D:
+			bodies.append([child, acc * (child as Node3D).transform])
+		elif child is MeshInstance3D:
+			var mi := child as MeshInstance3D
+			var m := mi.material_override as StandardMaterial3D
+			var ok := m != null and not m.emission_enabled and (mi.mesh is BoxMesh or mi.mesh is PrismMesh or mi.mesh is CylinderMesh or mi.mesh is SphereMesh)
+			if ok:
+				var acc2 := acc * mi.transform
+				var arr := mi.mesh.surface_get_arrays(0)
+				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+				var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+				var base := verts.size()
+				for i in v.size():
+					verts.append(acc2 * v[i])
+					norms.append((acc2.basis * n[i]).normalized())
+					cols.append(m.albedo_color)
+				for i in ix:
+					idx.append(base + i)
+				dead.append(mi)
+				_collect(mi, acc2, verts, norms, cols, idx, bodies, dead)
+		elif child is Node3D and not (child is Light3D) and not (child is Label3D) and not (child is CPUParticles3D) and not (child is Marker3D):
+			_collect(child, acc * (child as Node3D).transform, verts, norms, cols, idx, bodies, dead)

@@ -15,18 +15,35 @@ var enemies: Node3D
 var flag_mesh: MeshInstance3D
 var director: AIDirector
 var _uid_n: int = 0
+var geo: Node3D
+
+func _section(section_name: String) -> void:
+	geo = Node3D.new()
+	geo.name = section_name
+	add_child(geo)
+
+func _bake_section() -> void:
+	MeshLib.bake(geo)
 
 func build(p_world: IslandWorld) -> void:
 	world = p_world
 	enemies = Node3D.new()
 	enemies.name = "Enemies"
 	add_child(enemies)
+	_section("Village")
 	_village()
+	_bake_section()
+	_section("Camps")
 	_camp("camp_a", 3, 0)
 	_camp("camp_b", 4, 1)
 	_camp("camp_c", 4, 2)
+	_bake_section()
+	_section("Base")
 	_base()
+	_bake_section()
+	_section("Jetty")
 	_jetty()
+	_bake_section()
 	_checkpoints()
 	Game.poi["landing"] = world.landing_spawn()
 
@@ -47,7 +64,7 @@ func _crate(pos: Vector3, yaw: float = 0.0, s: float = 1.0) -> void:
 	var n := Node3D.new()
 	n.position = pos
 	n.rotation.y = yaw
-	add_child(n)
+	geo.add_child(n)
 	MeshLib.box_node(n, Vector3(0, 0.5 * s, 0), Vector3(1.1, 1.0, 1.1) * s, Color(0.50, 0.36, 0.2))
 	MeshLib.box_node(n, Vector3(0, 0.5 * s, 0), Vector3(1.14, 0.12, 1.14) * s, Color(0.35, 0.25, 0.14), false)
 	_cover(pos + Vector3(0, 0.5, 0), Vector3(1.1, 1.0, 1.1) * s)
@@ -58,8 +75,8 @@ func _barrel(pos: Vector3) -> void:
 	b.global_position = pos
 
 func _lamp(pos: Vector3, energy: float = 1.2) -> void:
-	MeshLib.cyl_node(self, pos + Vector3(0, 2.2, 0), 0.07, 4.4, METAL, false)
-	var lamp := MeshLib.box_node(self, pos + Vector3(0, 4.45, 0), Vector3(0.4, 0.15, 0.4), Color(1.0, 0.9, 0.6), false) as MeshInstance3D
+	MeshLib.cyl_node(geo, pos + Vector3(0, 2.2, 0), 0.07, 4.4, METAL, false)
+	var lamp := MeshLib.box_node(geo, pos + Vector3(0, 4.45, 0), Vector3(0.4, 0.15, 0.4), Color(1.0, 0.9, 0.6), false) as MeshInstance3D
 	lamp.material_override = MeshLib.mat(Color(1.0, 0.9, 0.6), 0.5, true)
 	var l := OmniLight3D.new()
 	l.position = pos + Vector3(0, 4.2, 0)
@@ -72,7 +89,7 @@ func _hut(center: Vector3, yaw: float, w: float = 5.0, d: float = 4.0, h: float 
 	var n := Node3D.new()
 	n.position = center
 	n.rotation.y = yaw
-	add_child(n)
+	geo.add_child(n)
 	MeshLib.box_node(n, Vector3(0, 0.1, 0), Vector3(w, 0.2, d), WOOD_DARK)
 	var fz := d * 0.5 * door_side
 	MeshLib.box_node(n, Vector3(0, h * 0.5 + 0.2, -fz), Vector3(w, h, 0.2), wall)
@@ -107,7 +124,7 @@ func _tent(pos: Vector3, yaw: float) -> void:
 	var n := Node3D.new()
 	n.position = pos
 	n.rotation.y = yaw
-	add_child(n)
+	geo.add_child(n)
 	var pm := PrismMesh.new()
 	pm.size = Vector3(3.2, 2.0, 4.0)
 	var mi := MeshInstance3D.new()
@@ -126,8 +143,8 @@ func _tent(pos: Vector3, yaw: float) -> void:
 	_cover(pos + Vector3(0, 0.8, 0), Vector3(3.2, 1.6, 4.0))
 
 func _campfire(pos: Vector3) -> void:
-	MeshLib.cyl_node(self, pos + Vector3(0, 0.1, 0), 0.5, 0.2, Color(0.3, 0.28, 0.26), false)
-	var f := MeshLib.cyl_node(self, pos + Vector3(0, 0.45, 0), 0.22, 0.5, Color(1.0, 0.5, 0.1), false) as MeshInstance3D
+	MeshLib.cyl_node(geo, pos + Vector3(0, 0.1, 0), 0.5, 0.2, Color(0.3, 0.28, 0.26), false)
+	var f := MeshLib.cyl_node(geo, pos + Vector3(0, 0.45, 0), 0.22, 0.5, Color(1.0, 0.5, 0.1), false) as MeshInstance3D
 	f.material_override = MeshLib.mat(Color(1.0, 0.5, 0.1), 0.5, true)
 	var l := OmniLight3D.new()
 	l.position = pos + Vector3(0, 1.0, 0)
@@ -160,11 +177,11 @@ func _village() -> void:
 	for s in spots:
 		_hut(Vector3(v.x + s[0], v.y, v.z + s[1]), s[2], 5.0 + (1.0 if s[0] > 0.0 else 0.0), 4.2)
 	# well
-	MeshLib.cyl_node(self, v + Vector3(0, 0.45, 0), 1.0, 0.9, Color(0.5, 0.48, 0.45))
-	MeshLib.cyl_node(self, v + Vector3(0, 0.95, 0), 0.7, 0.1, Color(0.1, 0.3, 0.45), false)
+	MeshLib.cyl_node(geo, v + Vector3(0, 0.45, 0), 1.0, 0.9, Color(0.5, 0.48, 0.45))
+	MeshLib.cyl_node(geo, v + Vector3(0, 0.95, 0), 0.7, 0.1, Color(0.1, 0.3, 0.45), false)
 	for sx in [-1.0, 1.0]:
-		MeshLib.box_node(self, v + Vector3(sx * 0.9, 1.6, 0), Vector3(0.12, 1.5, 0.12), WOOD_DARK, false)
-	MeshLib.box_node(self, v + Vector3(0, 2.4, 0), Vector3(2.2, 0.12, 0.12), WOOD_DARK, false)
+		MeshLib.box_node(geo, v + Vector3(sx * 0.9, 1.6, 0), Vector3(0.12, 1.5, 0.12), WOOD_DARK, false)
+	MeshLib.box_node(geo, v + Vector3(0, 2.4, 0), Vector3(2.2, 0.12, 0.12), WOOD_DARK, false)
 	for p in [Vector3(5, 0, 5), Vector3(-6, 0, 4), Vector3(4, 0, -7), Vector3(-5, 0, -6)]:
 		_crate(Vector3(v.x + p.x, v.y, v.z + p.z), randf() * 3.0)
 	_campfire(v + Vector3(8, 0, -2))
@@ -190,8 +207,8 @@ func _camp(site: String, count: int, variant: int) -> void:
 	_barrel(c + Vector3(8.5, 0, 5))
 	_barrel(c + Vector3(9.5, 0, 4.2))
 	if variant == 1:
-		MeshLib.cyl_node(self, c + Vector3(-9, 4, 4), 0.12, 8.0, METAL)
-		MeshLib.box_node(self, c + Vector3(-9, 8.2, 4), Vector3(0.9, 0.12, 0.12), METAL, false)
+		MeshLib.cyl_node(geo, c + Vector3(-9, 4, 4), 0.12, 8.0, METAL)
+		MeshLib.box_node(geo, c + Vector3(-9, 8.2, 4), Vector3(0.9, 0.12, 0.12), METAL, false)
 	var loop := _loop(c, [[-8, 8], [8, 8], [8, -8], [-8, -8]])
 	for i in count:
 		var weapon := "rifle"
@@ -210,25 +227,25 @@ func _camp(site: String, count: int, variant: int) -> void:
 
 # ------------------------------------------------------------------ base
 func _wall(center: Vector3, size: Vector3) -> void:
-	MeshLib.box_node(self, center, size, CONCRETE)
+	MeshLib.box_node(geo, center, size, CONCRETE)
 
 func _tower(gx: float, gz: float, ground: float, ramp_dir: float) -> Vector3:
 	var top := ground + 6.3
 	for ox in [-1.8, 1.8]:
 		for oz in [-1.8, 1.8]:
-			MeshLib.box_node(self, Vector3(gx + ox, ground + 3.1, gz + oz), Vector3(0.4, 6.2, 0.4), WOOD_DARK)
-	MeshLib.box_node(self, Vector3(gx, ground + 6.15, gz), Vector3(5.0, 0.3, 5.0), WOOD)
+			MeshLib.box_node(geo, Vector3(gx + ox, ground + 3.1, gz + oz), Vector3(0.4, 6.2, 0.4), WOOD_DARK)
+	MeshLib.box_node(geo, Vector3(gx, ground + 6.15, gz), Vector3(5.0, 0.3, 5.0), WOOD)
 	# rails (open towards the ramp)
-	MeshLib.box_node(self, Vector3(gx, top + 0.45, gz - ramp_dir * 2.4), Vector3(5.0, 0.9, 0.15), WOOD)
-	MeshLib.box_node(self, Vector3(gx - 2.4, top + 0.45, gz), Vector3(0.15, 0.9, 5.0), WOOD)
-	MeshLib.box_node(self, Vector3(gx + 2.4, top + 0.45, gz), Vector3(0.15, 0.9, 5.0), WOOD)
+	MeshLib.box_node(geo, Vector3(gx, top + 0.45, gz - ramp_dir * 2.4), Vector3(5.0, 0.9, 0.15), WOOD)
+	MeshLib.box_node(geo, Vector3(gx - 2.4, top + 0.45, gz), Vector3(0.15, 0.9, 5.0), WOOD)
+	MeshLib.box_node(geo, Vector3(gx + 2.4, top + 0.45, gz), Vector3(0.15, 0.9, 5.0), WOOD)
 	for ox in [-2.2, 2.2]:
-		MeshLib.box_node(self, Vector3(gx + ox, top + 1.6, gz - ramp_dir * 2.2), Vector3(0.15, 2.4, 0.15), WOOD_DARK, false)
-	var roof := MeshLib.box_node(self, Vector3(gx, top + 2.9, gz), Vector3(5.8, 0.2, 5.8), Color(0.4, 0.3, 0.2), false)
+		MeshLib.box_node(geo, Vector3(gx + ox, top + 1.6, gz - ramp_dir * 2.2), Vector3(0.15, 2.4, 0.15), WOOD_DARK, false)
+	var roof := MeshLib.box_node(geo, Vector3(gx, top + 2.9, gz), Vector3(5.8, 0.2, 5.8), Color(0.4, 0.3, 0.2), false)
 	# ramp: 30 degrees, from the platform edge down to the ground
 	var run := 6.1 / tan(deg_to_rad(30.0))
 	var zc := gz + ramp_dir * (2.5 + run * 0.5)
-	var ramp := MeshLib.box_node(self, Vector3(gx, ground + 3.05, zc), Vector3(1.8, 0.3, 6.1 / sin(deg_to_rad(30.0)) + 0.4), WOOD)
+	var ramp := MeshLib.box_node(geo, Vector3(gx, ground + 3.05, zc), Vector3(1.8, 0.3, 6.1 / sin(deg_to_rad(30.0)) + 0.4), WOOD)
 	ramp.rotation.x = deg_to_rad(30.0) * ramp_dir
 	return Vector3(gx, top + 0.1, gz)
 
@@ -245,7 +262,7 @@ func _base() -> void:
 	_wall(c + Vector3(-(gw + segw * 0.5), 1.5, hz), Vector3(segw, 3.0, 0.7))
 	_wall(c + Vector3((gw + segw * 0.5), 1.5, hz), Vector3(segw, 3.0, 0.7))
 	for sx in [-1.0, 1.0]:
-		MeshLib.box_node(self, c + Vector3(sx * gw, 2.0, hz), Vector3(0.9, 4.0, 1.0), Color(0.45, 0.45, 0.42))
+		MeshLib.box_node(geo, c + Vector3(sx * gw, 2.0, hz), Vector3(0.9, 4.0, 1.0), Color(0.45, 0.45, 0.42))
 	# towers
 	var t_ne := _tower(c.x + 37.0, c.z - 31.0, c.y, 1.0)
 	var t_nw := _tower(c.x - 37.0, c.z - 31.0, c.y, 1.0)
@@ -272,8 +289,8 @@ func _base() -> void:
 		_lamp(Vector3(c.x + p.x, c.y, c.z + p.y))
 	# flag
 	var fp := Vector3(c.x, c.y, c.z + 12.0)
-	MeshLib.cyl_node(self, fp + Vector3(0, 4.5, 0), 0.08, 9.0, Color(0.8, 0.8, 0.8), false)
-	flag_mesh = MeshLib.box_node(self, fp + Vector3(1.2, 8.0, 0), Vector3(2.2, 1.3, 0.05), Color(0.1, 0.1, 0.1), false) as MeshInstance3D
+	MeshLib.cyl_node(geo, fp + Vector3(0, 4.5, 0), 0.08, 9.0, Color(0.8, 0.8, 0.8), false)
+	flag_mesh = MeshLib.box_node(geo, fp + Vector3(1.2, 8.0, 0), Vector3(2.2, 1.3, 0.05), Color(0.1, 0.1, 0.1), false) as MeshInstance3D
 	flag_mesh.material_override = MeshLib.mat(Color(0.65, 0.08, 0.08), 0.8)
 	Game.poi["base"] = c
 	Game.poi["base_flag"] = fp
@@ -314,12 +331,12 @@ func _jetty() -> void:
 	var x0 := -(r - 6.0)
 	var x1 := -(r + 18.0)
 	var mid := (x0 + x1) * 0.5
-	MeshLib.box_node(self, Vector3(mid, 0.7, 0.0), Vector3(absf(x1 - x0), 0.25, 3.2), WOOD)
+	MeshLib.box_node(geo, Vector3(mid, 0.7, 0.0), Vector3(absf(x1 - x0), 0.25, 3.2), WOOD)
 	var i := 0
 	var x := x0
 	while x > x1:
 		for sz in [-1.4, 1.4]:
-			MeshLib.box_node(self, Vector3(x, -0.6, sz), Vector3(0.3, 2.6, 0.3), WOOD_DARK, false)
+			MeshLib.box_node(geo, Vector3(x, -0.6, sz), Vector3(0.3, 2.6, 0.3), WOOD_DARK, false)
 		x -= 4.0
 		i += 1
 	Game.poi["jetty"] = Vector3(x1 + 4.0, 0.0, 0.0)

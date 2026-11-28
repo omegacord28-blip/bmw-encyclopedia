@@ -55,15 +55,20 @@ func _ready() -> void:
 	noise_r.seed = SEED + 2
 	noise_r.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise_r.frequency = 0.008
+	var t0 := Time.get_ticks_msec()
 	_compute_heights()
+	var t1 := Time.get_ticks_msec()
 	_build_environment()
 	_build_terrain()
+	var t2 := Time.get_ticks_msec()
 	_build_water()
 	_build_minimap()
+	var t3 := Time.get_ticks_msec()
 	_veg_root.name = "Vegetation"
 	add_child(_veg_root)
 	_build_vegetation()
 	_apply_time_of_day(true)
+	print("[load] heights %d ms, terrain %d ms, water+minimap %d ms, vegetation %d ms" % [t1 - t0, t2 - t1, t3 - t2, Time.get_ticks_msec() - t3])
 
 # ------------------------------------------------------------------ height
 func coast_radius(ang: float) -> float:
@@ -244,19 +249,47 @@ func _build_water() -> void:
 	var ft := _noise_tex(0.02, false, 4)
 	ft.noise.seed = 5
 	water_mat.set_shader_parameter("foam_tex", ft)
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(2400, 2400)
-	pm.subdivide_width = 239
-	pm.subdivide_depth = 239
 	water_node = MeshInstance3D.new()
 	water_node.name = "Water"
-	water_node.mesh = pm
+	water_node.mesh = _water_mesh()
 	water_node.material_override = water_mat
 	water_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water_node.extra_cull_margin = 4.0
 	add_child(water_node)
 
 var water_node: MeshInstance3D
+
+## Non-uniform grid: ~4 m spacing near the camera, ~70 m at the horizon (25k triangles).
+func _water_mesh() -> ArrayMesh:
+	var k_max := 56
+	var coords: Array[float] = []
+	for i in range(-k_max, k_max + 1):
+		var a := absf(float(i))
+		coords.append(signf(float(i)) * (4.0 * a + 0.0075 * a * a * a))
+	var n := coords.size()
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var tans := PackedFloat32Array()
+	for j in n:
+		for i in n:
+			verts.append(Vector3(coords[i], 0.0, coords[j]))
+			norms.append(Vector3.UP)
+			tans.append_array(PackedFloat32Array([1.0, 0.0, 0.0, 1.0]))
+	var idx := PackedInt32Array()
+	for j in n - 1:
+		for i in n - 1:
+			var a := j * n + i
+			idx.append_array(PackedInt32Array([a, a + 1, a + n, a + 1, a + n + 1, a + n]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TANGENT] = tans
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.custom_aabb = AABB(Vector3(-1700, -6, -1700), Vector3(3400, 12, 3400))
+	return mesh
 
 # ------------------------------------------------------------------ sky / light
 func _build_environment() -> void:
@@ -336,6 +369,9 @@ func _apply_time_of_day(_force: bool = false) -> void:
 
 func _process(delta: float) -> void:
 	wave_time += delta
+	var cam := get_viewport().get_camera_3d()
+	if cam and water_node:
+		water_node.global_position = Vector3(snappedf(cam.global_position.x, 8.0), 0.0, snappedf(cam.global_position.z, 8.0))
 	water_mat.set_shader_parameter("wtime", wave_time)
 	_env_timer -= delta
 	if _env_timer <= 0.0:
@@ -346,14 +382,14 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ minimap
 func _build_minimap() -> void:
-	var sz := 256
+	var sz := 192
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var cell := HALF * 2.0 / sz
 	for py in sz:
 		for px in sz:
-			var x := -HALF + (px + 0.5) / sz * HALF * 2.0
-			var z := -HALF + (py + 0.5) / sz * HALF * 2.0
+			var x := -HALF + (px + 0.5) * cell
+			var z := -HALF + (py + 0.5) * cell
 			var h := get_height(x, z)
-			var nrm := get_normal(x, z)
 			var c: Color
 			if h < -4.0:
 				c = Color(0.05, 0.30, 0.55)
@@ -366,7 +402,8 @@ func _build_minimap() -> void:
 				if h > 40.0:
 					c = Color(0.5, 0.47, 0.42)
 			if h >= 0.0:
-				c = c * (0.7 + 0.5 * clampf(nrm.dot(Vector3(-0.5, 0.8, -0.3).normalized()), 0.0, 1.0))
+				var slope := (get_height(x + cell, z) - h) * 0.12
+				c = c * clampf(0.85 - slope, 0.55, 1.25)
 				c.a = 1.0
 			img.set_pixel(px, py, c)
 	minimap_tex = ImageTexture.create_from_image(img)
@@ -390,7 +427,7 @@ func _build_vegetation() -> void:
 	# chunk -> {"palm": [Transform3D], ...}; transforms are stored in world space first.
 	var buckets: Dictionary = {}
 	var kinds := ["palm", "tree", "bush", "fern", "rock"]
-	var targets := {"palm": 1100, "tree": 1500, "bush": 2400, "fern": 2600, "rock": 220}
+	var targets := {"palm": 1000, "tree": 1300, "bush": 1700, "fern": 1700, "rock": 140}
 	var vs := Game.veg_scale()
 	for kind in kinds:
 		var want: int = int(targets[kind] * (0.75 + 0.25 * vs))
@@ -448,7 +485,8 @@ func _build_vegetation() -> void:
 	# Meshes (external CC0 models are used automatically if present in res://models/).
 	var m_palm_hi := Assets.try_mesh("palm") if Assets.has_model("palm") else MeshLib.palm(0)
 	var m_palm_lo := MeshLib.palm(1) if not Assets.has_model("palm") else m_palm_hi
-	var m_tree := Assets.try_mesh("jungle_tree") if Assets.has_model("jungle_tree") else MeshLib.jungle_tree()
+	var m_tree := Assets.try_mesh("jungle_tree") if Assets.has_model("jungle_tree") else MeshLib.jungle_tree(0)
+	var m_tree_lo := MeshLib.jungle_tree(1) if not Assets.has_model("jungle_tree") else m_tree
 	var m_bush := Assets.try_mesh("bush") if Assets.has_model("bush") else MeshLib.bush()
 	var m_fern := Assets.try_mesh("fern") if Assets.has_model("fern") else MeshLib.fern()
 	var m_rock := Assets.try_mesh("rock") if Assets.has_model("rock") else MeshLib.rock()
@@ -465,12 +503,13 @@ func _build_vegetation() -> void:
 		var b: Dictionary = buckets[key]
 		var center := Vector3(-HALF + (key.x + 0.5) * VEG_CHUNK, 0.0, -HALF + (key.y + 0.5) * VEG_CHUNK)
 		# rocks use the same material, but without sway (alpha 0 + tiny height ref)
-		_add_mmi(b["palm"], m_palm_hi, center, 0.0, 150.0 * vs, true)
-		_add_mmi(b["palm"], m_palm_lo, center, 100.0 * vs, 430.0 * vs, false)
-		_add_mmi(b["tree"], m_tree, center, 0.0, 300.0 * vs, true)
-		_add_mmi(b["bush"], m_bush, center, 0.0, 120.0 * vs, false)
-		_add_mmi(b["fern"], m_fern, center, 0.0, 95.0 * vs, false)
-		_add_mmi(b["rock"], m_rock, center, 0.0, 380.0 * vs, true)
+		_add_mmi(b["palm"], m_palm_hi, center, 0.0, 130.0 * vs, true)
+		_add_mmi(b["palm"], m_palm_lo, center, 90.0 * vs, 330.0 * vs, false)
+		_add_mmi(b["tree"], m_tree, center, 0.0, 120.0 * vs, true)
+		_add_mmi(b["tree"], m_tree_lo, center, 90.0 * vs, 270.0 * vs, false)
+		_add_mmi(b["bush"], m_bush, center, 0.0, 100.0 * vs, false)
+		_add_mmi(b["fern"], m_fern, center, 0.0, 80.0 * vs, false)
+		_add_mmi(b["rock"], m_rock, center, 0.0, 260.0 * vs, false)
 		# trunk collision through the physics server (no nodes)
 		var body := PhysicsServer3D.body_create()
 		PhysicsServer3D.body_set_mode(body, PhysicsServer3D.BODY_MODE_STATIC)
