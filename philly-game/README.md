@@ -12,7 +12,8 @@ No third-party game names, logos or assets.
 | 2 | Character, `VehicleBody3D` car, enter/exit, third-person camera, touch controls | done |
 | 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | done |
 | 4 | Pedestrians, minimap with street names, day/night | done |
-| 5 | Missions: delivery, timed races | **done (this commit)** |
+| 5 | Missions: delivery, timed races | done |
+| 6 | Navigation: turn-by-turn routing with Dijkstra, minimap click to set destination | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -58,6 +59,7 @@ godot --headless -s tests/smoke_stage2.gd     # walk, enter, drive, steer, brake
 godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: light cycle, NPC flow, no red-light running
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
+godot --headless -s tests/smoke_stage6.gd     # route planning, guidance, destination
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -94,6 +96,17 @@ Two offers are always on the map near you (3D light columns + minimap dots, both
 - **Blue – Race** (car required): 5 checkpoints chained along drivable routes of 130–320 m each, white marker = next one.
   Time limit = route / 10.5 m/s + 12 s. Pay $300 + $5 per second left; best time is tracked. Getting out of the car ends the race.
 - Money and best race time persist in `user://save.json`. HUD: objective + timer under the clock, balance under the minimap.
+
+## Navigation (stage 6)
+
+- `Navigator`: Dijkstra route planner on the road graph. `plan_to(start, dest)` finds the shortest driving path and stores
+  it as an edge/direction sequence. `guidance()` returns the current street name and next turn direction + distance (computed
+  via tangent angles at junction, threshold ±0.3 rad for straight; < 0 = left, > 0 = right).
+- `advance(meters)` updates progress along the route; returns true when destination is reached.
+- **UI**: tap the minimap to set a destination while in the car. Navigation text appears in blue below the mission status,
+  showing the next turn and distance. "Destination reached" toast plays when you arrive. Single-tap only; double-tap and
+  hold are ignored.
+- Not done: route visualization on the minimap (needs graph reference in Minimap), re-route on missed turns, voice/haptic.
 
 ## Physics notes
 
