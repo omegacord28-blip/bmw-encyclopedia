@@ -49,7 +49,15 @@ func _process(delta: float) -> void:
 			break
 
 
+## Builds the chunk under `pos` right now (so physics bodies never fall through).
+func ensure_loaded_at(pos: Vector3) -> void:
+	var key := chunk_of(pos)
+	if _available.has(key) and not _loaded.has(key):
+		_load(key)
+
+
 func _refresh() -> void:
+	ensure_loaded_at(target.global_position)
 	var pc := chunk_of(target.global_position)
 	var r := int(ceil(load_radius))
 	var want: Array[Vector2i] = []

@@ -132,6 +132,7 @@ static func build(data: Dictionary, center: Vector3, chunk_size: float) -> Node3
 		_add_poi(props, p, ox, oz)
 
 	root.add_child(flat.to_instance("Ground"))
+	root.add_child(_make_collision(lo, chunk_size))
 	if not hi.is_empty():
 		var mh := hi.to_instance("BuildingsHi")
 		mh.visibility_range_end = LOD_SWITCH
@@ -144,6 +145,26 @@ static func build(data: Dictionary, center: Vector3, chunk_size: float) -> Node3
 		mp.visibility_range_end = PROPS_RANGE
 		root.add_child(mp)
 	return root
+
+
+## Static collision: one flat slab at road height + one trimesh of all building
+## walls (taken from the lo-LOD mesh). Everything lives on physics layer 1.
+static func _make_collision(walls_buf: Buf, chunk_size: float) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "Collision"
+	var slab := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(chunk_size, 1.0, chunk_size)
+	slab.shape = box
+	slab.position = Vector3(0.0, Y_ROAD - 0.5, 0.0)
+	body.add_child(slab)
+	if not walls_buf.is_empty():
+		var trimesh := ConcavePolygonShape3D.new()
+		trimesh.set_faces(walls_buf.v)
+		var cs := CollisionShape3D.new()
+		cs.shape = trimesh
+		body.add_child(cs)
+	return body
 
 
 # ------------------------------------------------------------------ helpers

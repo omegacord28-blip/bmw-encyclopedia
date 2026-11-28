@@ -8,8 +8,8 @@ No third-party game names, logos or assets.
 
 | Stage | Content | Status |
 |---|---|---|
-| 1 | OSM → chunks pipeline, static city, fly camera, streaming + LOD | **done (this commit)** |
-| 2 | Character, `VehicleBody3D` car, enter/exit, chase camera, touch controls | |
+| 1 | OSM → chunks pipeline, static city, streaming + LOD | done |
+| 2 | Character, `VehicleBody3D` car, enter/exit, third-person camera, touch controls | **done (this commit)** |
 | 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | |
 | 4 | Pedestrians, minimap with street names, day/night | |
 | 5 | Missions: delivery, timed races | |
@@ -40,12 +40,29 @@ Building height = `height` → `building:levels × 3.2 m` → 7 m. Road width = 
 ## Running
 
 1. Install Godot 4.3+. Open `philly-game/project.godot`, let it import, press F5.
-2. Desktop controls: WASD, Q/E down/up, Shift fast, hold right mouse to look.
-   Touch: left stick moves, right stick looks, ▲/▼ change altitude.
+2. Desktop: WASD walk / drive (W gas, S brake+reverse, A/D steer), F enter/exit car,
+   C change camera (near / far / first-person-hood), hold right mouse to orbit.
+   Touch: left stick moves (steers in the car), right stick orbits the camera on foot,
+   GAS / BRAKE buttons in the car, Enter/Exit button appears next to the car, Cam button.
+   You start next to a car on a main road; walk up to it (< 4.5 m) and press Enter.
 3. Android: install the Android export template + SDK, set the keystore in
    *Project → Export → Android*, export. `.osmc` files are included by
    `include_filter` (they use a custom extension on purpose: Godot would import
    `.json` and not ship the raw file).
+
+## Tests (headless, real physics)
+
+```bash
+godot --headless --import
+godot --headless -s tests/smoke_stage2.gd     # walk, enter, drive, steer, brake, exit, building collision
+```
+(Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
+
+## Physics notes
+
+- Collision per chunk: one flat slab at road height (y=0.16) + one trimesh of building walls.
+- `VehicleBody3D` drives toward +Z for positive `engine_force`; `Car` negates it so the nose is -Z.
+- Camera has a ray against layer 1 so buildings don't block the view.
 
 ## Performance design
 
@@ -56,8 +73,9 @@ Building height = `height` → `building:levels × 3.2 m` → 7 m. Road width = 
 
 ## Known limitations / TODO (stage 1)
 
-- **Not yet run in Godot**: the GDScript was syntax-checked (`gdparse`) but not executed.
-  Expect to fix small runtime issues on first launch.
+- Rendering is not tested headlessly: look/feel and FPS on a real phone are unverified.
+- Driving values (power, grip, steering) are first guesses; tune in `scripts/actors/car.gd`.
+- No car-vs-pedestrian damage, no NPCs yet (stage 3/4).
 - Chunk building is on the main thread (hiccups possible on weak phones) → worker thread.
 - Occlusion culling is enabled in project settings but no occluders are baked yet.
 - Multipolygon buildings: only self-closed outer rings, holes ignored.
