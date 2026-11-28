@@ -15,7 +15,8 @@ No third-party game names, logos or assets.
 | 5 | Missions: delivery, timed races | done |
 | 6 | Navigation: turn-by-turn routing with Dijkstra, minimap click to set destination | done |
 | 7 | Sound: engine (pitch-modulated), music, ambient hum (all synth) | done |
-| 8 | Extended missions: taxi service, multi-point delivery | **done (this commit)** |
+| 8 | Extended missions: taxi service, multi-point delivery | done |
+| 9 | Police chase mode: escape pursuit by distance or evasion | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -64,6 +65,7 @@ godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persis
 godot --headless -s tests/smoke_stage6.gd     # route planning, guidance, destination
 godot --headless -s tests/smoke_stage7.gd     # audio generation, engine sound, music
 godot --headless -s tests/smoke_stage8.gd     # taxi mission, multi-delivery mission
+godot --headless -s tests/smoke_stage9.gd     # police chase, pursuit escape
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -135,7 +137,24 @@ Four mission types available on the minimap. Each pays on completion (tracked in
 
 Minimap: each mission type shows its color. When active, markers update to show current objective (yellow) and future stops (grey).
 
-- Not done: police/chase mode, passenger dialogues, re-routing on missed turns, interior vehicle views.
+- Not done: passenger dialogues, re-routing on missed turns, interior vehicle views.
+
+## Police chase (stage 9)
+
+**Red – Police Chase**: Car only. Escape pursuit by one of two methods:
+
+1. **Distance**: Get 400+ m away from the police vehicle. Visual feedback shows "Escape: X m" in the status (counts down to 0, then activates).
+2. **Evasion**: Stay 30+ seconds without line of sight (more than 400 m away). Cooldown counter tracks seconds.
+
+Time limit: 2 minutes. Fail if caught (<30 m) or time expires. Pay $500 + $3/s left on success.
+
+Police behaviour:
+- Spawns 100 m away (northeast bias).
+- Pursues by lerping toward player position (8% per frame).
+- Position shown on minimap during chase.
+- Smooth, non-pathfinding pursuit (direct chase).
+
+Not done: pathfinding pursuit, roadblock setup, visual siren/lights, radio chatter, wanted levels/crimes.
 
 ## Physics notes
 
