@@ -58,7 +58,7 @@ func _input(event: InputEvent) -> void:
 			KEY_4: slot_request = 3
 	elif event is InputEventKey and not event.pressed and event.keycode == KEY_E:
 		held["interact"] = false
-	elif event is InputEventMouseButton:
+	elif event is InputEventMouseButton and not Game.is_mobile:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			held["fire"] = event.pressed
 			if event.pressed and not Game.is_mobile and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not get_tree().paused:
@@ -67,5 +67,5 @@ func _input(event: InputEvent) -> void:
 			press("aim")
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			press("swap")
-	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif event is InputEventMouseMotion and not Game.is_mobile and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look_px += event.relative
