@@ -196,6 +196,48 @@ class Geo {
         }
     }
 
+    /** Smooth (or flat) ellipsoid, used for the rounded sled and rider in modern mode. */
+    fun ellipsoid(
+        cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float, sides: Int, rings: Int,
+        col: FloatArray, topCol: FloatArray = col, smooth: Boolean = true,
+    ) {
+        val n = (sides + 1) * (rings + 1)
+        val px = FloatArray(n); val py = FloatArray(n); val pz = FloatArray(n)
+        val nx = FloatArray(n); val ny = FloatArray(n); val nz = FloatArray(n)
+        for (j in 0..rings) {
+            val phi = (-PI.toFloat() / 2f) + PI.toFloat() * j / rings
+            for (i in 0..sides) {
+                val th = 2f * PI.toFloat() * i / sides
+                val k = j * (sides + 1) + i
+                val ux = cos(phi) * cos(th); val uy = sin(phi); val uz = cos(phi) * sin(th)
+                px[k] = cx + rx * ux; py[k] = cy + ry * uy; pz[k] = cz + rz * uz
+                var a = ux / rx; var b = uy / ry; var c = uz / rz
+                val l = sqrt(a * a + b * b + c * c); a /= l; b /= l; c /= l
+                nx[k] = a; ny[k] = b; nz[k] = c
+            }
+        }
+        fun emit(a: Int, b: Int, c: Int) {
+            val ux = px[b] - px[a]; val uy = py[b] - py[a]; val uz = pz[b] - pz[a]
+            val vx = px[c] - px[a]; val vy = py[c] - py[a]; val vz = pz[c] - pz[a]
+            val fx = uy * vz - uz * vy; val fy = uz * vx - ux * vz; val fz = ux * vy - uy * vx
+            if (fx * fx + fy * fy + fz * fz < 1e-10f) return
+            val avgY = (ny[a] + ny[b] + ny[c]) / 3f
+            val cc = if (avgY > 0.25f) topCol else col
+            val dot = fx * (nx[a] + nx[b] + nx[c]) + fy * (ny[a] + ny[b] + ny[c]) + fz * (nz[a] + nz[b] + nz[c])
+            val (b2, c2) = if (dot >= 0f) b to c else c to b
+            if (smooth) {
+                triN(px[a], py[a], pz[a], px[b2], py[b2], pz[b2], px[c2], py[c2], pz[c2],
+                    floatArrayOf(nx[a], ny[a], nz[a], nx[b2], ny[b2], nz[b2], nx[c2], ny[c2], nz[c2]), cc[0], cc[1], cc[2])
+            } else {
+                tri(px[a], py[a], pz[a], px[b2], py[b2], pz[b2], px[c2], py[c2], pz[c2], cc[0], cc[1], cc[2])
+            }
+        }
+        for (j in 0 until rings) for (i in 0 until sides) {
+            val a = j * (sides + 1) + i; val b = a + 1; val c = a + sides + 1; val d = c + 1
+            emit(a, b, c); emit(b, d, c)
+        }
+    }
+
     fun toMesh(): Mesh? {
         if (count == 0) return null
         val m = Mesh(true, count, 0, ATTRS)

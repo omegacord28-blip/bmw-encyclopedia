@@ -147,6 +147,13 @@ void main() {
     private var blit: SpriteBatch? = null
     private var lastPixel = true
     private var snowMesh: Mesh? = null
+    private var trailMesh: Mesh? = null
+    private class Trail { var x0 = 0f; var z0 = 0f; var x1 = 0f; var z1 = 0f; var y = 0f; var age = 99f }
+    private val trails = Array(1400) { Trail() }
+    private var trailNext = 0
+    private val trailLast = Array(12) { FloatArray(3) }       // per sled and runner: x, z, valid
+    private val trailTimer = FloatArray(6)
+    private val trailData = FloatArray(1400 * 6 * Geo.STRIDE)
     private val snowData = FloatArray(SNOW_COUNT * 6 * Geo.STRIDE)
 
     private val m = Matrix4()
@@ -178,6 +185,7 @@ void main() {
         mountains = buildMountains()
         pMesh = Mesh(false, particles.size * 6, 0, Geo.ATTRS)
         snowMesh = Mesh(false, SNOW_COUNT * 6, 0, Geo.ATTRS)
+        trailMesh = Mesh(false, 1400 * 6, 0, Geo.ATTRS)
         blit = SpriteBatch()
     }
 
@@ -188,6 +196,9 @@ void main() {
         stage = 0
         ready = false
         sky?.dispose(); sky = buildSky()
+        for (m in sledMeshes) m?.dispose()
+        sledMeshes = Array(Race.NAMES.size) { buildSled(Race.BODY[it], Race.SUIT[it]) }
+        shadow?.dispose(); shadow = buildShadow()
     }
 
     /** Builds one stage of the world per call; returns true once everything is ready. */
@@ -200,7 +211,38 @@ void main() {
     }
 
     // ---- models ----------------------------------------------------------------------------------------
+    private fun buildSledRound(body: Int, suit: Int): Mesh? {
+        val g = Geo()
+        val b = Geo.rgb(body)
+        val bTop = floatArrayOf(min(1f, b[0] * 1.12f + 0.06f), min(1f, b[1] * 1.12f + 0.06f), min(1f, b[2] * 1.12f + 0.06f))
+        val dark = Geo.rgb(0x20262F); val seat = Geo.rgb(0x15171C); val glass = Geo.rgb(0x7FB8E8)
+        val metal = Geo.rgb(0xAEB8C4); val su = Geo.rgb(suit)
+        val suD = floatArrayOf(su[0] * 0.75f, su[1] * 0.75f, su[2] * 0.75f)
+        val suT = floatArrayOf(min(1f, su[0] * 1.1f + 0.05f), min(1f, su[1] * 1.1f + 0.05f), min(1f, su[2] * 1.1f + 0.05f))
+        val helm = floatArrayOf(min(1f, su[0] * 0.5f + 0.5f), min(1f, su[1] * 0.5f + 0.5f), min(1f, su[2] * 0.5f + 0.5f))
+        g.ellipsoid(-0.55f, 0.28f, 0f, 0.95f, 0.30f, 0.40f, 12, 6, dark)                 // rear track
+        g.ellipsoid(-0.05f, 0.68f, 0f, 1.35f, 0.40f, 0.58f, 16, 8, b, bTop)               // hull
+        g.ellipsoid(0.85f, 0.62f, 0f, 0.55f, 0.28f, 0.46f, 12, 6, b, bTop)                // nose
+        g.ellipsoid(0.35f, 1.00f, 0f, 0.50f, 0.17f, 0.30f, 10, 5, bTop)                   // hood bump
+        g.ellipsoid(-0.65f, 1.08f, 0f, 0.55f, 0.14f, 0.30f, 10, 5, seat)                  // seat
+        g.frustum(0.12f, 0.5f, -0.4f, 0.4f, 1.0f, 0.08f, 0.18f, -0.36f, 0.36f, 1.55f, glass) // windshield
+        g.box(-0.05f, 1.05f, -0.6f, 0.08f, 1.18f, 0.6f, dark)                             // handlebar
+        for (side in intArrayOf(-1, 1)) {
+            val zc = side * 0.66f
+            g.ellipsoid(0.85f, 0.07f, zc, 1.05f, 0.07f, 0.12f, 12, 4, metal)               // ski
+            g.ellipsoid(1.9f, 0.2f, zc, 0.22f, 0.16f, 0.1f, 8, 4, metal)                   // curled tip
+            g.box(0.45f, 0.1f, zc - 0.06f, 0.7f, 0.5f, zc + 0.06f, dark)                   // strut
+            g.ellipsoid(-0.4f, 1.12f, side * 0.3f, 0.42f, 0.17f, 0.15f, 8, 5, suD)         // leg
+            g.ellipsoid(-0.1f, 1.55f, side * 0.38f, 0.32f, 0.12f, 0.11f, 8, 5, su)         // arm
+        }
+        g.ellipsoid(-0.62f, 1.58f, 0f, 0.38f, 0.5f, 0.32f, 12, 7, su, suT)                // torso
+        g.ellipsoid(-0.62f, 2.16f, 0f, 0.3f, 0.3f, 0.28f, 12, 7, helm)                    // helmet
+        g.ellipsoid(-0.38f, 2.13f, 0f, 0.12f, 0.12f, 0.22f, 8, 5, dark)                   // visor
+        return g.toMesh()
+    }
+
     private fun buildSled(body: Int, suit: Int): Mesh? {
+        if (!settings.pixelated) return buildSledRound(body, suit)
         val g = Geo()
         val b = Geo.rgb(body)
         val bTop = floatArrayOf(min(1f, b[0] * 1.15f + 0.05f), min(1f, b[1] * 1.15f + 0.05f), min(1f, b[2] * 1.15f + 0.05f))
@@ -252,10 +294,16 @@ void main() {
 
     private fun buildShadow(): Mesh? {
         val g = Geo(); g.lit = false
-        val n = 10
-        for (i in 0 until n) {
-            val a0 = i * 2f * PI.toFloat() / n; val a1 = (i + 1) * 2f * PI.toFloat() / n
-            g.tri2(0f, 0f, 0f, cos(a0) * 1.9f, 0f, sin(a0) * 0.95f, cos(a1) * 1.9f, 0f, sin(a1) * 0.95f, 0.05f, 0.08f, 0.2f, 0.38f)
+        val n = 12
+        // modern: stacked translucent discs give a soft falloff; PS1: one hard blob
+        val layers = if (settings.pixelated) 1 else 5
+        for (l in 0 until layers) {
+            val k = 1f - l * 0.17f
+            val a = if (settings.pixelated) 0.38f else 0.11f
+            for (i in 0 until n) {
+                val a0 = i * 2f * PI.toFloat() / n; val a1 = (i + 1) * 2f * PI.toFloat() / n
+                g.tri2(0f, 0f, 0f, cos(a0) * 2.3f * k, 0f, sin(a0) * 1.15f * k, cos(a1) * 2.3f * k, 0f, sin(a1) * 1.15f * k, 0.04f, 0.07f, 0.2f, a)
+            }
         }
         return g.toMesh()
     }
@@ -367,6 +415,7 @@ void main() {
     }
 
     fun updateParticles(dt: Float, race: Race) {
+        updateTrails(dt, race)
         for (p in particles) {
             if (!p.alive) continue
             p.life -= dt
@@ -423,6 +472,61 @@ void main() {
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glDepthMask(false)
         pMesh!!.render(shader, GL20.GL_TRIANGLES, 0, n * 6)
+        Gdx.gl.glDepthMask(true)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+    }
+
+    private fun updateTrails(dt: Float, race: Race) {
+        for (t in trails) if (t.age < 99f) t.age += dt
+        if (settings.pixelated) return
+        for ((i, s) in race.sleds.withIndex()) {
+            trailTimer[i] += dt
+            if (trailTimer[i] < 0.09f) continue
+            trailTimer[i] = 0f
+            val ok = s.onGround && s.speed > 4f && s.surface != Surface.ICE
+            for (side in 0..1) {
+                val sg = if (side == 0) -1f else 1f
+                val x = s.x + (-sin(s.heading)) * sg * 0.62f - cos(s.heading) * 0.3f
+                val z = s.z + cos(s.heading) * sg * 0.62f - sin(s.heading) * 0.3f
+                val last = trailLast[i * 2 + side]
+                if (ok && last[2] > 0.5f) {
+                    val dx = x - last[0]; val dz = z - last[1]
+                    if (dx * dx + dz * dz < 36f) {
+                        val t = trails[trailNext]; trailNext = (trailNext + 1) % trails.size
+                        t.x0 = last[0]; t.z0 = last[1]; t.x1 = x; t.z1 = z; t.y = s.y + 0.1f; t.age = 0f
+                    }
+                }
+                last[0] = x; last[1] = z; last[2] = if (ok) 1f else 0f
+            }
+        }
+    }
+
+    private fun drawTrails() {
+        if (settings.pixelated) return
+        var n = 0
+        val life = 7f
+        for (t in trails) {
+            if (t.age >= life) continue
+            val dx = t.x1 - t.x0; val dz = t.z1 - t.z0
+            val l = sqrt(dx * dx + dz * dz)
+            if (l < 0.01f) continue
+            val cx = t.x0 - cam.position.x; val cz = t.z0 - cam.position.z
+            if (cx * cx + cz * cz > 140f * 140f) continue
+            val px = -dz / l * 0.17f; val pz = dx / l * 0.17f
+            val a = 0.32f * (1f - t.age / life)
+            val bits = Color.toFloatBits(0.42f, 0.52f, 0.72f, a)
+            var o = n * 6 * Geo.STRIDE
+            fun v(x: Float, z: Float) { trailData[o] = x; trailData[o + 1] = t.y; trailData[o + 2] = z; trailData[o + 3] = 0f; trailData[o + 4] = 0f; trailData[o + 5] = 0f; trailData[o + 6] = bits; o += Geo.STRIDE }
+            v(t.x0 - px, t.z0 - pz); v(t.x0 + px, t.z0 + pz); v(t.x1 + px, t.z1 + pz)
+            v(t.x0 - px, t.z0 - pz); v(t.x1 + px, t.z1 + pz); v(t.x1 - px, t.z1 - pz)
+            n++
+        }
+        if (n == 0) return
+        trailMesh!!.setVertices(trailData, 0, n * 6 * Geo.STRIDE)
+        setModel(ident)
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        Gdx.gl.glDepthMask(false)
+        trailMesh!!.render(shader, GL20.GL_TRIANGLES, 0, n * 6)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
@@ -554,7 +658,8 @@ void main() {
 
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
-        // shadows (blended, no depth write)
+        // ski tracks and shadows (blended, no depth write)
+        drawTrails()
         Gdx.gl.glDepthMask(false)
         for (s in race.sleds) {
             val dx = s.x - cam.position.x; val dz = s.z - cam.position.z
@@ -620,7 +725,7 @@ void main() {
         shader.dispose()
         for (mm in sledMeshes) mm?.dispose()
         flame?.dispose(); shadow?.dispose(); sky?.dispose(); mountains?.dispose(); pMesh?.dispose()
-        snowMesh?.dispose()
+        snowMesh?.dispose(); trailMesh?.dispose()
         fbo?.dispose(); blit?.dispose()
     }
 }
