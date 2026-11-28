@@ -51,6 +51,8 @@ func _input(event: InputEvent) -> void:
 			KEY_E: press("interact"); held["interact"] = true
 			KEY_Q: press("swap")
 			KEY_G: press("grenade")
+			KEY_F: press("light")
+			KEY_M: press("map")
 			KEY_ESCAPE: press("pause")
 			KEY_1: slot_request = 0
 			KEY_2: slot_request = 1

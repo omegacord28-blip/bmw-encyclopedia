@@ -48,6 +48,10 @@ func _process(_d: float) -> void:
 		if tod != "":
 			world.tod = float(tod)
 			Game.day_night = false
+		if OS.get_environment("ISLAND_LIGHT") != "":
+			player.light.visible = true
+		if OS.get_environment("ISLAND_MAP") != "":
+			Game.hud.map_open = true
 		var w := OS.get_environment("ISLAND_WEAPON")
 		if w != "":
 			player.weapons.give_weapon(w, 60)

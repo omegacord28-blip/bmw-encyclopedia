@@ -13,6 +13,7 @@ const BUTTONS := {
 	"grenade": {"off": Vector2(-440, -270), "r": 40.0, "label": "ГРАНАТА"},
 	"fire_l": {"left": true, "off": Vector2(120, -440), "r": 56.0, "label": "ВОГОНЬ"},
 	"interact": {"off": Vector2(-250, -345), "r": 50.0, "label": "СІСТИ"},
+	"light": {"off": Vector2(-560, -110), "r": 36.0, "label": "ЛІХТАР"},
 	"pause": {"top": 0.5, "off": Vector2(0, 36), "r": 26.0, "label": "II"},
 }
 
@@ -67,6 +68,14 @@ func _input(event: InputEvent) -> void:
 		_drag(event.index, event.position, event.relative)
 
 func _press(idx: int, p: Vector2) -> void:
+	if Game.hud and Game.hud.map_open:
+		Ctl.press("map")
+		_touches[idx] = {"kind": "none"}
+		return
+	if Rect2(10, 10, 205, 205).has_point(p):
+		Ctl.press("map")
+		_touches[idx] = {"kind": "none"}
+		return
 	var b := _hit_button(p)
 	if b != "":
 		_touches[idx] = {"kind": "btn", "name": b}

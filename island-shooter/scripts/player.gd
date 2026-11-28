@@ -35,6 +35,7 @@ var _w: IslandWorld
 var weapons: WeaponSystem
 var _shake: float = 0.0
 var interact_target: Node = null
+var light: SpotLight3D
 
 func _ready() -> void:
 	Game.player = self
@@ -59,6 +60,14 @@ func _ready() -> void:
 	cam.far = Game.view_far()
 	head.add_child(cam)
 	cam.current = true
+	light = SpotLight3D.new()
+	light.spot_range = 45.0
+	light.spot_angle = 30.0
+	light.light_energy = 3.0
+	light.light_color = Color(1.0, 0.95, 0.8)
+	light.shadow_enabled = false
+	light.visible = false
+	cam.add_child(light)
 	weapons = WeaponSystem.new()
 	weapons.name = "Weapons"
 	add_child(weapons)
@@ -177,6 +186,9 @@ func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
 func _process(delta: float) -> void:
+	if Ctl.take("light") and not dead:
+		light.visible = not light.visible
+		Sfx.play("swap")
 	if _shake > 0.001:
 		cam.h_offset = randf_range(-1.0, 1.0) * _shake * 0.15
 		cam.v_offset = randf_range(-1.0, 1.0) * _shake * 0.15

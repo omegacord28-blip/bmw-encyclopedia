@@ -16,6 +16,7 @@ var _cd: float = 0.0
 var _flip_t: float = 0.0
 var _body_meshes: Array[MeshInstance3D] = []
 var _w: IslandWorld
+var _lights: Array[SpotLight3D] = []
 
 func _ready() -> void:
 	_w = Game.world as IslandWorld
@@ -35,6 +36,16 @@ func _ready() -> void:
 		for x in [-0.95, 0.95]:
 			_add_wheel(Vector3(x, 0.5, z), z < 0.0)
 	_build_visual()
+	for sx in [-0.6, 0.6]:
+		var sl := SpotLight3D.new()
+		sl.position = Vector3(sx, 1.0, -1.9)
+		sl.spot_range = 38.0
+		sl.spot_angle = 32.0
+		sl.light_energy = 3.5
+		sl.light_color = Color(1.0, 0.95, 0.8)
+		sl.visible = false
+		add_child(sl)
+		_lights.append(sl)
 	seat = VehicleSeat.new()
 	add_child(seat)
 	seat.setup(self, "джип", 320.0, 8.0, true)
@@ -133,6 +144,9 @@ func on_destroyed() -> void:
 func _physics_process(delta: float) -> void:
 	if seat.dead:
 		return
+	var night := _w.day_factor < 0.5
+	for l in _lights:
+		l.visible = night and (seat.driver != null)
 	var speed := linear_velocity.length()
 	var in_water := global_position.y < _w.water_level_at(global_position.x, global_position.z) - 0.55
 	if seat.driver and not in_water:

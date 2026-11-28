@@ -22,6 +22,7 @@ var has_marker: bool = false
 var alert_level: int = 0           # 0 hidden, 1 suspicious, 2 alarm
 var prompt: String = ""
 var fps_on: bool = true
+var map_open: bool = false
 
 func _ready() -> void:
 	Game.hud = self
@@ -69,6 +70,8 @@ func set_objective(text: String, pos: Variant = null) -> void:
 
 # ---------------------------------------------------------------- frame
 func _process(delta: float) -> void:
+	if Ctl.take("map"):
+		map_open = not map_open
 	_hit_t = maxf(0.0, _hit_t - delta)
 	_dmg_flash = maxf(0.0, _dmg_flash - delta * 1.2)
 	_banner_t = maxf(0.0, _banner_t - delta)
@@ -120,6 +123,8 @@ func _on_draw() -> void:
 		var pulse := 0.12 + 0.08 * sin(Time.get_ticks_msec() * 0.008)
 		canvas.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.7, 0, 0, pulse))
 	_draw_minimap(p)
+	if map_open:
+		_draw_big_map(p, sz)
 	_draw_status(p, ws, sz)
 	# ---- objective + alert
 	if objective != "":
@@ -241,3 +246,38 @@ func _dist_txt(p: Player) -> String:
 	if not has_marker:
 		return ""
 	return "  (%d м)" % int(Vector2(objective_pos.x - p.global_position.x, objective_pos.z - p.global_position.z).length())
+
+func _draw_big_map(p: Player, sz: Vector2) -> void:
+	var w: IslandWorld = Game.world
+	if w == null or w.minimap_tex == null:
+		return
+	var side := minf(sz.x, sz.y) * 0.86
+	var r := Rect2((sz - Vector2(side, side)) * 0.5, Vector2(side, side))
+	canvas.draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.7))
+	canvas.draw_texture_rect(w.minimap_tex, r, false)
+	canvas.draw_rect(r, Color.WHITE, false, 3.0)
+	var span := IslandWorld.HALF * 2.0
+	var to_map := func(v: Vector3) -> Vector2:
+		return r.position + Vector2((v.x + IslandWorld.HALF) / span, (v.z + IslandWorld.HALF) / span) * side
+	for key in ["village", "base", "landing", "jetty"]:
+		if Game.poi.has(key):
+			var m: Vector2 = to_map.call(Game.poi[key])
+			canvas.draw_circle(m, 7.0, Color(1, 1, 1, 0.9))
+			canvas.draw_circle(m, 4.0, Color(0.15, 0.15, 0.15))
+			var label: String = {"village": "Село", "base": "База найманців", "landing": "Висадка", "jetty": "Пристань"}[key]
+			_txt(m + Vector2(10, 6), label, 18)
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		if is_instance_valid(v):
+			canvas.draw_rect(Rect2(to_map.call(v.global_position) - Vector2(4, 4), Vector2(8, 8)), Color(0.4, 0.8, 1.0))
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(e) and e.get("alert_state") != null and int(e.get("alert_state")) >= 2:
+			canvas.draw_circle(to_map.call(e.global_position), 4.0, Color(1, 0.15, 0.1))
+	if has_marker:
+		var q: Vector2 = to_map.call(objective_pos)
+		canvas.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -11), q + Vector2(11, 0), q + Vector2(0, 11), q + Vector2(-11, 0)]), Color(1, 0.9, 0.2))
+	var pp: Vector2 = to_map.call(p.global_position)
+	var fwd := -p.global_transform.basis.z
+	var f2 := Vector2(fwd.x, fwd.z).normalized()
+	var s2 := Vector2(-f2.y, f2.x)
+	canvas.draw_colored_polygon(PackedVector2Array([pp + f2 * 12.0, pp - f2 * 8.0 + s2 * 8.0, pp - f2 * 8.0 - s2 * 8.0]), Color.WHITE)
+	_txt(Vector2(0, r.position.y - 8), "КАРТА ОСТРОВА — торкніться, щоб закрити", 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, sz.x)

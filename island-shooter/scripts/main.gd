@@ -39,6 +39,10 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	structures.build(world)
+	var fauna := Fauna.new()
+	fauna.name = "Fauna"
+	add_child(fauna)
+	fauna.build(world, 12 if Game.quality > 0 else 6)
 	_spawn_vehicles()
 	_spawn_training_range()
 	_spawn_pickups()
