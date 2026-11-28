@@ -11,8 +11,8 @@ No third-party game names, logos or assets.
 | 1 | OSM → chunks pipeline, static city, streaming + LOD | done |
 | 2 | Character, `VehicleBody3D` car, enter/exit, third-person camera, touch controls | done |
 | 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | done |
-| 4 | Pedestrians, minimap with street names, day/night | **done (this commit)** |
-| 5 | Missions: delivery, timed races | |
+| 4 | Pedestrians, minimap with street names, day/night | done |
+| 5 | Missions: delivery, timed races | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -57,6 +57,7 @@ godot --headless --import
 godot --headless -s tests/smoke_stage2.gd     # walk, enter, drive, steer, brake, exit, building collision
 godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: light cycle, NPC flow, no red-light running
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
+godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -83,6 +84,16 @@ godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minima
   non-overlapping real street names, arrow for the player. Radius grows with car speed.
 - `DayNight`: 10 real minutes per 24 h; sun, sky, fog and ambient colours follow the sun height, warm light at
   dusk/dawn, player-car headlights switch on at night. Key `T` / the `+3h` button skip 3 hours.
+
+## Missions (stage 5)
+
+Two offers are always on the map near you (3D light columns + minimap dots, both regenerated after each mission):
+
+- **Yellow – Delivery**: drive/walk into the marker to pick up the package, bring it to the green marker.
+  Time limit = shortest driving route (Dijkstra, respects one-way roads) / 9 m/s + 25 s. Pay $150 + $2 per second left.
+- **Blue – Race** (car required): 5 checkpoints chained along drivable routes of 130–320 m each, white marker = next one.
+  Time limit = route / 10.5 m/s + 12 s. Pay $300 + $5 per second left; best time is tracked. Getting out of the car ends the race.
+- Money and best race time persist in `user://save.json`. HUD: objective + timer under the clock, balance under the minimap.
 
 ## Physics notes
 

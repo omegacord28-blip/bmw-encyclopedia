@@ -138,3 +138,66 @@ func walk_exits(node_id: int, from_edge: int) -> Array[Vector2i]:
 		if e.b == node_id:
 			out.append(Vector2i(ei, -1))
 	return out
+
+
+## Shortest driving distance (m) from `src` to every reachable node (respects one-way roads).
+func dijkstra(src: int) -> Dictionary:
+	var dist := {src: 0.0}
+	var done := {}
+	var hd := PackedFloat64Array([0.0])      # binary min-heap: distances ...
+	var hn := PackedInt64Array([src])        # ... and node ids
+	while hd.size() > 0:
+		var d := hd[0]
+		var u := hn[0]
+		var last := hd.size() - 1
+		hd[0] = hd[last]
+		hn[0] = hn[last]
+		hd.resize(last)
+		hn.resize(last)
+		var i := 0
+		while true:
+			var l := 2 * i + 1
+			var m := i
+			if l < hd.size() and hd[l] < hd[m]:
+				m = l
+			if l + 1 < hd.size() and hd[l + 1] < hd[m]:
+				m = l + 1
+			if m == i:
+				break
+			var td := hd[i]
+			var tn := hn[i]
+			hd[i] = hd[m]
+			hn[i] = hn[m]
+			hd[m] = td
+			hn[m] = tn
+			i = m
+		if done.has(u):
+			continue
+		done[u] = true
+		for ei in nodes[u].edges:
+			var e := edges[ei]
+			var v := -1
+			if e.a == u:
+				v = e.b
+			elif e.b == u and not e.oneway:
+				v = e.a
+			if e.a == u and e.b == u:
+				continue
+			if v < 0:
+				continue
+			var nd := d + e.length
+			if not dist.has(v) or nd < dist[v]:
+				dist[v] = nd
+				hd.append(nd)
+				hn.append(v)
+				var c := hd.size() - 1
+				while c > 0 and hd[(c - 1) / 2] > hd[c]:
+					var p := (c - 1) / 2
+					var sd := hd[p]
+					var sn := hn[p]
+					hd[p] = hd[c]
+					hn[p] = hn[c]
+					hd[c] = sd
+					hn[c] = sn
+					c = p
+	return dist

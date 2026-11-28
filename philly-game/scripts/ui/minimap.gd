@@ -11,6 +11,7 @@ var labels: Array[Dictionary] = []     # {text, pos}  - what is currently shown
 var _streets: Array[Dictionary] = []   # {name, hw, pts, bbox}
 var _lines: Array[Dictionary] = []     # {a, b, w, c}
 var _arrow := 0.0
+var _blips: Array[Dictionary] = []   # {p: Vector2 (screen), c: Color, edge: bool}
 
 
 func _init() -> void:
@@ -35,7 +36,8 @@ func setup(streets: Array) -> void:
 
 ## center: world xz of the player. cam_yaw rotates the map so the view
 ## direction points up. actor_heading is the player's/ car's own heading.
-func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: float) -> void:
+func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: float,
+		blips: Array = []) -> void:
 	var scale := SIZE * 0.5 / radius
 	var mid := Vector2(SIZE, SIZE) * 0.5
 	var view := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
@@ -89,6 +91,13 @@ func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: 
 				taken.append(rect)
 				labels.append({"text": nm, "pos": sp})
 				break
+	_blips.clear()
+	for b: Dictionary in blips:
+		var sp: Vector2 = (b["pos"] - center).rotated(cam_yaw) * scale
+		var edge := sp.length() > SIZE * 0.46
+		if edge:
+			sp = sp.normalized() * SIZE * 0.46
+		_blips.append({"p": mid + sp, "c": b["color"], "edge": edge})
 	_arrow = cam_yaw - actor_heading
 	queue_redraw()
 
@@ -119,6 +128,9 @@ func _draw() -> void:
 	for l in labels:
 		draw_string_outline(font, l["pos"], l["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, 4, Color.BLACK)
 		draw_string(font, l["pos"], l["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, Color.WHITE)
+	for b in _blips:
+		draw_circle(b["p"], 5.0 if b["edge"] else 8.0, Color.WHITE)
+		draw_circle(b["p"], 3.5 if b["edge"] else 6.0, b["c"])
 	var c := size * 0.5
 	var fwd := Vector2(sin(_arrow), -cos(_arrow))
 	var side := Vector2(-fwd.y, fwd.x)

@@ -21,6 +21,10 @@ var _street := Label.new()
 var _notice := Label.new()
 var _speed := Label.new()
 var _clock := Label.new()
+var _mission := Label.new()
+var _money := Label.new()
+var _toast := Label.new()
+var _toast_time := 0.0
 var _credits := Credits.new()
 var _credits_btn := Button.new()
 var _in_car := false
@@ -28,12 +32,20 @@ var _in_car := false
 
 func _ready() -> void:
 	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn,
-			minimap, _clock, _info, _street, _notice, _speed, _credits_btn, _credits]:
+			minimap, _clock, _mission, _money, _toast, _info, _street, _notice, _speed, _credits_btn, _credits]:
 		add_child(c)
 	_style(_info, 22, 6)
 	_style(_street, 34, 8)
 	_style(_speed, 54, 8)
 	_style(_clock, 30, 6)
+	_style(_mission, 26, 6)
+	_style(_money, 30, 6)
+	_style(_toast, 40, 8)
+	_money.add_theme_color_override("font_color", Color(0.5, 1.0, 0.5))
+	_mission.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
+	_toast.add_theme_color_override("font_color", Color(1.0, 1.0, 0.7))
+	_mission.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style(_notice, 24, 6)
 	_notice.add_theme_color_override("font_color", Color(1, 0.8, 0.2))
 
@@ -69,7 +81,12 @@ func _layout() -> void:
 	_place(cam_btn, Vector2(s.x - 70, 135))
 	_place(time_btn, Vector2(s.x - 70, 232))
 	minimap.position = Vector2(14, 104)
-	_clock.position = Vector2(s.x * 0.5 - 40, 60)
+	_clock.position = Vector2(s.x * 0.5 - 40, 56)
+	_mission.size = Vector2(s.x * 0.6, 34)
+	_mission.position = Vector2(s.x * 0.2, 96)
+	_money.position = Vector2(14, 342)
+	_toast.size = Vector2(s.x * 0.8, 50)
+	_toast.position = Vector2(s.x * 0.1, 150)
 	_credits_btn.position = Vector2(s.x - 170, 14)
 	_info.position = Vector2(14, 10)
 	_street.position = Vector2(s.x * 0.5 - 200, 14)
@@ -87,6 +104,26 @@ func set_context(in_car: bool, can_interact: bool) -> void:
 	_speed.visible = in_car
 	interact_btn.visible = can_interact
 	interact_btn.set_label("Exit" if in_car else "Enter")
+
+
+func set_mission(text: String) -> void:
+	_mission.text = text
+
+
+func set_money(amount: int) -> void:
+	_money.text = "$ %d" % amount
+
+
+func toast(text: String, seconds := 3.5) -> void:
+	_toast.text = text
+	_toast_time = seconds
+
+
+func _process(delta: float) -> void:
+	if _toast_time > 0.0:
+		_toast_time -= delta
+		if _toast_time <= 0.0:
+			_toast.text = ""
 
 
 func set_clock(text: String) -> void:

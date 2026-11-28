@@ -1,5 +1,5 @@
 extends Node3D
-## Stage 4: walk, drive, traffic, pedestrians, minimap, day/night.
+## Stage 5: walk, drive, traffic, pedestrians, minimap, day/night, missions.
 
 enum State { ON_FOOT, IN_CAR }
 
@@ -16,6 +16,7 @@ var _graph: RoadGraph
 var _lights: TrafficLights
 var _traffic: TrafficManager
 var _peds: PedestrianManager
+var _mission: MissionManager
 var _daynight: DayNight
 var _env: Environment
 var _sun: DirectionalLight3D
@@ -71,6 +72,13 @@ func _ready() -> void:
 		_peds.name = "Pedestrians"
 		add_child(_peds)
 		_peds.setup(_graph, _player)
+		_mission = MissionManager.new()
+		_mission.name = "Missions"
+		add_child(_mission)
+		_mission.status_changed.connect(_hud.set_mission)
+		_mission.toast.connect(_hud.toast)
+		_mission.money_changed.connect(_hud.set_money)
+		_mission.setup(_graph)
 	else:
 		push_warning("graph.osmc missing: no traffic. Re-run tools/convert.py")
 
@@ -171,7 +179,8 @@ func _process(delta: float) -> void:
 		var act: Node3D = _player if _state == State.ON_FOOT else _car
 		var heading := _player.facing() if _state == State.ON_FOOT else _car.heading()
 		var radius := 120.0 + 100.0 * clampf(_car.speed_kmh() / 90.0, 0.0, 1.0) * (1.0 if _state == State.IN_CAR else 0.0)
-		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius)
+		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius,
+			_mission.blips() if _mission != null else [])
 		_hud.set_clock(_daynight.clock_text())
 
 	_hud_timer -= delta
@@ -194,6 +203,10 @@ func _physics_process(delta: float) -> void:
 	if _player == null:
 		return
 	var move := _hud.get_move()
+	if _mission != null:
+		var a: Node3D = _player if _state == State.ON_FOOT else _car
+		_mission.actor_pos = Vector2(a.global_position.x, a.global_position.z)
+		_mission.in_car = _state == State.IN_CAR
 	if _state == State.ON_FOOT:
 		_player.move_input = move
 		_player.cam_yaw = _cam.yaw
