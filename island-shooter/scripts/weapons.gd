@@ -209,6 +209,8 @@ func _process(delta: float) -> void:
 	var target_fov := 75.0
 	if aiming and not d.is_empty() and d["kind"] != "melee":
 		target_fov = d["ads_fov"]
+	elif Ctl.held["sprint"] and Ctl.move.y > 0.3 and player.is_on_floor():
+		target_fov = 82.0
 	cam.fov = lerpf(cam.fov, target_fov, 1.0 - exp(-12.0 * delta))
 	if Game.hud:
 		Game.hud.touch.aim_on = aiming

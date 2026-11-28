@@ -291,7 +291,7 @@ func _base() -> void:
 	var fp := Vector3(c.x, c.y, c.z + 12.0)
 	MeshLib.cyl_node(geo, fp + Vector3(0, 4.5, 0), 0.08, 9.0, Color(0.8, 0.8, 0.8), false)
 	flag_mesh = MeshLib.box_node(geo, fp + Vector3(1.2, 8.0, 0), Vector3(2.2, 1.3, 0.05), Color(0.1, 0.1, 0.1), false) as MeshInstance3D
-	flag_mesh.material_override = MeshLib.mat(Color(0.65, 0.08, 0.08), 0.8)
+	flag_mesh.material_override = MeshLib.mat(Color(0.55, 0.06, 0.06), 0.8, true)
 	Game.poi["base"] = c
 	Game.poi["base_flag"] = fp
 	Game.poi["base_gate"] = c + Vector3(0, 0, hz + 12.0)

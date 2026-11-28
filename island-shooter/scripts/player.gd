@@ -30,6 +30,7 @@ var armor: float = 0.0
 var breath: float = 45.0
 var noise_level: float = 0.0        # how audible the player is right now (metres)
 var _head_h: float = 1.6
+var _bob: float = 0.0
 var _w: IslandWorld
 var weapons: WeaponSystem
 var _shake: float = 0.0
@@ -84,7 +85,9 @@ func _physics_process(delta: float) -> void:
 	if swimming:
 		target_h = 1.5
 	_head_h = lerpf(_head_h, target_h, 1.0 - exp(-12.0 * delta))
-	head.position.y = _head_h
+	_bob += delta * Vector2(velocity.x, velocity.z).length() * 1.6
+	var bob_amt := 0.035 if is_on_floor() and not swimming else 0.0
+	head.position.y = _head_h + sin(_bob) * bob_amt * clampf(Vector2(velocity.x, velocity.z).length() / 6.0, 0.0, 1.0)
 	capsule.height = 1.2 if crouching else 1.8
 	col_shape.position.y = capsule.height * 0.5
 	# water state of the camera

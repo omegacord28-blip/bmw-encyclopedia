@@ -59,10 +59,40 @@ func _ready() -> void:
 		hud.message("Збереження завантажено", 2.5)
 	if not Game.is_mobile:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if OS.get_environment("ISLAND_SHOT") == "":
+		var gov := PerfGovernor.new()
+		add_child(gov)
+	if save.is_empty():
+		_tutorial()
+	Game.alarm.connect(_on_alarm_hint)
 	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)
+
+var _hints: Dictionary = {}
+
+func _on_alarm_hint(_p: Vector3) -> void:
+	_hint("stealth", "Порада: присядьте (ПРИСІСТИ) і тримайтесь у тіні — вас помічатимуть пізніше.")
+
+func _hint(key: String, text: String) -> void:
+	if _hints.has(key):
+		return
+	_hints[key] = true
+	hud.message(text, 5.0)
+
+func _tutorial() -> void:
+	var steps := [
+		[4.0, "Лівий стік — рух (до краю — біг), свайп по правій половині — огляд."],
+		[10.0, "ВОГОНЬ — постріл, ПРИЦІЛ — приціл, ПЕРЕЗ. — перезарядка, ГРАНАТА — кидок."],
+		[16.0, "Зброя й аптечки лежать на пляжі. Підійдіть, щоб підібрати."],
+		[24.0, "Ціль (жовта мітка) — на міні-карті та над екраном."],
+	]
+	for s in steps:
+		await get_tree().create_timer(float(s[0])).timeout
+		if not is_instance_valid(hud) or player.dead:
+			return
+		hud.message(s[1], 5.0)
 
 func _spawn_vehicles() -> void:
 	var b1 := Boat.new()

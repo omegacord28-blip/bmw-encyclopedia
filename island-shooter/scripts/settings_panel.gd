@@ -6,10 +6,14 @@ signal closed
 var _quality_btn: Button
 var _day_btn: Button
 var _inv_btn: Button
+var _diff_btn: Button
+var _auto_btn: Button
+var _fps_btn: Button
 var _sens_lbl: Label
 var _vol_lbl: Label
 
 const QUALITY := ["Низька", "Середня", "Висока"]
+const DIFF := ["Легка", "Нормальна", "Складна"]
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 14)
@@ -20,6 +24,13 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(title)
 	_sens_lbl = _stepper("Чутливість огляду", func(d): Game.sensitivity = clampf(Game.sensitivity + d * 0.1, 0.3, 3.0), func(): return "%.1f" % Game.sensitivity)
+	_diff_btn = UiTheme.button("", 560)
+	_diff_btn.pressed.connect(func():
+		Game.difficulty = (Game.difficulty + 1) % 3
+		_refresh()
+		Game.save_settings())
+	add_child(_diff_btn)
+	_stepper("Розмір кнопок", func(d): Game.btn_scale = clampf(Game.btn_scale + d * 0.1, 0.7, 1.5), func(): return "%d%%" % int(Game.btn_scale * 100.0))
 	_quality_btn = UiTheme.button("", 560)
 	_quality_btn.pressed.connect(func():
 		Game.quality = (Game.quality + 1) % 3
@@ -33,6 +44,18 @@ func _ready() -> void:
 		_refresh()
 		Game.save_settings())
 	add_child(_day_btn)
+	_auto_btn = UiTheme.button("", 560)
+	_auto_btn.pressed.connect(func():
+		Game.auto_res = not Game.auto_res
+		_refresh()
+		Game.save_settings())
+	add_child(_auto_btn)
+	_fps_btn = UiTheme.button("", 560)
+	_fps_btn.pressed.connect(func():
+		Game.show_fps = not Game.show_fps
+		_refresh()
+		Game.save_settings())
+	add_child(_fps_btn)
 	_vol_lbl = _stepper("Гучність", func(d): Game.volume = clampf(Game.volume + d * 0.1, 0.0, 1.0); AudioServer.set_bus_volume_db(0, linear_to_db(maxf(Game.volume, 0.001))), func(): return "%d%%" % int(Game.volume * 100.0))
 	_inv_btn = UiTheme.button("", 560)
 	_inv_btn.pressed.connect(func():
@@ -76,6 +99,9 @@ func _stepper(label_text: String, on_step: Callable, value_fn: Callable) -> Labe
 	return val
 
 func _refresh() -> void:
+	_diff_btn.text = "Складність: %s" % DIFF[Game.difficulty]
+	_auto_btn.text = "Авто-якість під FPS: %s" % ("так" if Game.auto_res else "ні")
+	_fps_btn.text = "Показувати FPS: %s" % ("так" if Game.show_fps else "ні")
 	_quality_btn.text = "Графіка: %s" % QUALITY[Game.quality]
 	_day_btn.text = "День і ніч: %s" % ("так" if Game.day_night else "ні")
 	_inv_btn.text = "Інвертувати Y: %s" % ("так" if Game.invert_y else "ні")

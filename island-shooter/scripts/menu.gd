@@ -60,7 +60,12 @@ func _open_settings() -> void:
 	_settings = SettingsPanel.new()
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)
-	c.add_child(_settings)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(760, minf(size.y - 20.0, 680.0))
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.add_child(_settings)
+	_settings.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.add_child(sc)
 	add_child(c)
 	_settings.closed.connect(func():
 		c.queue_free()

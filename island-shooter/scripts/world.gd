@@ -32,6 +32,7 @@ var _env_timer: float = 0.0
 var _underwater: bool = false
 var _shapes: Array = []            # keeps collision shapes alive
 var _veg_root := Node3D.new()
+var _veg_bodies: Array[RID] = []
 
 func _init() -> void:
 	sites = {
@@ -512,6 +513,7 @@ func _build_vegetation() -> void:
 		_add_mmi(b["rock"], m_rock, center, 0.0, 260.0 * vs, false)
 		# trunk collision through the physics server (no nodes)
 		var body := PhysicsServer3D.body_create()
+		_veg_bodies.append(body)
 		PhysicsServer3D.body_set_mode(body, PhysicsServer3D.BODY_MODE_STATIC)
 		PhysicsServer3D.body_set_space(body, space)
 		PhysicsServer3D.body_set_collision_layer(body, 1)
@@ -547,3 +549,8 @@ func _add_mmi(xforms: Array, mesh: Mesh, center: Vector3, vis_begin: float, vis_
 	mmi.visibility_range_end = vis_end
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows and Game.quality > 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_veg_root.add_child(mmi)
+
+func _exit_tree() -> void:
+	for b in _veg_bodies:
+		PhysicsServer3D.free_rid(b)
+	_veg_bodies.clear()

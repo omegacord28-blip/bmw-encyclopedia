@@ -15,6 +15,10 @@ var quality: int = 1            # 0 low, 1 medium, 2 high
 var day_night: bool = true
 var volume: float = 1.0
 var invert_y: bool = false
+var difficulty: int = 1           # 0 easy, 1 normal, 2 hard
+var btn_scale: float = 1.0
+var auto_res: bool = true
+var show_fps: bool = false
 
 # Live references (untyped on purpose: avoids cyclic script dependencies).
 var world = null
@@ -47,6 +51,10 @@ func load_settings() -> void:
 	quality = cf.get_value("video", "quality", 1)
 	day_night = cf.get_value("video", "day_night", true)
 	volume = cf.get_value("audio", "volume", 1.0)
+	difficulty = cf.get_value("game", "difficulty", 1)
+	btn_scale = cf.get_value("input", "btn_scale", 1.0)
+	auto_res = cf.get_value("video", "auto_res", true)
+	show_fps = cf.get_value("video", "show_fps", false)
 
 func save_settings() -> void:
 	var cf := ConfigFile.new()
@@ -55,6 +63,10 @@ func save_settings() -> void:
 	cf.set_value("video", "quality", quality)
 	cf.set_value("video", "day_night", day_night)
 	cf.set_value("audio", "volume", volume)
+	cf.set_value("game", "difficulty", difficulty)
+	cf.set_value("input", "btn_scale", btn_scale)
+	cf.set_value("video", "auto_res", auto_res)
+	cf.set_value("video", "show_fps", show_fps)
 	cf.save(SETTINGS_PATH)
 	settings_changed.emit()
 
@@ -113,3 +125,12 @@ func explosion_damage(pos: Vector3, radius: float, dmg: float, source: String = 
 		if pd < radius:
 			player.take_damage(dmg * 0.8 * (1.0 - pd / radius), pos)
 			player.shake(0.25 * (1.0 - pd / radius) + 0.05)
+
+func enemy_damage_mult() -> float:
+	return [0.6, 1.0, 1.4][difficulty]
+
+func enemy_sight_mult() -> float:
+	return [0.75, 1.0, 1.3][difficulty]
+
+func enemy_health_mult() -> float:
+	return [0.8, 1.0, 1.25][difficulty]

@@ -98,6 +98,7 @@ func _ready() -> void:
 			accuracy = randf_range(0.35, 0.6)
 	if weapon_id == "shotgun":
 		max_health = 75.0
+	max_health *= Game.enemy_health_mult()
 	health = max_health
 	_perc_t = randf() * 0.3
 	_build_visual()
@@ -270,7 +271,7 @@ func _perceive(dt: float) -> void:
 		if p.noise_level > 15.0:
 			vis *= 1.25
 		vis *= lerpf(0.55, 1.0, _w.day_factor)
-		var gain := pow(1.0 - dist / view, 1.5) * vis * 1.1
+		var gain := pow(1.0 - dist / view, 1.5) * vis * 1.1 * Game.enemy_sight_mult()
 		if dist < 12.0:
 			gain *= 2.0
 		awareness = minf(awareness + gain * dt, 1.5)
@@ -650,6 +651,8 @@ func _shoot(delta: float, p: Player, dist: float) -> void:
 		_: _fire_bullet(p, dist, 5.5, 1, (5.0 - 3.2 * accuracy) * warm)
 
 func _fire_bullet(p: Player, dist: float, dmg: float, pellets: int, spread_deg: float) -> void:
+	dmg *= Game.enemy_damage_mult()
+	_flash()
 	var from := _muzzle.global_position if _muzzle else _eye()
 	var target: Vector3 = p.global_position + Vector3(0, 0.5 if p.crouching else 1.2, 0)
 	var space := get_world_3d().direct_space_state
@@ -748,3 +751,16 @@ func _die(headshot: bool, _source: String) -> void:
 	set_collision_layer_value(3, false)
 
 var reported: bool = false
+
+var _flash_light: OmniLight3D
+
+func _flash() -> void:
+	if _flash_light == null:
+		_flash_light = OmniLight3D.new()
+		_flash_light.light_color = Color(1.0, 0.75, 0.4)
+		_flash_light.omni_range = 7.0
+		_flash_light.light_energy = 0.0
+		_flash_light.position = Vector3(0.2, 1.4, -0.7)
+		add_child(_flash_light)
+	_flash_light.light_energy = 2.5
+	get_tree().create_timer(0.05).timeout.connect(func(): if is_instance_valid(_flash_light): _flash_light.light_energy = 0.0)

@@ -11,6 +11,7 @@ const BUTTONS := {
 	"crouch": {"off": Vector2(-95, -410), "r": 40.0, "label": "ПРИСІСТИ"},
 	"swap": {"off": Vector2(-420, -160), "r": 40.0, "label": "ЗБРОЯ"},
 	"grenade": {"off": Vector2(-440, -270), "r": 40.0, "label": "ГРАНАТА"},
+	"fire_l": {"left": true, "off": Vector2(120, -440), "r": 56.0, "label": "ВОГОНЬ"},
 	"interact": {"off": Vector2(-250, -345), "r": 50.0, "label": "СІСТИ"},
 	"pause": {"top": 0.5, "off": Vector2(0, 36), "r": 26.0, "label": "II"},
 }
@@ -36,13 +37,20 @@ func _btn_center(name: String) -> Vector2:
 	var off: Vector2 = BUTTONS[name]["off"]
 	if BUTTONS[name].has("top"):
 		return Vector2(_vs.x * float(BUTTONS[name]["top"]) + off.x, off.y)
+	off *= Game.btn_scale
+	if BUTTONS[name].has("left"):
+		return Vector2(off.x, _vs.y + off.y)
 	return Vector2(_vs.x + off.x, _vs.y + off.y)
+
+func _btn_r(name: String) -> float:
+	var r: float = BUTTONS[name]["r"]
+	return r if name == "pause" else r * Game.btn_scale
 
 func _hit_button(p: Vector2) -> String:
 	for name in BUTTONS:
 		if name == "interact" and not interact_visible:
 			continue
-		var r: float = BUTTONS[name]["r"] * 1.18
+		var r: float = _btn_r(name) * 1.18
 		if p.distance_to(_btn_center(name)) <= r:
 			return name
 	return ""
@@ -64,7 +72,7 @@ func _press(idx: int, p: Vector2) -> void:
 		_touches[idx] = {"kind": "btn", "name": b}
 		_btn_down[b] = true
 		match b:
-			"fire": Ctl.held["fire"] = true
+			"fire", "fire_l": Ctl.held["fire"] = true
 			"interact":
 				Ctl.held["interact"] = true
 				Ctl.press("interact")
@@ -85,7 +93,7 @@ func _release(idx: int) -> void:
 	match t["kind"]:
 		"btn":
 			_btn_down.erase(t["name"])
-			if t["name"] == "fire":
+			if t["name"] == "fire" or t["name"] == "fire_l":
 				Ctl.held["fire"] = false
 			elif t["name"] == "interact":
 				Ctl.held["interact"] = false
@@ -113,7 +121,7 @@ func _drag(idx: int, p: Vector2, rel: Vector2) -> void:
 		"look":
 			Ctl.look_px += rel
 		"btn":
-			if t["name"] == "fire":
+			if t["name"] == "fire" or t["name"] == "fire_l":
 				Ctl.look_px += rel * 0.8   # allow aiming while holding fire
 
 func _process(_d: float) -> void:
@@ -137,10 +145,10 @@ func _draw() -> void:
 		if name == "interact" and not interact_visible:
 			continue
 		var c := _btn_center(name)
-		var r: float = BUTTONS[name]["r"]
+		var r: float = _btn_r(name)
 		var down: bool = _btn_down.has(name)
 		var on: bool = (name == "aim" and aim_on) or (name == "crouch" and crouch_on)
-		var fill := Color(1, 0.35, 0.25, 0.38) if name == "fire" else Color(1, 1, 1, 0.16)
+		var fill := Color(1, 0.35, 0.25, 0.38) if (name == "fire" or name == "fire_l") else Color(1, 1, 1, 0.16)
 		if down or on:
 			fill = Color(1, 0.9, 0.3, 0.5)
 		draw_circle(c, r, fill)
@@ -148,6 +156,6 @@ func _draw() -> void:
 		var label: String = BUTTONS[name]["label"]
 		if name == "interact":
 			label = interact_label
-		var fs := 15 if r < 60 else 20
+		var fs := int((15 if r < 60 * Game.btn_scale else 20) * (0.9 + 0.1 * Game.btn_scale))
 		var ts := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		draw_string(font, c + Vector2(-ts.x * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.92))

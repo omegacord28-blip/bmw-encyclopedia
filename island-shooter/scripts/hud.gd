@@ -49,6 +49,7 @@ func message(text: String, t: float = 3.0) -> void:
 		_messages.pop_front()
 
 func hit_marker(kill: bool) -> void:
+	Sfx.play("kill" if kill else "hit_tick", null, -6.0)
 	_hit_t = 0.18
 	_hit_kill = kill
 
@@ -122,7 +123,7 @@ func _on_draw() -> void:
 	_draw_status(p, ws, sz)
 	# ---- objective + alert
 	if objective != "":
-		_txt(Vector2(0, 98), "ЦІЛЬ: " + objective, 18, Color(1, 0.92, 0.5), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		_txt(Vector2(0, 98), "ЦІЛЬ: " + objective + _dist_txt(p), 18, Color(1, 0.92, 0.5), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 	if alert_level > 0:
 		var txt := "ТРИВОГА!" if alert_level == 2 else "ПІДОЗРА..."
 		var col := Color(1, 0.2, 0.15) if alert_level == 2 else Color(1, 0.85, 0.2)
@@ -144,7 +145,7 @@ func _on_draw() -> void:
 		var frac: float = p.breath / 45.0
 		canvas.draw_rect(Rect2(c.x - 100, sz.y * 0.72, 200, 10), Color(0, 0, 0, 0.5))
 		canvas.draw_rect(Rect2(c.x - 100, sz.y * 0.72, 200.0 * frac, 10), Color(0.5, 0.85, 1.0, 0.9))
-	if fps_on:
+	if Game.show_fps:
 		_txt(Vector2(sz.x - 90, sz.y - 10), "FPS %d" % Engine.get_frames_per_second(), 13, Color(1, 1, 1, 0.6))
 
 func _draw_crosshair(c: Vector2, ws: WeaponSystem) -> void:
@@ -235,3 +236,8 @@ func _map_dot(mc: Vector2, off: Vector2, col: Color, r: float) -> void:
 	if absf(off.x) > lim or absf(off.y) > lim:
 		return
 	canvas.draw_circle(mc + off, r, col)
+
+func _dist_txt(p: Player) -> String:
+	if not has_marker:
+		return ""
+	return "  (%d м)" % int(Vector2(objective_pos.x - p.global_position.x, objective_pos.z - p.global_position.z).length())

@@ -68,7 +68,12 @@ func _settings() -> void:
 	var v := _make("", Color(0, 0.05, 0.1, 0.75))
 	v.get_child(0).queue_free()
 	var sp := SettingsPanel.new()
-	v.add_child(sp)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(760, minf(get_viewport().get_visible_rect().size.y - 40.0, 680.0))
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(sp)
+	v.add_child(sc)
 	sp.closed.connect(func(): show_pause())
 
 func show_death() -> void:

@@ -89,7 +89,7 @@ func _on_event(id: String) -> void:
 func set_flag_captured() -> void:
 	var f: MeshInstance3D = main.structures.flag_mesh
 	if f:
-		f.material_override = MeshLib.mat(Color(0.15, 0.45, 0.9), 0.8)
+		f.material_override = MeshLib.mat(Color(0.12, 0.38, 0.8), 0.8, true)
 
 func _process(delta: float) -> void:
 	if finished:
