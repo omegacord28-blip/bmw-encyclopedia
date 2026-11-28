@@ -28,16 +28,25 @@ func _init() -> void:
 	ambient_player.volume_db = -18.0
 	add_child(ambient_player)
 
+	call_deferred(&"_init_audio")
+
+
+func _init_audio() -> void:
 	_gen_engine_sound()
 	_gen_music()
 	_gen_ambient()
+	if _car != null:
+		engine_player.play()
+		music_player.play()
+		ambient_player.play()
 
 
 func setup(car: Car) -> void:
 	_car = car
-	engine_player.play()
-	music_player.play()
-	ambient_player.play()
+	if engine_player.stream != null:
+		engine_player.play()
+		music_player.play()
+		ambient_player.play()
 
 
 func _gen_engine_sound() -> void:
