@@ -4,6 +4,8 @@ extends Node
 signal settings_changed
 signal noise(pos: Vector3, radius: float, source: String)
 signal alarm(pos: Vector3)
+signal mission_event(id: String)
+signal checkpoint_reached(id: String, pos: Vector3)
 
 const SETTINGS_PATH := "user://settings.cfg"
 const SAVE_PATH := "user://save.json"
@@ -23,6 +25,9 @@ var main = null
 var is_mobile: bool = false
 var collected: Dictionary = {}     # persistent ids of picked-up items
 var killed: Dictionary = {}        # persistent ids of dead enemies
+var kills: int = 0
+var cover_points: Array[Vector3] = []
+var poi: Dictionary = {}           # points of interest filled by Structures
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS

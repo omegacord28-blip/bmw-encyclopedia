@@ -70,6 +70,7 @@ func _physics_process(delta: float) -> void:
 	if dead or in_vehicle:
 		return
 	_look()
+	_update_interact(delta)
 	var wl: float = _w.water_level_at(global_position.x, global_position.z)
 	var depth: float = wl - global_position.y
 	swimming = depth > 1.15
@@ -180,3 +181,40 @@ func _process(delta: float) -> void:
 	else:
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
+
+# ---- interaction (vehicles, terminal, ...) ----------------------------------
+var _interact_t: float = 0.0
+
+func _update_interact(delta: float) -> void:
+	_interact_t -= delta
+	if _interact_t <= 0.0:
+		_interact_t = 0.12
+		var best: Node = null
+		var best_d := 3.6
+		for n in get_tree().get_nodes_in_group("interactable"):
+			if not is_instance_valid(n):
+				continue
+			var d := global_position.distance_to((n as Node3D).global_position)
+			if d < best_d and n.get_prompt(self) != "":
+				best_d = d
+				best = n
+		interact_target = best
+		if Game.hud:
+			Game.hud.prompt = best.get_prompt(self) if best else ""
+			Game.hud.touch.interact_visible = best != null
+			if best:
+				Game.hud.touch.interact_label = best.get_prompt(self).get_slice(" ", 0).to_upper()
+	if interact_target == null:
+		return
+	if interact_target.hold_time > 0.0:
+		if Ctl.held["interact"]:
+			interact_target.progress += delta / interact_target.hold_time
+			if interact_target.progress >= 1.0:
+				interact_target.progress = 0.0
+				Ctl.held["interact"] = false
+				interact_target.interact(self)
+		else:
+			interact_target.progress = maxf(0.0, interact_target.progress - delta * 2.0)
+		Ctl.take("interact")
+	elif Ctl.take("interact"):
+		interact_target.interact(self)

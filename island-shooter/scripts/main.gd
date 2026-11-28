@@ -4,12 +4,16 @@ extends Node3D
 var world: IslandWorld
 var player: Player
 var hud: HUD
+var structures: Structures
 
 func _ready() -> void:
 	Game.main = self
 	world = IslandWorld.new()
 	world.name = "World"
 	add_child(world)
+	structures = Structures.new()
+	structures.name = "Structures"
+	add_child(structures)
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
@@ -20,6 +24,7 @@ func _ready() -> void:
 	add_child(hud)
 	player.damaged.connect(func(_a, from): hud.damage_flash(from))
 	player.died.connect(_on_player_died)
+	structures.build(world)
 	_spawn_training_range()
 	_spawn_pickups()
 	if not Game.is_mobile:
@@ -39,8 +44,6 @@ func _spawn_pickups() -> void:
 	var b := world.landing_spawn()
 	var spots := [
 		["weapon", "rifle", 90, Vector3(3, 0, -4)],
-		["weapon", "shotgun", 18, Vector3(-3, 0, -5)],
-		["weapon", "sniper", 15, Vector3(6, 0, -6)],
 		["health", "", 50, Vector3(-6, 0, -8)],
 		["armor", "", 50, Vector3(8, 0, -9)],
 		["grenade", "", 2, Vector3(0, 0, -7)],
@@ -59,12 +62,17 @@ func _on_player_died() -> void:
 
 # ---- developer hook: ISLAND_SHOT=/path.png [ISLAND_POS="x,y,z,yaw,pitch"] [ISLAND_TOD=hour]
 var _shot_frames: int = 0
+var _hold_pos := Vector3.ZERO
 
 func _process(_d: float) -> void:
+	_ai_test()
 	var path := OS.get_environment("ISLAND_SHOT")
 	if path == "":
 		return
 	_shot_frames += 1
+	if OS.get_environment("ISLAND_HOLD") != "" and _hold_pos != Vector3.ZERO:
+		player.global_position = _hold_pos
+		player.velocity = Vector3.ZERO
 	if OS.get_environment("ISLAND_DIVE") != "":
 		Ctl.touch_move = Vector2(0, 1)
 	if _shot_frames == 1:
@@ -72,6 +80,7 @@ func _process(_d: float) -> void:
 		if pos != "":
 			var p := pos.split(",")
 			player.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+			_hold_pos = player.global_position
 			player.rotation.y = deg_to_rad(float(p[3]))
 			player.pitch = deg_to_rad(float(p[4]))
 			player.head.rotation.x = player.pitch
@@ -86,6 +95,38 @@ func _process(_d: float) -> void:
 		Ctl.held["fire"] = true
 	if _shot_frames == 70:
 		Ctl.held["fire"] = false
+	if _shot_frames == 89:
+		print("DBG tod=", world.tod, " sun_y=", world.sun_direction().y, " day=", world.day_factor)
 	if _shot_frames == 90:
 		get_viewport().get_texture().get_image().save_png(path)
+		get_tree().quit()
+
+var _ai_frames: int = 0
+func _ai_test() -> void:
+	if OS.get_environment("ISLAND_AITEST") == "":
+		return
+	_ai_frames += 1
+	if _ai_frames == 1:
+		var c: Vector3 = world.sites["camp_b"].duplicate() if false else Vector3(world.sites["camp_b"]["x"], 0, world.sites["camp_b"]["z"])
+		player.global_position = Vector3(c.x + 6.0, world.get_height(c.x + 6.0, c.z + 30.0) + 1.0, c.z + 30.0)
+		_hold_pos = player.global_position
+		Game.day_night = false
+		world.tod = 12.0
+	if _ai_frames < 400:
+		player.global_position = _hold_pos
+		player.velocity = Vector3.ZERO
+	if _ai_frames == 200:
+		print("AI: firing shot noise")
+		Game.noise.emit(player.global_position, 85.0, "shot")
+	if _ai_frames % 100 == 0:
+		var counts := {}
+		var near := 0
+		for e in get_tree().get_nodes_in_group("enemies"):
+			var en := e as Enemy
+			if en.global_position.distance_to(player.global_position) < 90.0:
+				near += 1
+				var key := "%d/t%d" % [en.state, en.tactic]
+				counts[key] = counts.get(key, 0) + 1
+		print("AI t=", _ai_frames, " near=", near, " states=", counts, " hp=", player.health)
+	if _ai_frames == 900:
 		get_tree().quit()

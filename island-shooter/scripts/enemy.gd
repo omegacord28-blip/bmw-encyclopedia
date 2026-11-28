@@ -1,0 +1,744 @@
+class_name Enemy
+extends CharacterBody3D
+## Mercenary soldier ("Чорний Мангуст"): patrols, sees and hears the player, raises the
+## alarm, uses cover, flanks. Primitive body, animated procedurally.
+
+enum S { PATROL, SUSPICIOUS, COMBAT, SEARCH, DEAD }
+enum T { ADVANCE, HIDE, PEEK, FLANK }
+
+var uid: String = ""
+var weapon_id: String = "rifle"
+var role: String = "soldier"          # soldier | sniper | guard (stands still)
+var zone: String = ""
+var patrol: Array[Vector3] = []
+var accuracy: float = 0.5
+var max_health: float = 60.0
+var health: float = 60.0
+
+var state: int = S.PATROL
+var tactic: int = T.ADVANCE
+var alert_state: int = 0              # 0 calm, 1 suspicious, 2 alerted (HUD / minimap)
+var dead: bool = false
+var awareness: float = 0.0
+var last_known := Vector3.ZERO
+var active: bool = true
+var can_see: bool = false
+
+var _w: IslandWorld
+var _patrol_i: int = 0
+var _wait: float = 0.0
+var _perc_t: float = 0.0
+var _see_t: float = 99.0
+var _fire_cd: float = 0.5
+var _burst_left: int = 0
+var _tactic_t: float = 0.0
+var _combat_t: float = 0.0
+var _search_t: float = 0.0
+var _susp_t: float = 0.0
+var _cover := Vector3.ZERO
+var _has_cover: bool = false
+var _flank := Vector3.ZERO
+var _strafe_dir: float = 1.0
+var _strafe_t: float = 0.0
+var _hide_t: float = 0.0
+var _peek_t: float = 0.0
+var _crouch: bool = false
+var _aim_t: float = 0.0
+var _avoid_dir := Vector3.ZERO
+var _avoid_t: float = 0.0
+var _stuck_t: float = 0.0
+var _stuck_pos := Vector3.ZERO
+var _frame: int = 0
+var _anim: float = 0.0
+var _aim_blend: float = 0.0
+var _speed_now: float = 0.0
+var _look_yaw: float = 0.0
+var _look_t: float = 0.0
+var _flanker: bool = false
+
+var _body: Node3D
+var _legs: Array[Node3D] = []
+var _arms: Array[Node3D] = []
+var _gun: Node3D
+var _muzzle: Node3D
+var _icon: Label3D
+var _laser: MeshInstance3D
+var _ext_model: Node3D
+
+static func spawn(parent: Node, p_uid: String, pos: Vector3, p_weapon: String, p_role: String = "soldier", p_patrol: Array[Vector3] = [], yaw: float = 0.0, p_zone: String = "") -> Enemy:
+	if Game.killed.has(p_uid):
+		return null
+	var e := Enemy.new()
+	e.uid = p_uid
+	e.weapon_id = p_weapon
+	e.role = p_role
+	e.patrol = p_patrol
+	e.zone = p_zone
+	parent.add_child(e)
+	e.global_position = pos
+	e.rotation.y = yaw
+	e._look_yaw = yaw
+	return e
+
+func _ready() -> void:
+	_w = Game.world as IslandWorld
+	collision_layer = 4
+	collision_mask = 1 | 8
+	floor_snap_length = 0.7
+	floor_max_angle = deg_to_rad(55.0)
+	add_to_group("enemies")
+	add_to_group("damageable")
+	match role:
+		"sniper":
+			max_health = 55.0
+			accuracy = 0.75
+		"guard":
+			accuracy = 0.5
+		_:
+			accuracy = randf_range(0.35, 0.6)
+	if weapon_id == "shotgun":
+		max_health = 75.0
+	health = max_health
+	_perc_t = randf() * 0.3
+	_build_visual()
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.8
+	cs.shape = cap
+	cs.position.y = 0.9
+	add_child(cs)
+	Game.noise.connect(_on_noise)
+	Game.alarm.connect(_on_alarm)
+	_stuck_pos = global_position
+
+# ------------------------------------------------------------------ visuals
+func _build_visual() -> void:
+	_body = Node3D.new()
+	add_child(_body)
+	_ext_model = Assets.try_scene("merc")
+	var cloth := Color(0.17, 0.19, 0.19)
+	var vest := Color(0.26, 0.30, 0.20)
+	var skin := Color(0.78, 0.58, 0.44)
+	if role == "sniper":
+		cloth = Color(0.22, 0.30, 0.18)
+		vest = Color(0.18, 0.24, 0.14)
+	if weapon_id == "shotgun":
+		vest = Color(0.35, 0.18, 0.12)
+	if _ext_model != null:
+		_body.add_child(_ext_model)
+	else:
+		for sx in [-1.0, 1.0]:
+			var leg := Node3D.new()
+			leg.position = Vector3(sx * 0.12, 0.82, 0)
+			WeaponDefs._vb(leg, Vector3(0, -0.4, 0), Vector3(0.17, 0.82, 0.2), cloth)
+			_body.add_child(leg)
+			_legs.append(leg)
+		WeaponDefs._vb(_body, Vector3(0, 1.14, 0), Vector3(0.5, 0.62, 0.28), vest)
+		WeaponDefs._vb(_body, Vector3(0, 1.45, 0.0), Vector3(0.14, 0.14, 0.14), skin)
+		WeaponDefs._vb(_body, Vector3(0, 1.58, 0.0), Vector3(0.3, 0.12, 0.3), Color(0.1, 0.1, 0.1))
+		for sx in [-1.0, 1.0]:
+			var arm := Node3D.new()
+			arm.position = Vector3(sx * 0.33, 1.40, 0)
+			WeaponDefs._vb(arm, Vector3(0, -0.25, 0), Vector3(0.12, 0.55, 0.12), cloth)
+			if sx < 0:
+				WeaponDefs._vb(arm, Vector3(0, -0.1, 0), Vector3(0.13, 0.1, 0.13), Color(0.75, 0.1, 0.1))
+			_body.add_child(arm)
+			_arms.append(arm)
+		_gun = WeaponDefs.build_model(weapon_id)
+		_gun.position = Vector3(0.2, 1.15, -0.2)
+		_gun.scale = Vector3.ONE * 0.95
+		_body.add_child(_gun)
+		_muzzle = _gun.get_node_or_null("Muzzle")
+	_icon = Label3D.new()
+	_icon.position = Vector3(0, 2.15, 0)
+	_icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_icon.font_size = 64
+	_icon.pixel_size = 0.008
+	_icon.outline_size = 12
+	_icon.no_depth_test = true
+	_icon.visible = false
+	add_child(_icon)
+
+# ------------------------------------------------------------------ helpers
+func _eye() -> Vector3:
+	return global_position + Vector3(0, 1.0 if _crouch else 1.6, 0)
+
+func head_y() -> float:
+	return 1.05 if _crouch else 1.5
+
+func is_head_hit(p: Vector3) -> bool:
+	return p.y - global_position.y > head_y()
+
+func _player() -> Player:
+	var p := Game.player as Player
+	return p if p != null and is_instance_valid(p) and not p.dead else null
+
+func _view_range() -> float:
+	var r := 75.0 if role != "sniper" else 130.0
+	return r * lerpf(0.5, 1.0, _w.day_factor)
+
+func _los(from: Vector3, to: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1, [get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+func _flat(v: Vector3) -> Vector3:
+	return Vector3(v.x, 0.0, v.z)
+
+# ------------------------------------------------------------------ events
+func _on_noise(pos: Vector3, radius: float, source: String) -> void:
+	if dead or not active:
+		return
+	var d := pos.distance_to(global_position)
+	if d > radius:
+		return
+	var p := _player()
+	if state == S.COMBAT:
+		if source == "shot" and p:
+			last_known = p.global_position
+		return
+	var strength := 0.45 + 0.8 * (1.0 - d / radius)
+	if source == "explosion":
+		strength = 1.2
+	awareness = minf(awareness + strength, 1.3)
+	last_known = p.global_position if (p and source == "shot") else pos
+	if state == S.PATROL and awareness >= 0.3:
+		_enter_suspicious()
+
+func _on_alarm(pos: Vector3) -> void:
+	if dead or state == S.COMBAT:
+		return
+	if global_position.distance_to(pos) < 85.0:
+		force_alert(pos)
+
+func force_alert(pos: Vector3) -> void:
+	if dead:
+		return
+	awareness = 1.5
+	last_known = pos
+	state = S.COMBAT
+	tactic = T.ADVANCE
+	_combat_t = 0.0
+	_tactic_t = 0.4
+	_crouch = false
+	_flanker = randf() < 0.4 and role == "soldier"
+
+func _enter_suspicious() -> void:
+	state = S.SUSPICIOUS
+	_susp_t = 0.0
+
+func _become_alert() -> void:
+	if state == S.COMBAT:
+		return
+	var p := _player()
+	force_alert(p.global_position if p else last_known)
+	Sfx.play("shout", global_position)
+	Game.alarm.emit(last_known)
+
+# ------------------------------------------------------------------ perception
+func _perceive(dt: float) -> void:
+	var p := _player()
+	if p == null:
+		can_see = false
+		return
+	var eye := _eye()
+	var target: Vector3 = p.global_position + Vector3(0, 0.45 if p.crouching else 1.15, 0)
+	if p.swimming:
+		target.y = p.cam.global_position.y
+	var to := target - eye
+	var dist := to.length()
+	var view := _view_range()
+	can_see = false
+	if dist < view and not p.underwater:
+		var fwd := -global_transform.basis.z
+		var ang := rad_to_deg(fwd.angle_to(_flat(to).normalized())) if _flat(to).length() > 0.1 else 0.0
+		var fov := 62.0 if state == S.PATROL else 115.0
+		if dist < 4.0 or ang < fov:
+			can_see = _los(eye, target)
+	if can_see:
+		var vis := 1.0
+		if p.crouching:
+			vis *= 0.55
+		if p.swimming:
+			vis *= 0.4
+		if p.noise_level > 15.0:
+			vis *= 1.25
+		vis *= lerpf(0.55, 1.0, _w.day_factor)
+		var gain := pow(1.0 - dist / view, 1.5) * vis * 1.1
+		if dist < 12.0:
+			gain *= 2.0
+		awareness = minf(awareness + gain * dt, 1.5)
+		last_known = p.global_position
+		_see_t = 0.0
+	else:
+		_see_t += dt
+		if state != S.COMBAT:
+			awareness = maxf(0.0, awareness - 0.12 * dt)
+	# footsteps / swimming noise
+	if p.noise_level > 0.0 and state != S.COMBAT:
+		var hd := _flat(p.global_position - global_position).length()
+		if hd < p.noise_level:
+			awareness = minf(awareness + 0.5 * dt * (1.0 - hd / p.noise_level + 0.3), 1.3)
+			last_known = p.global_position
+	# corpses of comrades
+	if state == S.PATROL or state == S.SUSPICIOUS:
+		for b in get_tree().get_nodes_in_group("bodies"):
+			if is_instance_valid(b) and not b.get("reported"):
+				var bp: Vector3 = (b as Node3D).global_position
+				if bp.distance_to(global_position) < 14.0 and _los(eye, bp + Vector3(0, 0.4, 0)):
+					b.set("reported", true)
+					awareness = maxf(awareness, 0.7)
+					last_known = bp
+					_enter_suspicious()
+	match state:
+		S.PATROL:
+			if awareness >= 1.0:
+				_become_alert()
+			elif awareness >= 0.3:
+				_enter_suspicious()
+		S.SUSPICIOUS:
+			if awareness >= 1.0:
+				_become_alert()
+		S.COMBAT:
+			if _see_t > 6.0:
+				state = S.SEARCH
+				_search_t = 0.0
+		S.SEARCH:
+			if can_see:
+				force_alert(p.global_position)
+	alert_state = 2 if state == S.COMBAT else (1 if (state == S.SUSPICIOUS or state == S.SEARCH or awareness > 0.35) else 0)
+	_update_icon()
+
+func _update_icon() -> void:
+	if dead:
+		_icon.visible = false
+		return
+	if state == S.COMBAT:
+		_icon.visible = true
+		_icon.text = "!"
+		_icon.modulate = Color(1, 0.15, 0.1)
+	elif awareness > 0.12 or state == S.SUSPICIOUS or state == S.SEARCH:
+		_icon.visible = true
+		_icon.text = "?"
+		var f := clampf(awareness, 0.0, 1.0)
+		_icon.modulate = Color(1, 1, 1, 0.4 + 0.6 * f).lerp(Color(1, 0.8, 0.1, 1.0), f)
+	else:
+		_icon.visible = false
+
+# ------------------------------------------------------------------ main loop
+func _physics_process(delta: float) -> void:
+	if dead or not active:
+		return
+	_frame += 1
+	_perc_t -= delta
+	if _perc_t <= 0.0:
+		_perc_t = 0.2
+		_perceive(0.2)
+	match state:
+		S.PATROL: _do_patrol(delta)
+		S.SUSPICIOUS: _do_suspicious(delta)
+		S.COMBAT: _do_combat(delta)
+		S.SEARCH: _do_search(delta)
+	if not is_on_floor():
+		velocity.y -= 22.0 * delta
+	else:
+		velocity.y = -1.0
+	move_and_slide()
+	_check_stuck(delta)
+
+func _process(delta: float) -> void:
+	if dead or not active or _body == null:
+		return
+	_speed_now = Vector2(velocity.x, velocity.z).length()
+	_anim += delta * (3.0 + _speed_now * 1.6)
+	var sw := sin(_anim) * clampf(_speed_now / 3.0, 0.0, 1.0) * 0.7
+	if _legs.size() == 2:
+		_legs[0].rotation.x = sw
+		_legs[1].rotation.x = -sw
+	var want := 1.0 if (state == S.COMBAT) else (0.4 if state == S.SUSPICIOUS or state == S.SEARCH else 0.0)
+	_aim_blend = lerpf(_aim_blend, want, 1.0 - exp(-8.0 * delta))
+	if _arms.size() == 2:
+		_arms[0].rotation.x = lerpf(-sw * 0.8, -1.35, _aim_blend)
+		_arms[1].rotation.x = lerpf(sw * 0.8, -1.25, _aim_blend)
+		_arms[1].rotation.y = -0.25 * _aim_blend
+	if _gun:
+		_gun.rotation.x = lerpf(0.9, 0.0, _aim_blend)
+	var s := 0.72 if _crouch else 1.0
+	_body.scale.y = lerpf(_body.scale.y, s, 1.0 - exp(-10.0 * delta))
+	# sniper laser
+	if _laser:
+		_laser.visible = role == "sniper" and state == S.COMBAT and can_see and _aim_t > 0.0
+		var p := _player()
+		if _laser.visible and p:
+			var a := _muzzle.global_position if _muzzle else _eye()
+			var b := p.global_position + Vector3(0, 1.1, 0)
+			_laser.global_position = a.lerp(b, 0.5)
+			_laser.look_at(b, Vector3.UP)
+			_laser.scale = Vector3(1, 1, a.distance_to(b))
+
+# ------------------------------------------------------------------ movement
+func _face(pos: Vector3, delta: float, rate: float = 6.0) -> void:
+	var d := _flat(pos - global_position)
+	if d.length() < 0.05:
+		return
+	rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), 1.0 - exp(-rate * delta))
+
+func _avoid(dir: Vector3) -> Vector3:
+	if _avoid_t > 0.0:
+		return _avoid_dir
+	if _frame % 3 != 0:
+		return dir
+	var space := get_world_3d().direct_space_state
+	for ang in [0.0, 0.8, -0.8, 1.5, -1.5]:
+		var d := dir.rotated(Vector3.UP, ang)
+		var from := global_position + Vector3(0, 0.6, 0)
+		var q := PhysicsRayQueryParameters3D.create(from, from + d * 1.7, 1, [get_rid()])
+		var hit := space.intersect_ray(q)
+		var ahead := global_position + d * 2.2
+		var wet: bool = _w.get_height(ahead.x, ahead.z) < -0.6 and global_position.y > -0.2
+		if hit.is_empty() and not wet:
+			if ang != 0.0:
+				_avoid_dir = d
+				_avoid_t = 0.5
+			return d
+	_avoid_dir = dir.rotated(Vector3.UP, PI * 0.5 * (1.0 if randf() < 0.5 else -1.0))
+	_avoid_t = 0.6
+	return _avoid_dir
+
+func _move_to(target: Vector3, speed: float, delta: float, face_move: bool = true) -> bool:
+	_avoid_t = maxf(0.0, _avoid_t - delta)
+	var to := _flat(target - global_position)
+	var d := to.length()
+	if d < 0.7:
+		_halt(delta)
+		return true
+	var dir := _avoid(to / d)
+	velocity.x = move_toward(velocity.x, dir.x * speed, 30.0 * delta)
+	velocity.z = move_toward(velocity.z, dir.z * speed, 30.0 * delta)
+	if face_move:
+		rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), 1.0 - exp(-8.0 * delta))
+	return false
+
+func _halt(delta: float) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, 30.0 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, 30.0 * delta)
+
+func _check_stuck(delta: float) -> void:
+	if _speed_now > 0.3 or state == S.DEAD:
+		_stuck_t = 0.0
+		return
+	if velocity.length() < 0.2 and (state == S.COMBAT and tactic != T.PEEK):
+		_stuck_t += delta
+		if _stuck_t > 2.0:
+			_stuck_t = 0.0
+			_avoid_dir = (-global_transform.basis.z).rotated(Vector3.UP, randf_range(1.0, 2.2))
+			_avoid_t = 1.0
+
+# ------------------------------------------------------------------ patrol / suspicious / search
+func _do_patrol(delta: float) -> void:
+	_crouch = false
+	if role == "guard" or patrol.is_empty():
+		_halt(delta)
+		_look_t -= delta
+		if _look_t <= 0.0:
+			_look_t = randf_range(2.5, 5.0)
+			_look_yaw = rotation.y + randf_range(-1.2, 1.2)
+		rotation.y = lerp_angle(rotation.y, _look_yaw, 1.0 - exp(-1.5 * delta))
+		return
+	if _wait > 0.0:
+		_wait -= delta
+		_halt(delta)
+		return
+	if _move_to(patrol[_patrol_i], 1.7, delta):
+		_patrol_i = (_patrol_i + 1) % patrol.size()
+		_wait = randf_range(1.5, 4.0)
+
+func _do_suspicious(delta: float) -> void:
+	_susp_t += delta
+	_crouch = false
+	if _susp_t < 1.2:
+		_halt(delta)
+		_face(last_known, delta, 5.0)
+	else:
+		if _move_to(last_known, 2.4, delta) and _susp_t > 5.0:
+			pass
+	if _susp_t > 9.0 or (awareness < 0.1 and _susp_t > 3.0):
+		state = S.PATROL
+		awareness = 0.0
+
+func _do_search(delta: float) -> void:
+	_search_t += delta
+	_crouch = false
+	var arrived := _move_to(last_known, 3.6, delta)
+	if arrived:
+		_look_t -= delta
+		if _look_t <= 0.0:
+			_look_t = 1.5
+			_look_yaw = rotation.y + randf_range(-2.0, 2.0)
+		rotation.y = lerp_angle(rotation.y, _look_yaw, 1.0 - exp(-3.0 * delta))
+	if _search_t > 14.0:
+		state = S.PATROL
+		awareness = 0.2
+
+# ------------------------------------------------------------------ combat
+func _engage_dist() -> float:
+	match weapon_id:
+		"shotgun": return 14.0
+		"pistol": return 24.0
+		"sniper": return 120.0
+		_: return 38.0
+
+func _do_combat(delta: float) -> void:
+	var p := _player()
+	if p == null:
+		_halt(delta)
+		return
+	_combat_t += delta
+	var to := _flat(p.global_position - global_position)
+	var dist := to.length()
+	if can_see:
+		_face(p.global_position, delta, 9.0)
+	_tactic_t -= delta
+	if _tactic_t <= 0.0:
+		_decide(p, dist)
+	_strafe_t -= delta
+	if _strafe_t <= 0.0:
+		_strafe_t = randf_range(0.8, 1.8)
+		_strafe_dir = -_strafe_dir
+	var run := 5.4
+	match tactic:
+		T.ADVANCE:
+			_crouch = false
+			if role == "sniper":
+				_halt(delta)
+			elif can_see and dist < _engage_dist():
+				# hold ground and strafe a little
+				var side := Vector3(-to.z, 0, to.x).normalized() * _strafe_dir
+				velocity.x = move_toward(velocity.x, side.x * 1.8, 20.0 * delta)
+				velocity.z = move_toward(velocity.z, side.z * 1.8, 20.0 * delta)
+			else:
+				_move_to(last_known, run, delta, not can_see or dist > 12.0)
+		T.HIDE:
+			_hide_t -= delta
+			if _has_cover and _flat(_cover - global_position).length() > 0.9:
+				_crouch = false
+				_move_to(_cover, run, delta)
+			else:
+				_halt(delta)
+				_crouch = true
+				if _hide_t <= 0.0:
+					tactic = T.PEEK
+					_peek_t = randf_range(1.6, 2.6)
+		T.PEEK:
+			_crouch = false
+			_halt(delta)
+			_peek_t -= delta
+			if _peek_t <= 0.0:
+				if health < max_health * 0.5 and _has_cover:
+					tactic = T.HIDE
+					_hide_t = randf_range(1.5, 3.0)
+				else:
+					tactic = T.ADVANCE
+					_tactic_t = 0.3
+		T.FLANK:
+			_crouch = false
+			if _move_to(_flank, run, delta) or _combat_t > 40.0 or (can_see and dist < 22.0):
+				tactic = T.ADVANCE
+				_flanker = false
+	if can_see and tactic != T.HIDE:
+		_shoot(delta, p, dist)
+	elif role == "sniper":
+		_aim_t = 0.0
+
+func _decide(p: Player, dist: float) -> void:
+	_tactic_t = randf_range(1.4, 2.8)
+	if role == "sniper":
+		tactic = T.ADVANCE
+		return
+	if health < max_health * 0.45 and _find_cover(p, 28.0):
+		tactic = T.HIDE
+		_hide_t = randf_range(2.0, 3.5)
+		return
+	if _flanker and not can_see and _combat_t > 4.0:
+		_plan_flank(p)
+		return
+	if not can_see and _combat_t > 7.0 and role == "soldier" and randf() < 0.5:
+		_plan_flank(p)
+		return
+	if dist < _engage_dist() and can_see and randf() < 0.4 and _find_cover(p, 12.0):
+		tactic = T.PEEK if _flat(_cover - global_position).length() < 1.0 else T.HIDE
+		_hide_t = 0.4
+		_peek_t = randf_range(1.5, 2.5)
+		return
+	tactic = T.ADVANCE
+
+func _plan_flank(p: Player) -> void:
+	var to := _flat(p.global_position - global_position)
+	var side := Vector3(-to.z, 0, to.x).normalized() * (1.0 if randf() < 0.5 else -1.0)
+	var pos := p.global_position + side * 20.0 - to.normalized() * 6.0
+	pos.y = _w.get_height(pos.x, pos.z)
+	if pos.y < 0.2:
+		return
+	_flank = pos
+	tactic = T.FLANK
+
+func _find_cover(p: Player, radius: float) -> bool:
+	var best := Vector3.ZERO
+	var best_d := 1e9
+	var found := false
+	var space := get_world_3d().direct_space_state
+	var cands: Array = []
+	for c in Game.cover_points:
+		var d := _flat(c - global_position).length()
+		if d < radius:
+			cands.append([d, c])
+	cands.sort_custom(func(a, b): return a[0] < b[0])
+	var tested := 0
+	for e in cands:
+		if tested >= 5:
+			break
+		tested += 1
+		var c: Vector3 = e[1]
+		var pd := _flat(c - p.global_position).length()
+		if pd < 6.0:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(p.cam.global_position, c + Vector3(0, 0.9, 0), 1)
+		if not space.intersect_ray(q).is_empty():
+			if e[0] < best_d:
+				best_d = e[0]
+				best = c
+				found = true
+	_cover = best
+	_has_cover = found
+	return found
+
+func _shoot(delta: float, p: Player, dist: float) -> void:
+	var d: Dictionary = WeaponDefs.DEFS[weapon_id]
+	if role == "sniper":
+		_aim_t += delta
+		if _laser == null:
+			_laser = MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.012, 0.012, 1.0)
+			_laser.mesh = bm
+			_laser.material_override = MeshLib.mat(Color(1, 0.1, 0.1), 1.0, true)
+			_laser.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			Game.main.add_child(_laser)
+		if _aim_t >= 1.5:
+			_aim_t = 0.0
+			_fire_bullet(p, dist, 38.0, 1, 0.7)
+		return
+	_fire_cd -= delta
+	if _fire_cd > 0.0:
+		return
+	if _burst_left <= 0:
+		_burst_left = 3 if weapon_id == "rifle" else (1 if weapon_id == "shotgun" else 2)
+	_burst_left -= 1
+	_fire_cd = d["rate"] * 1.5
+	if _burst_left <= 0:
+		_fire_cd = randf_range(0.8, 1.7)
+	var warm := 2.2 if _combat_t < 1.3 else 1.0
+	match weapon_id:
+		"shotgun": _fire_bullet(p, dist, 4.0, 6, 4.5 * warm)
+		"pistol": _fire_bullet(p, dist, 6.0, 1, (5.0 - 3.0 * accuracy) * warm)
+		_: _fire_bullet(p, dist, 5.5, 1, (5.0 - 3.2 * accuracy) * warm)
+
+func _fire_bullet(p: Player, dist: float, dmg: float, pellets: int, spread_deg: float) -> void:
+	var from := _muzzle.global_position if _muzzle else _eye()
+	var target: Vector3 = p.global_position + Vector3(0, 0.5 if p.crouching else 1.2, 0)
+	var space := get_world_3d().direct_space_state
+	var hit_any := false
+	for i in pellets:
+		var dir := (target - from).normalized()
+		var s := tan(deg_to_rad(spread_deg * (1.0 + dist / 55.0)))
+		var ang := randf() * TAU
+		var side := dir.cross(Vector3.UP).normalized()
+		var up := side.cross(dir).normalized()
+		dir = (dir + (side * cos(ang) + up * sin(ang)) * s * sqrt(randf())).normalized()
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * 200.0, 1 | 2 | 8, [get_rid()])
+		var res := space.intersect_ray(q)
+		var end: Vector3 = from + dir * 200.0
+		if not res.is_empty():
+			end = res["position"]
+			var col: Object = res["collider"]
+			if col is Player:
+				hit_any = true
+				(col as Player).take_damage(dmg, global_position)
+			elif col != null and col.has_method("take_hit"):
+				col.take_hit(dmg, end, dir, false, "enemy")
+				Fx.impact(end, res["normal"], "metal")
+			else:
+				Fx.impact(end, res["normal"], "dirt")
+		if from.y > 0.0 and end.y < 0.0:
+			end = from.lerp(end, from.y / (from.y - end.y))
+			Fx.splash(end)
+		if i == 0 or weapon_id != "shotgun":
+			Fx.tracer(from, end)
+	Sfx.play("shot_" + weapon_id, global_position, -4.0)
+	if hit_any:
+		Sfx.play("hurt")
+
+# ------------------------------------------------------------------ damage / death
+func take_hit(dmg: float, hit_pos: Vector3, _dir: Vector3, headshot: bool, source: String) -> int:
+	if dead:
+		return 0
+	var calm := state != S.COMBAT
+	if source == "knife" and calm:
+		dmg = 9999.0
+	health -= dmg
+	if health <= 0.0:
+		_die(headshot, source)
+		return 2
+	Fx.damage_number(hit_pos + Vector3(0, 0.3, 0), str(int(dmg)), Color(1, 0.35, 0.25) if headshot else Color(1, 1, 1))
+	if state != S.COMBAT:
+		var p := _player()
+		force_alert(p.global_position if p else global_position + Vector3(1, 0, 1))
+		Game.alarm.emit(last_known)
+		Sfx.play("shout", global_position)
+	else:
+		var p2 := _player()
+		if p2:
+			last_known = p2.global_position
+		if health < max_health * 0.5 and tactic != T.HIDE and _tactic_t > 0.3:
+			_tactic_t = 0.1
+	return 1
+
+func _die(headshot: bool, _source: String) -> void:
+	dead = true
+	state = S.DEAD
+	alert_state = 0
+	Game.killed[uid] = true
+	Game.kills += 1
+	remove_from_group("enemies")
+	remove_from_group("damageable")
+	add_to_group("bodies")
+	collision_layer = 0
+	collision_mask = 1
+	if _icon:
+		_icon.visible = false
+	if _laser:
+		_laser.queue_free()
+		_laser = null
+	Sfx.play("death", global_position)
+	if Game.hud:
+		Game.hud.message("Ліквідовано" + (" (постріл у голову)" if headshot else ""), 1.8)
+	var tw := create_tween()
+	tw.tween_property(_body, "rotation:x", -PI * 0.5, 0.45).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(_body, "position:y", 0.2, 0.45)
+	# drops
+	var pos := global_position + Vector3(0.5, 0.0, 0.3)
+	pos.y = _w.get_height(pos.x, pos.z)
+	if weapon_id != "pistol" or randf() < 0.3:
+		var d: Dictionary = WeaponDefs.DEFS[weapon_id]
+		Pickup.spawn(pos, "weapon", weapon_id, int(d["pickup_ammo"] * 0.7), "drop_" + uid)
+	var roll := randf()
+	if roll < 0.18:
+		Pickup.spawn(pos + Vector3(0.8, 0, 0), "health", "", 25, "dropx_" + uid)
+	elif roll < 0.3:
+		Pickup.spawn(pos + Vector3(0.8, 0, 0), "armor", "", 25, "dropx_" + uid)
+	elif roll < 0.4:
+		Pickup.spawn(pos + Vector3(0.8, 0, 0), "grenade", "", 1, "dropx_" + uid)
+	get_tree().create_timer(60.0).timeout.connect(func(): if is_instance_valid(self): queue_free())
+	set_collision_layer_value(3, false)
+
+var reported: bool = false

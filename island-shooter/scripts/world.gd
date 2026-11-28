@@ -26,6 +26,7 @@ var veg_mat: ShaderMaterial
 var minimap_tex: ImageTexture
 
 var tod: float = 9.0               # time of day, hours
+var day_factor: float = 1.0        # 0 night .. 1 full day
 var wave_time: float = 0.0
 var _env_timer: float = 0.0
 var _underwater: bool = false
@@ -145,8 +146,9 @@ func _terrain_color(h: float, nrm: Vector3, x: float, z: float) -> Color:
 		return Color(0.42, 0.38, 0.34).lerp(Color(0.52, 0.48, 0.42), n)
 	if h < 2.2:
 		return Color(0.95, 0.86, 0.64).lerp(Color(0.88, 0.78, 0.55), n * 0.6)
-	var grass := Color(0.30, 0.58, 0.18).lerp(Color(0.20, 0.46, 0.14), n)
-	var dark := Color(0.10, 0.30, 0.10).lerp(Color(0.16, 0.38, 0.12), n)
+	var patch := noise_h.get_noise_2d(x * 6.0, z * 6.0) * 0.5 + 0.5
+	var grass := Color(0.50, 0.58, 0.22).lerp(Color(0.26, 0.46, 0.16), patch).lerp(Color(0.38, 0.50, 0.18), n * 0.5)
+	var dark := Color(0.12, 0.28, 0.10).lerp(Color(0.18, 0.34, 0.12), n)
 	var c := Color(0.95, 0.86, 0.64).lerp(grass, smoothstep(2.0, 4.5, h))
 	c = c.lerp(dark, smoothstep(10.0, 28.0, h) * 0.8)
 	if h > 38.0:
@@ -279,7 +281,7 @@ func _build_environment() -> void:
 	env.fog_sky_affect = 0.0
 	env.fog_light_color = Color(0.62, 0.80, 0.94)
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.15
+	env.adjustment_saturation = 1.05
 	env.adjustment_contrast = 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -314,6 +316,7 @@ func _apply_time_of_day(_force: bool = false) -> void:
 	var sd := sun_direction()
 	var up := sd.y
 	var day := smoothstep(-0.08, 0.25, up)
+	day_factor = day
 	var sunset := 1.0 - smoothstep(0.0, 0.35, absf(up)) if up > -0.25 else 0.0
 	sunset *= smoothstep(-0.25, 0.0, up)
 	var ldir := sd if up > 0.0 else -sd
