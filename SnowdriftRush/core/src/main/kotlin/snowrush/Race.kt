@@ -144,6 +144,7 @@ class Race(
     val sleds = ArrayList<Sled>()
     val fauna = Fauna(track, seed)
     private val recorder = GhostRecorder()
+    val replay = ReplayRecorder(6)
     /** Ghost of the lap the player has just completed (set right before onLap). */
     var lastLapGhost: Ghost? = null
     /** Ghost to race against (best lap on this track), or null. */
@@ -262,6 +263,7 @@ class Race(
         val pl = sleds[0]
         if (state == RaceState.RACING && pl.lapCount >= 0 && !pl.finished) recorder.tick(dt, pl)
         fauna.update(dt, sleds)
+        if (state != RaceState.COUNTDOWN) replay.tick(dt, sleds)
         updateRanks()
     }
 

@@ -34,7 +34,7 @@ object ShotLauncher {
         var started = false
         val wrapper = object : ApplicationListener by game {
             override fun render() {
-                if (frame == 0) { game.debugSetPixel(pixel); game.debugSetQuality((System.getenv("QUALITY") ?: "0").toInt()); game.debugSetVehicle((System.getenv("VEHICLE") ?: "0").toInt()); game.debugSetTod((System.getenv("TOD") ?: "0").toInt()); game.debugSetWeather((System.getenv("WEATHER") ?: "1").toInt()); game.debugSetTrack((System.getenv("TRACK") ?: "0").toInt()) }
+                if (frame == 0) { game.debugSetPixel(pixel); game.debugSetQuality((System.getenv("QUALITY") ?: "0").toInt()); game.debugSetVehicle((System.getenv("VEHICLE") ?: "0").toInt()); game.debugSetTod((System.getenv("TOD") ?: "0").toInt()); game.debugSetWeather((System.getenv("WEATHER") ?: "1").toInt()); game.debugSetCam((System.getenv("CAM") ?: "0").toInt()); game.debugSetTrack((System.getenv("TRACK") ?: "0").toInt()) }
                 game.render()
                 frame++
                 val rc = game.currentRace
@@ -69,6 +69,10 @@ object ShotLauncher {
                     val angles = floatArrayOf(0.7f, 2.2f, -1.6f, 3.6f)
                     val k = frame / 40
                     if (k < angles.size) { game.debugCloseAngle = angles[k]; if (frame % 40 == 39) take(dir, "close_$k", w, h) } else Gdx.app.exit()
+                } else if (started && System.getenv("REPLAY") != null) {
+                    if (frame == 400) game.debugReplay()
+                    if (frame == 470 || frame == 560 || frame == 650) take(dir, "replay_$frame", w, h)
+                    if (frame > 660) Gdx.app.exit()
                 } else if (started) {
                     if (frame == 5 && System.getenv("FAKEGHOST") != null) game.debugFakeGhost()
                     for ((i, s) in shots.withIndex()) if (s.second == frame) take(dir, "race_${i}_f${frame}", w, h)

@@ -34,6 +34,15 @@ class Settings(private val prefs: Preferences) {
     var music: Boolean
         get() = prefs.getBoolean("music", true)
         set(v) { prefs.putBoolean("music", v); prefs.flush() }
+    var suit: Int
+        get() = prefs.getInteger("suit", 0)
+        set(v) { prefs.putInteger("suit", v); prefs.flush() }
+    var camMode: Int
+        get() = prefs.getInteger("camMode", 0)
+        set(v) { prefs.putInteger("camMode", v); prefs.flush() }
+    var trickCam: Boolean
+        get() = prefs.getBoolean("trickCam", true)
+        set(v) { prefs.putBoolean("trickCam", v); prefs.flush() }
     var weather: Int
         get() = prefs.getInteger("weather", 1)
         set(v) { prefs.putInteger("weather", v); prefs.flush() }

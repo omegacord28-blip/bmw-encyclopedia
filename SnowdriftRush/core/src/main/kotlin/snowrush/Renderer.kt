@@ -36,6 +36,8 @@ class ChaseCam {
     private var lookY = 0f
     private var init = false
     private val rnd = Random(5)
+    /** 0 behind, 1 close behind, 2 first person (rider's eyes). */
+    var mode = 0
 
     fun snapTo(s: Sled) { init = false; update(1f, s, false) }
 
@@ -49,8 +51,23 @@ class ChaseCam {
         if (!init) { yaw = wantYaw; init = true }
         yaw += wrapPi(wantYaw - yaw) * (1f - exp(-4.2f * dt))
         val sf = min(1f, speed / Tune.MAX_SPEED)
-        val dist = 7.4f + sf * 1.6f + (if (s.turboActive) 1.0f else 0f)
-        val height = 3.0f + sf * 0.6f
+        if (mode == 2 && !crashView) {
+            // helmet camera: rides with the machine, looks along the heading and the slope
+            val c = cos(s.heading); val sn = sin(s.heading)
+            val headH = if (s.type == Vehicle.BIKE) 1.95f else 1.78f
+            val back = if (s.type == Vehicle.BIKE) -0.2f else -0.4f
+            pos.set(s.x + c * back, s.y + headH + s.standVis * 0.15f - s.compress * 0.3f, s.z + sn * back)
+            val pitchLook = s.pitch.coerceIn(-0.6f, 0.6f)
+            look.set(pos.x + c * 10f, pos.y - 1.2f + kotlin.math.tan(pitchLook) * 10f, pos.z + sn * 10f)
+            yaw = s.heading; init = true; lookY = s.y + 1.3f
+            val wantFov = 74f + 12f * sf + (if (s.turboActive) 6f else 0f)
+            fov += (wantFov - fov) * (1f - exp(-3f * dt))
+            shake = max(0f, shake - dt * 2.5f)
+            if (shake > 0f) { pos.x += (rnd.nextFloat() - 0.5f) * shake * 0.3f; pos.y += (rnd.nextFloat() - 0.5f) * shake * 0.3f }
+            return
+        }
+        val dist = (if (mode == 1) 4.9f else 7.4f) + sf * 1.6f + (if (s.turboActive) 1.0f else 0f)
+        val height = (if (mode == 1) 2.1f else 3.0f) + sf * 0.6f
         val tx = s.x - cos(yaw) * dist
         val tz = s.z - sin(yaw) * dist
         val k = 1f - exp(-9f * dt)
@@ -98,6 +115,9 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     var tod = TimeOfDay.DAY
     var weather = Weather.SNOW
     private var playerBody = Race.BODY[0]
+    private var playerSuit = Race.SUIT[0]
+    /** id of the sled whose rider is hidden (first-person camera), or -1. */
+    var hideRiderOf = -1
     private val sun = FloatArray(3)
     private var lampSled: Sled? = null
     private var lampMesh: Mesh? = null
@@ -179,11 +199,11 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     }
 
     /** Recolours the player's machines (sled and bike). */
-    fun setPlayerColor(body: Int) {
-        if (body == playerBody) return
-        playerBody = body
+    fun setPlayerColor(body: Int, suit: Int = playerSuit) {
+        if (body == playerBody && suit == playerSuit) return
+        playerBody = body; playerSuit = suit
         sledParts[0].dispose(); bikeParts[0].dispose()
-        sledParts[0] = Models.snowmobile(body, Race.SUIT[0]); bikeParts[0] = Models.snowbike(body, Race.SUIT[0])
+        sledParts[0] = Models.snowmobile(body, suit); bikeParts[0] = Models.snowbike(body, suit)
     }
 
     fun setTrack(t: Track) { track = t; cabinY = null; rebuildWorld() }
@@ -199,8 +219,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         animalModels = Species.values().associateWith { buildAnimal(it) }
         for (vp in sledParts) vp.dispose()
         for (vp in bikeParts) vp.dispose()
-        sledParts = Array(Race.NAMES.size) { Models.snowmobile(if (it == 0) playerBody else Race.BODY[it], Race.SUIT[it]) }
-        bikeParts = Array(Race.NAMES.size) { Models.snowbike(if (it == 0) playerBody else Race.BODY[it], Race.SUIT[it]) }
+        sledParts = Array(Race.NAMES.size) { Models.snowmobile(if (it == 0) playerBody else Race.BODY[it], if (it == 0) playerSuit else Race.SUIT[it]) }
+        bikeParts = Array(Race.NAMES.size) { Models.snowbike(if (it == 0) playerBody else Race.BODY[it], if (it == 0) playerSuit else Race.SUIT[it]) }
         shadow?.dispose(); shadow = buildShadow()
     }
 
@@ -473,7 +493,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     private fun riderLean(s: Sled) = if (s.crashed) 0f else s.steerVisual * 0.38f * min(1f, s.speed / 12f)
 
     /** Chassis, steering, skis and rider, each with its own transform (steer, lean, stand-up, suspension). */
-    private fun drawVehicle(sh: ShaderProgram, vp: VehicleParts, base: Matrix4, steer: Float, lean: Float, stand: Float, compress: Float) {
+    private fun drawVehicle(sh: ShaderProgram, vp: VehicleParts, base: Matrix4, steer: Float, lean: Float, stand: Float, compress: Float, rider: Boolean = true) {
         m2.set(base).translate(0f, -compress * 0.45f, 0f)
         sh.setUniformMatrix("u_model", m2)
         vp.chassis?.render(sh, GL20.GL_TRIANGLES)
@@ -491,7 +511,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         m3.set(m2).translate(vp.riderPivot[0], vp.riderPivot[1] + stand * 0.15f - compress * 0.25f, vp.riderPivot[2])
             .rotateRad(1f, 0f, 0f, lean).rotateRad(0f, 0f, 1f, -stand * 0.12f)
         sh.setUniformMatrix("u_model", m3)
-        vp.rider?.render(sh, GL20.GL_TRIANGLES)
+        if (rider) vp.rider?.render(sh, GL20.GL_TRIANGLES)
     }
 
     private fun buildFlame(): Mesh? {
@@ -1007,7 +1027,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
             m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
             shader.setUniformf("u_world", 2f)
-            drawVehicle(shader, partsOf(s.type, s.id), m, steerAngle(s), riderLean(s), s.standVis, s.compress)
+            drawVehicle(shader, partsOf(s.type, s.id), m, steerAngle(s), riderLean(s), s.standVis, s.compress, s.id != hideRiderOf)
             shader.setUniformf("u_world", 0f)
             if (s.turboActive) {
                 m.scale(0.7f + rnd.nextFloat() * 0.7f, 1f, 1f)
