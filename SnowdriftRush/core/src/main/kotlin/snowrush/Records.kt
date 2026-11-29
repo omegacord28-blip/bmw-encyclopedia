@@ -116,7 +116,7 @@ class Records(private val prefs: Preferences, private val id: String = "") {
     class Outcome(val newBestLap: Boolean, val newBestRace: Boolean, val newBestTricks: Boolean, val rank: Int)
 
     /** Stores a finished race. [lap] is the player's best lap (0 if none). */
-    fun submit(time: Float, lap: Float, tricks: Int, place: Int): Outcome {
+    fun submit(time: Float, lap: Float, tricks: Int, place: Int, countWin: Boolean = true): Outcome {
         val nl = lap > 0f && (bestLap <= 0f || lap < bestLap)
         if (nl) bestLap = lap
         val nr = bestRace <= 0f || time < bestRace
@@ -124,7 +124,7 @@ class Records(private val prefs: Preferences, private val id: String = "") {
         val nt = tricks > bestTricks
         if (nt) bestTricks = tricks
         races += 1
-        if (place == 1) wins += 1
+        if (place == 1 && countWin) wins += 1
         val list = ArrayList(top())
         list.add(RaceEntry(time, place, tricks))
         list.sortBy { it.time }

@@ -114,6 +114,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     // low winter sun: long shadows, warm light
     var tod = TimeOfDay.DAY
     var weather = Weather.SNOW
+    /** Northern lights strength (0 = off); shown at night. */
+    var aurora = 0f
     private var playerBody = Race.BODY[0]
     private var playerSuit = Race.SUIT[0]
     /** id of the sled whose rider is hidden (first-person camera), or -1. */
@@ -557,34 +559,95 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         return g.toMesh()
     }
 
+    // value noise for the mountain range
+    private fun hash2(x: Int, y: Int): Float {
+        var h = x * 374761393 + y * 668265263
+        h = (h xor (h ushr 13)) * 1274126177
+        return ((h xor (h ushr 16)) and 0xffffff) / 16777215f
+    }
+
+    private fun vnoise(x: Float, y: Float): Float {
+        val xi = kotlin.math.floor(x).toInt(); val yi = kotlin.math.floor(y).toInt()
+        val fx = x - xi; val fy = y - yi
+        val ux = fx * fx * (3f - 2f * fx); val uy = fy * fy * (3f - 2f * fy)
+        val a = hash2(xi, yi); val b = hash2(xi + 1, yi); val c = hash2(xi, yi + 1); val d = hash2(xi + 1, yi + 1)
+        return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
+    }
+
+    /** Ridged multi-fractal: sharp crests, eroded valleys. */
+    private fun ridged(x: Float, y: Float): Float {
+        var f = 1f; var amp = 1f; var sum = 0f; var norm = 0f; var prev = 1f
+        for (o in 0 until 6) {
+            val n = 1f - abs(vnoise(x * f, y * f) * 2f - 1f)
+            val v = n * n * prev
+            sum += v * amp; norm += amp
+            prev = v.coerceIn(0f, 1f)
+            f *= 2.03f; amp *= 0.5f
+        }
+        return sum / norm
+    }
+
+    private fun mountainH(x: Float, z: Float): Float {
+        val r = sqrt(x * x + z * z)
+        val env = ((r - 950f) / 650f).coerceIn(0f, 1f)
+        val e = env * env * (3f - 2f * env)
+        val big = vnoise(x * 0.0009f + 7f, z * 0.0009f + 3f)
+        val h = ridged(x * 0.0024f, z * 0.0024f) * (260f + 420f * big) + vnoise(x * 0.004f, z * 0.004f) * 40f
+        return -70f + e * h
+    }
+
     private fun buildMountains(): Mesh? {
         val g = Geo()
-        val r = Random(99)
-        val count = 30
-        for (i in 0 until count) {
-            val a = (i + r.nextFloat() * 0.6f) * 2f * PI.toFloat() / count
-            val dist = 1500f + r.nextFloat() * 400f
-            val cx = cos(a) * dist; val cz = sin(a) * dist
-            val w = 250f + r.nextFloat() * 220f
-            val h = 140f + r.nextFloat() * 240f
-            val rot = r.nextFloat() * 1.5f
-            val rock = floatArrayOf(0.50f + r.nextFloat() * 0.08f, 0.60f + r.nextFloat() * 0.06f, 0.76f)
-            val snow = floatArrayOf(0.96f, 0.98f, 1f)
-            val yb = -60f
-            val ym = yb + (h - yb) * 0.55f
-            // lower body: frustum, upper: snowy cap
-            val sides = 5
-            for (k in 0 until sides) {
-                val a0 = rot + k * 2f * PI.toFloat() / sides; val a1 = rot + (k + 1) * 2f * PI.toFloat() / sides
-                val bx0 = cx + cos(a0) * w; val bz0 = cz + sin(a0) * w
-                val bx1 = cx + cos(a1) * w; val bz1 = cz + sin(a1) * w
-                val mx0 = cx + cos(a0) * w * 0.45f; val mz0 = cz + sin(a0) * w * 0.45f
-                val mx1 = cx + cos(a1) * w * 0.45f; val mz1 = cz + sin(a1) * w * 0.45f
-                val cc = if (k % 2 == 0) rock else floatArrayOf(rock[0] * 0.9f, rock[1] * 0.92f, rock[2] * 0.95f)
-                g.triOut(bx0, yb, bz0, bx1, yb, bz1, mx1, ym, mz1, cx, ym, cz, cc[0], cc[1], cc[2])
-                g.triOut(bx0, yb, bz0, mx1, ym, mz1, mx0, ym, mz0, cx, ym, cz, cc[0], cc[1], cc[2])
-                g.triOut(mx0, ym, mz0, mx1, ym, mz1, cx, h, cz, cx, ym, cz, snow[0], snow[1], snow[2])
+        val segA = 420; val segR = 40
+        val r0 = 900f; val r1 = 2700f
+        val pts = Array(segR + 1) { FloatArray((segA + 1) * 3) }
+        val nrm = Array(segR + 1) { FloatArray((segA + 1) * 3) }
+        val e = 6f
+        for (j in 0..segR) {
+            val t = j / segR.toFloat()
+            val rr = r0 + (r1 - r0) * t * t * 0.6f + (r1 - r0) * t * 0.4f
+            for (i in 0..segA) {
+                val a = i * 2f * PI.toFloat() / segA
+                val x = cos(a) * rr; val z = sin(a) * rr
+                val y = mountainH(x, z)
+                pts[j][i * 3] = x; pts[j][i * 3 + 1] = y; pts[j][i * 3 + 2] = z
+                val nx = mountainH(x - e, z) - mountainH(x + e, z)
+                val nz = mountainH(x, z - e) - mountainH(x, z + e)
+                val ny = 2f * e
+                val l = sqrt(nx * nx + ny * ny + nz * nz)
+                nrm[j][i * 3] = nx / l; nrm[j][i * 3 + 1] = ny / l; nrm[j][i * 3 + 2] = nz / l
             }
+        }
+        val rnd = Random(5)
+        fun col(j: Int, i: Int): FloatArray {
+            val y = pts[j][i * 3 + 1]; val ny = nrm[j][i * 3 + 1]
+            // snow sticks to gentle slopes and high ground, rock shows on steep faces
+            val snowLine = 40f + 60f * hash2(i / 6, 11)
+            val flat = ((ny - 0.62f) / 0.18f).coerceIn(0f, 1f)
+            val high = ((y - snowLine) / 120f).coerceIn(0f, 1f)
+            val snow = max(flat, high * 0.85f).coerceIn(0f, 1f)
+            val rv = 0.9f + 0.1f * rnd.nextFloat()
+            val rock = floatArrayOf(0.34f * rv, 0.37f * rv, 0.45f * rv)
+            val sn = floatArrayOf(0.93f, 0.96f, 1f)
+            return floatArrayOf(rock[0] + (sn[0] - rock[0]) * snow, rock[1] + (sn[1] - rock[1]) * snow, rock[2] + (sn[2] - rock[2]) * snow)
+        }
+        val cols = Array(segR + 1) { j -> Array(segA + 1) { i -> col(j, i) } }
+        val n = FloatArray(9)
+        for (j in 0 until segR) for (i in 0 until segA) {
+            val a = pts[j]; val b = pts[j + 1]
+            val na = nrm[j]; val nb = nrm[j + 1]
+            // two triangles; faces point inward (towards the track at the centre)
+            fun v(arr: FloatArray, k: Int, o: Int) = arr[k * 3 + o]
+            val c = cols[j][i]; val c2 = cols[j + 1][i + 1]
+            val avg1 = floatArrayOf((c[0] + c2[0] + cols[j + 1][i][0]) / 3f, (c[1] + c2[1] + cols[j + 1][i][1]) / 3f, (c[2] + c2[2] + cols[j + 1][i][2]) / 3f)
+            val avg2 = floatArrayOf((c[0] + c2[0] + cols[j][i + 1][0]) / 3f, (c[1] + c2[1] + cols[j][i + 1][1]) / 3f, (c[2] + c2[2] + cols[j][i + 1][2]) / 3f)
+            n[0] = na[i * 3]; n[1] = na[i * 3 + 1]; n[2] = na[i * 3 + 2]
+            n[3] = nb[i * 3]; n[4] = nb[i * 3 + 1]; n[5] = nb[i * 3 + 2]
+            n[6] = nb[(i + 1) * 3]; n[7] = nb[(i + 1) * 3 + 1]; n[8] = nb[(i + 1) * 3 + 2]
+            g.triN(v(a, i, 0), v(a, i, 1), v(a, i, 2), v(b, i, 0), v(b, i, 1), v(b, i, 2), v(b, i + 1, 0), v(b, i + 1, 1), v(b, i + 1, 2), n.copyOf(), avg1[0], avg1[1], avg1[2])
+            n[3] = nb[(i + 1) * 3]; n[4] = nb[(i + 1) * 3 + 1]; n[5] = nb[(i + 1) * 3 + 2]
+            n[6] = na[(i + 1) * 3]; n[7] = na[(i + 1) * 3 + 1]; n[8] = na[(i + 1) * 3 + 2]
+            g.triN(v(a, i, 0), v(a, i, 1), v(a, i, 2), v(b, i + 1, 0), v(b, i + 1, 1), v(b, i + 1, 2), v(a, i + 1, 0), v(a, i + 1, 1), v(a, i + 1, 2), n.copyOf(), avg2[0], avg2[1], avg2[2])
         }
         return g.toMesh()
     }
@@ -976,16 +1039,22 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         shSky.setUniformf("u_stars", tod.stars)
         shSky.setUniformf("u_cloud", tod.cloudTint[0], tod.cloudTint[1], tod.cloudTint[2])
         shSky.setUniformf("u_cover", weather.cover)
+        shSky.setUniformf("u_aurora", if (tod == TimeOfDay.NIGHT) max(aurora, 0.35f) else 0f)
         shSky.setUniformf("u_time", time)
         shSky.setUniformf("u_exposure", tod.skyExposure)
         sky?.render(shSky, GL20.GL_TRIANGLES)
-        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-        Gdx.gl.glCullFace(GL20.GL_BACK)
-        Gdx.gl.glFrontFace(GL20.GL_CCW)
         setLighting(false, false, tmpV.set(0f, 0f, 0f), 300f, 0.00022f)
         shader.setUniformMatrix("u_proj", skyCam.combined)
         setModel(ident)
+        // the range is a heightfield seen from inside: depth-sorted with its own depth test, no culling
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glDepthFunc(GL20.GL_LESS)
         mountains?.render(shader, GL20.GL_TRIANGLES)
+        Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT)
+        Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+        Gdx.gl.glCullFace(GL20.GL_BACK)
+        Gdx.gl.glFrontFace(GL20.GL_CCW)
 
         // ---- scene ----
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)

@@ -19,6 +19,7 @@ enum class Screen { LOADING, MENU, TRACKS, SETTINGS, RECORDS, GARAGE, ACHIEVEMEN
 class Pad(val id: Int, val label: String) {
     var x = 0f; var y = 0f; var w = 0f; var h = 0f
     var down = false
+    var anim = 0f
     fun hit(px: Float, py: Float, slop: Float) = px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop
 }
 
@@ -572,7 +573,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) && screen == Screen.MENU) { startRace() }
-        font.drawRight(batch, "V1.2", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
+        font.drawRight(batch, "V1.3", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
         endUi()
     }
 
@@ -689,6 +690,8 @@ class SnowGame : ApplicationListener, RaceEvents {
         val r = Race(track, laps, playerVehicle = Vehicle.values()[settings.vehicle.coerceIn(0, 1)], difficulty = settings.difficulty, mode = mode)
         newTaBest = false
         renderer.tod = champ?.let { TimeOfDay.values()[it.round % 3] } ?: TimeOfDay.values()[settings.tod.coerceIn(0, 2)]
+        if (track.def.night) renderer.tod = TimeOfDay.NIGHT
+        renderer.aurora = if (track.def.night) 1f else 0f
         r.events = this
         r.player.up = progress.upgrades()
         progress.markVisited(trackIdx)
@@ -938,7 +941,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             val lapBest = if (r.player.bestLap == Float.MAX_VALUE) 0f else r.player.bestLap
             outcome = when (mode) {
                 Mode.RACE -> records.submit(me.time, lapBest, r.player.trickScore, me.place)
-                Mode.TIME_TRIAL -> records.submit(me.time, lapBest, r.player.trickScore, 1)
+                Mode.TIME_TRIAL -> records.submit(me.time, lapBest, r.player.trickScore, 1, countWin = false)
                 else -> null
             }
             if (mode == Mode.TRICK_ATTACK && r.player.trickScore > records.trickAttackBest) { records.trickAttackBest = r.player.trickScore; newTaBest = true }
@@ -1061,29 +1064,40 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
 
     // ---- HUD -----------------------------------------------------------------------------------------
+    /** Round glassy touch button: soft shadow, tinted body, gloss, rim, icon and a small caption. */
     private fun drawPad(p: Pad, active: Boolean = true, big: Float = 2.6f, labelOverride: String? = null) {
-        val a = if (!active) 0.12f else if (p.down) 0.55f else 0.28f
-        val border = Color(1f, 1f, 1f, if (!active) 0.18f else 0.65f)
-        val fill = when (p.id) {
-            PAD_GAS -> Color(0.2f, 0.9f, 0.4f, a)
-            PAD_BRAKE -> Color(1f, 0.3f, 0.25f, a)
-            PAD_TURBO -> Color(1f, 0.6f, 0.1f, a)
-            PAD_TRICK1, PAD_TRICK2 -> Color(0.75f, 0.4f, 1f, a)
-            else -> Color(0.5f, 0.8f, 1f, a)
+        val dt = min(0.05f, Gdx.graphics.deltaTime)
+        p.anim = approach(p.anim, if (p.down && active) 1f else 0f, dt * 14f)
+        val k = if (active) 1f else 0.45f
+        val base = when (p.id) {
+            PAD_GAS -> floatArrayOf(0.15f, 0.85f, 0.4f)
+            PAD_BRAKE -> floatArrayOf(1f, 0.28f, 0.22f)
+            PAD_TURBO -> floatArrayOf(1f, 0.55f, 0.08f)
+            PAD_TRICK1, PAD_TRICK2 -> floatArrayOf(0.7f, 0.4f, 1f)
+            else -> floatArrayOf(0.35f, 0.7f, 1f)
         }
-        val b = max(2f, sh / 270f)
-        val rad = p.w * 0.2f
-        val sink = if (p.down && active) p.w * 0.03f else 0f
-        font.round(batch, p.x + sink, p.y + sink, p.w - 2 * sink, p.h - 2 * sink, rad, border)
-        font.round(batch, p.x + b + sink, p.y + b + sink, p.w - 2 * (b + sink), p.h - 2 * (b + sink), rad - b, Color(0.03f, 0.06f, 0.12f, 0.45f))
-        font.round(batch, p.x + b + sink, p.y + b + sink, p.w - 2 * (b + sink), p.h - 2 * (b + sink), rad - b, fill)
-        val tint = Color(1f, 1f, 1f, if (active) 0.95f else 0.4f)
+        val cx = p.x + p.w / 2f; val cy = p.y + p.h / 2f
+        val d = p.w * (1f - 0.07f * p.anim)
+        // drop shadow and press glow
+        font.icon(batch, "shade", cx, cy - d * 0.05f, d * 1.2f, Color(0f, 0.02f, 0.06f, 0.38f * k))
+        if (p.anim > 0.01f) font.icon(batch, "shade", cx, cy, d * 1.5f, Color(base[0], base[1], base[2], 0.55f * p.anim))
+        // body: dark glass tinted with the button colour
+        val m = 0.35f + 0.4f * p.anim
+        font.icon(batch, "btn", cx, cy, d, Color(0.03f + base[0] * m, 0.05f + base[1] * m, 0.1f + base[2] * m, (0.5f + 0.3f * p.anim) * k))
+        font.icon(batch, "gloss", cx, cy, d * 0.98f, Color(1f, 1f, 1f, 0.42f * k))
+        font.icon(batch, "ring", cx, cy, d, Color(0.75f + base[0] * 0.25f, 0.75f + base[1] * 0.25f, 0.75f + base[2] * 0.25f, (0.55f + 0.45f * p.anim) * k))
+        val tint = Color(1f, 1f, 1f, 0.95f * k)
+        val iconName = when (p.id) {
+            PAD_LEFT -> "arrowL"; PAD_RIGHT -> "arrowR"; PAD_GAS -> "gas"; PAD_BRAKE -> "brake"
+            PAD_TURBO -> "turbo"; PAD_TRICK1 -> "flip"; else -> "roll"
+        }
         if (p.id == PAD_LEFT || p.id == PAD_RIGHT) {
-            font.icon(batch, if (p.id == PAD_LEFT) "arrowL" else "arrowR", p.x + p.w / 2f, p.y + p.h / 2f, p.w * 0.62f, tint)
+            font.icon(batch, iconName, cx, cy, d * 0.6f, tint)
         } else {
+            font.icon(batch, iconName, cx, cy + d * 0.08f, d * 0.5f, tint)
             val lbl = labelOverride ?: p.label
-            val sc = if (lbl.length > 6) ts(0.85f) else if (lbl.length > 5) ts(0.95f) else ts(1.25f)
-            font.drawCentered(batch, lbl, p.x + p.w / 2f, p.y + (p.h - font.height(sc)) / 2f, sc, tint)
+            val sc = ts(if (lbl.length > 6) 0.62f else 0.72f)
+            font.drawCentered(batch, lbl, cx, cy - d * 0.34f, sc, Color(1f, 1f, 1f, 0.85f * k))
         }
     }
 

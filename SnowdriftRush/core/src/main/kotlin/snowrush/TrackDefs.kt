@@ -17,6 +17,7 @@ class TrackDef(
     val rollerAmp: Float = 0.9f,
     val lake: FloatArray? = null,   // u, lateral offset, radius of a frozen lake the road crosses
     val climb: Float = 0f,          // metres the road climbs above the valley (mountain road with drop-offs)
+    val night: Boolean = false,     // always raced at night under the northern lights
 )
 
 object TrackDefs {
@@ -97,5 +98,21 @@ object TrackDefs {
         climb = 42f,
     )
 
-    val ALL = listOf(CLASSIC, BIG_AIR, CANYON, LAKE, SERPENTINE)
+    val AURORA = TrackDef(
+        id = "aurora", name = "ПІВНІЧНЕ СЯЙВО", desc = "НІЧНА ГОНКА ПІД СЯЙВОМ, ВІРАЖІ",
+        control = pts(0, 0, 170, 0, 320, 20, 430, 90, 470, 200, 430, 300, 310, 340, 210, 310, 150, 360, 150, 450,
+            100, 540, -20, 570, -130, 510, -180, 400, -170, 300, -215, 205, -250, 110, -200, 25, -100, -10),
+        scale = 1.0f, laps = 3,
+        rampU = floatArrayOf(0.06f, 0.20f, 0.56f, 0.80f),
+        rampK = floatArrayOf(1.4f, 1.2f, 1.8f, 1.5f),
+        patches = listOf(
+            Patch(0.40f, 0.45f, Surface.ICE, 0),
+            Patch(0.66f, 0.69f, Surface.DEEP, 1),
+            Patch(0.88f, 0.92f, Surface.ICE, 0),
+        ),
+        noiseAmp = 0.9f, noisePhase = 6.4f, rollerAmp = 0.7f,
+        night = true,
+    )
+
+    val ALL = listOf(CLASSIC, BIG_AIR, CANYON, LAKE, SERPENTINE, AURORA)
 }

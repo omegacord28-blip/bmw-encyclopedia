@@ -172,29 +172,48 @@ class Geo {
         }
     }
 
-    /** Lumpy low-poly boulder. */
+    /** Lumpy boulder: a noise-displaced half-ellipsoid with smooth normals and snow on its upper faces. */
     fun rock(cx: Float, cy: Float, cz: Float, rx: Float, ry: Float, rz: Float, seed: Int, col: FloatArray) {
-        val ring = 7
+        val lon = 12; val lat = 6
         val rnd = java.util.Random(seed.toLong() * 7919L + 13L)
-        val top = FloatArray(ring * 3); val low = FloatArray(ring * 3)
-        for (i in 0 until ring) {
-            val a = i * 2f * PI.toFloat() / ring + rnd.nextFloat() * 0.3f
-            val j1 = 0.75f + rnd.nextFloat() * 0.45f
-            val j2 = 0.85f + rnd.nextFloat() * 0.4f
-            low[i * 3] = cx + cos(a) * rx * j2; low[i * 3 + 1] = cy; low[i * 3 + 2] = cz + sin(a) * rz * j2
-            top[i * 3] = cx + cos(a + 0.2f) * rx * 0.62f * j1; top[i * 3 + 1] = cy + ry * (0.62f + rnd.nextFloat() * 0.25f)
-            top[i * 3 + 2] = cz + sin(a + 0.2f) * rz * 0.62f * j1
+        val bump = FloatArray(lon) { 0.8f + rnd.nextFloat() * 0.4f }
+        val lift = FloatArray(lat + 1) { 0.9f + rnd.nextFloat() * 0.2f }
+        val px = Array(lat + 1) { FloatArray(lon * 3) }
+        val nn = Array(lat + 1) { FloatArray(lon * 3) }
+        for (j in 0..lat) {
+            val v = j / lat.toFloat() * (PI.toFloat() * 0.5f)      // 0 = equator, pi/2 = top
+            val ring = cos(v); val up = sin(v)
+            for (i in 0 until lon) {
+                val a = i * 2f * PI.toFloat() / lon
+                val k = if (j == lat) 1f else bump[i] * (0.85f + 0.15f * lift[j]) * (1f + 0.08f * sin(a * 3f + j + seed))
+                val x = cos(a) * ring * k; val y = up * (if (j == lat) 1f else lift[j]); val z = sin(a) * ring * k
+                px[j][i * 3] = cx + x * rx; px[j][i * 3 + 1] = cy + y * ry; px[j][i * 3 + 2] = cz + z * rz
+                var nx = x / rx; var ny = y / ry; var nz = z / rz
+                val l = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-4f)
+                nx /= l; ny /= l; nz /= l
+                nn[j][i * 3] = nx; nn[j][i * 3 + 1] = ny; nn[j][i * 3 + 2] = nz
+            }
         }
-        val apx = cx + (rnd.nextFloat() - 0.5f) * rx * 0.3f; val apy = cy + ry; val apz = cz + (rnd.nextFloat() - 0.5f) * rz * 0.3f
-        val mx = cx; val my = cy + ry * 0.4f; val mz = cz
-        for (i in 0 until ring) {
-            val j = (i + 1) % ring
-            val k = 0.9f + 0.1f * ((i * 37 + seed) % 5) / 4f
-            val c = floatArrayOf(col[0] * k, col[1] * k, col[2] * k)
-            triOut(low[i * 3], low[i * 3 + 1], low[i * 3 + 2], low[j * 3], low[j * 3 + 1], low[j * 3 + 2], top[j * 3], top[j * 3 + 1], top[j * 3 + 2], mx, my, mz, c[0], c[1], c[2])
-            triOut(low[i * 3], low[i * 3 + 1], low[i * 3 + 2], top[j * 3], top[j * 3 + 1], top[j * 3 + 2], top[i * 3], top[i * 3 + 1], top[i * 3 + 2], mx, my, mz, c[0], c[1], c[2])
-            // snowy cap
-            triOut(top[i * 3], top[i * 3 + 1], top[i * 3 + 2], top[j * 3], top[j * 3 + 1], top[j * 3 + 2], apx, apy, apz, mx, my, mz, 0.93f, 0.96f, 1f)
+        val snow = floatArrayOf(0.93f, 0.96f, 1f)
+        val n = FloatArray(9)
+        fun face(ja: Int, ia: Int, jb: Int, ib: Int, jc: Int, ic: Int) {
+            n[0] = nn[ja][ia * 3]; n[1] = nn[ja][ia * 3 + 1]; n[2] = nn[ja][ia * 3 + 2]
+            n[3] = nn[jb][ib * 3]; n[4] = nn[jb][ib * 3 + 1]; n[5] = nn[jb][ib * 3 + 2]
+            n[6] = nn[jc][ic * 3]; n[7] = nn[jc][ic * 3 + 1]; n[8] = nn[jc][ic * 3 + 2]
+            val ny = (n[1] + n[4] + n[7]) / 3f
+            val t = ((ny - 0.55f) / 0.2f).coerceIn(0f, 1f)
+            val k = 0.88f + 0.12f * (((ia * 37 + ja * 11 + seed) % 7) / 6f)
+            val r = col[0] * k + (snow[0] - col[0] * k) * t
+            val g = col[1] * k + (snow[1] - col[1] * k) * t
+            val b = col[2] * k + (snow[2] - col[2] * k) * t
+            triN(px[ja][ia * 3], px[ja][ia * 3 + 1], px[ja][ia * 3 + 2], px[jb][ib * 3], px[jb][ib * 3 + 1], px[jb][ib * 3 + 2],
+                px[jc][ic * 3], px[jc][ic * 3 + 1], px[jc][ic * 3 + 2], n.copyOf(), r, g, b)
+        }
+        for (j in 0 until lat) for (i in 0 until lon) {
+            val i2 = (i + 1) % lon
+            // counter-clockwise seen from outside
+            face(j, i, j + 1, i, j + 1, i2)
+            face(j, i, j + 1, i2, j, i2)
         }
     }
 

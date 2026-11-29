@@ -34,7 +34,7 @@ object ShotLauncher {
         var started = false
         val wrapper = object : ApplicationListener by game {
             override fun render() {
-                if (frame == 0) { game.debugSetPixel(pixel); game.debugSetQuality((System.getenv("QUALITY") ?: "0").toInt()); game.debugSetVehicle((System.getenv("VEHICLE") ?: "0").toInt()); game.debugSetTod((System.getenv("TOD") ?: "0").toInt()); game.debugSetWeather((System.getenv("WEATHER") ?: "1").toInt()); game.debugSetCam((System.getenv("CAM") ?: "0").toInt()); game.debugSetTrack((System.getenv("TRACK") ?: "0").toInt()); game.debugSetMode((System.getenv("MODE") ?: "0").toInt()) }
+                if (frame == 0 && !started) { game.debugSetPixel(pixel); game.debugSetQuality((System.getenv("QUALITY") ?: "0").toInt()); game.debugSetVehicle((System.getenv("VEHICLE") ?: "0").toInt()); game.debugSetTod((System.getenv("TOD") ?: "0").toInt()); game.debugSetWeather((System.getenv("WEATHER") ?: "1").toInt()); game.debugSetCam((System.getenv("CAM") ?: "0").toInt()); game.debugSetTrack((System.getenv("TRACK") ?: "0").toInt()); game.debugSetMode((System.getenv("MODE") ?: "0").toInt()) }
                 game.render()
                 frame++
                 val rc = game.currentRace

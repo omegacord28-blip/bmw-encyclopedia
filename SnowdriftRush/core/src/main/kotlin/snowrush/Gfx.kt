@@ -27,15 +27,15 @@ enum class TimeOfDay(
     val zen: FloatArray, val mid: FloatArray, val hor: FloatArray, val glow: FloatArray, val disc: FloatArray,
     val discLo: Float, val discHi: Float, val stars: Float, val cloudTint: FloatArray, val lamps: Boolean,
 ) {
-    DAY("ДЕНЬ", floatArrayOf(-0.58f, 0.52f, 0.46f), floatArrayOf(2.9f, 2.35f, 1.75f), floatArrayOf(0.40f, 0.56f, 1.00f), floatArrayOf(0.30f, 0.36f, 0.48f),
+    DAY("ДЕНЬ", floatArrayOf(-0.58f, 0.52f, 0.46f), floatArrayOf(2.9f, 2.35f, 1.75f), floatArrayOf(0.40f, 0.56f, 1.00f), floatArrayOf(0.56f, 0.60f, 0.70f),
         floatArrayOf(0.66f, 0.80f, 0.95f), floatArrayOf(0.95f, 0.82f, 0.64f), 0.52f, 0.62f,
         floatArrayOf(0.05f, 0.20f, 0.58f), floatArrayOf(0.20f, 0.42f, 0.80f), floatArrayOf(0.66f, 0.80f, 0.95f), floatArrayOf(1.0f, 0.72f, 0.42f), floatArrayOf(9f, 7.6f, 5.6f),
         0.99955f, 0.99985f, 0f, floatArrayOf(1f, 1f, 1f), false),
-    SUNSET("ЗАХІД", floatArrayOf(-0.85f, 0.15f, 0.5f), floatArrayOf(3.4f, 1.6f, 0.65f), floatArrayOf(0.50f, 0.36f, 0.62f), floatArrayOf(0.34f, 0.26f, 0.34f),
+    SUNSET("ЗАХІД", floatArrayOf(-0.85f, 0.15f, 0.5f), floatArrayOf(3.4f, 1.6f, 0.65f), floatArrayOf(0.50f, 0.36f, 0.62f), floatArrayOf(0.50f, 0.38f, 0.42f),
         floatArrayOf(0.88f, 0.55f, 0.45f), floatArrayOf(1.0f, 0.5f, 0.25f), 0.55f, 0.7f,
         floatArrayOf(0.10f, 0.14f, 0.45f), floatArrayOf(0.50f, 0.30f, 0.55f), floatArrayOf(1.0f, 0.55f, 0.30f), floatArrayOf(1.0f, 0.45f, 0.2f), floatArrayOf(9f, 4.5f, 2f),
         0.9990f, 0.9996f, 0.15f, floatArrayOf(1.0f, 0.62f, 0.5f), false),
-    NIGHT("НІЧ", floatArrayOf(0.45f, 0.62f, -0.45f), floatArrayOf(0.26f, 0.36f, 0.78f), floatArrayOf(0.05f, 0.075f, 0.18f), floatArrayOf(0.04f, 0.05f, 0.1f),
+    NIGHT("НІЧ", floatArrayOf(0.45f, 0.62f, -0.45f), floatArrayOf(0.26f, 0.36f, 0.78f), floatArrayOf(0.05f, 0.075f, 0.18f), floatArrayOf(0.06f, 0.07f, 0.13f),
         floatArrayOf(0.04f, 0.06f, 0.13f), floatArrayOf(0.06f, 0.08f, 0.16f), 0.95f, 0.9f,
         floatArrayOf(0.0f, 0.005f, 0.03f), floatArrayOf(0.01f, 0.03f, 0.09f), floatArrayOf(0.06f, 0.10f, 0.22f), floatArrayOf(0.3f, 0.4f, 0.7f), floatArrayOf(2.0f, 2.2f, 2.8f),
         0.9992f, 0.9998f, 1f, floatArrayOf(0.12f, 0.16f, 0.3f), true),
@@ -314,6 +314,7 @@ uniform vec2 u_discCut;
 uniform float u_stars;
 uniform vec3 u_cloud;
 uniform float u_cover;
+uniform float u_aurora;
 
 float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -358,6 +359,25 @@ void main() {
         vec3 cc = mix(shade, bright, lit);
         cc += u_glow * pow(sd, 10.0) * 0.5 * u_cloud;
         c = mix(c, cc, cl * 0.9);
+    }
+    // northern lights: three wavy curtains with fine vertical rays, green at the base, violet on top
+    if (u_aurora > 0.0 && h > 0.0) {
+        float az = atan(d.z, d.x);
+        vec2 dir = normalize(d.xz + vec2(1e-4));
+        vec3 ac = vec3(0.0);
+        for (int k = 0; k < 3; k++) {
+            float fk = float(k);
+            float wave = sin(az * (2.0 + fk) + u_time * 0.05 * (1.0 + fk) + fk * 2.1) * 0.05
+                + (noise(dir * 2.5 + vec2(fk * 5.0, u_time * 0.04)) - 0.5) * 0.12;
+            float base = 0.16 + fk * 0.07 + wave;
+            float dy = h - base;
+            float curtain = smoothstep(-0.025, 0.0, dy) * exp(-max(dy, 0.0) * (8.0 - fk * 2.0));
+            float rays = 0.45 + 0.55 * noise(dir * 55.0 + vec2(fk * 13.0, u_time * 0.25 + fk));
+            vec3 col = mix(vec3(0.12, 1.0, 0.45), vec3(0.65, 0.25, 1.0), clamp(dy * 5.0, 0.0, 1.0));
+            ac += col * curtain * rays * (0.65 - fk * 0.15);
+        }
+        float sector = smoothstep(-0.3, 0.6, sin(az + 0.6));
+        c += ac * u_aurora * sector * (1.0 - u_cover * 0.8) * 0.6;
     }
     float disc = smoothstep(u_discCut.x, u_discCut.y, sd) * (1.0 - u_cover * 0.9);
     c = mix(c, u_disc, disc);
