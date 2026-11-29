@@ -192,7 +192,7 @@ func _village() -> void:
 	_en(Vector3(v.x - 14, 0, v.z), "rifle", "soldier", loop, 0.0, "village")
 	_en(Vector3(v.x + 14, 0, v.z), "rifle", "soldier", loop2, 0.0, "village")
 	_en(Vector3(v.x + 18, 0, v.z - 16), "pistol", "soldier", loop2, 0.0, "village")
-	_en(v + Vector3(3, 0, -3), "rifle", "guard", [] as Array[Vector3], 1.0, "village")
+	_en(v + Vector3(3, 0, -3), "pistol", "officer", [] as Array[Vector3], 1.0, "village")
 	_en(v + Vector3(-12, 0, 14), "shotgun", "guard", [] as Array[Vector3], 2.5, "village")
 
 # ------------------------------------------------------------------ camps
@@ -299,6 +299,12 @@ func _base() -> void:
 	Game.poi["base_gate"] = c + Vector3(0, 0, hz + 12.0)
 	# ---- defenders
 	var zn := "base"
+	# machine-gun nest behind sandbags at the gate
+	for i in 5:
+		var a := -0.9 + i * 0.45
+		MeshLib.box_node(geo, Vector3(c.x - 9.0 + sin(a) * 2.4, c.y + 0.45, c.z + hz + 6.0 + cos(a) * 2.4), Vector3(1.4, 0.9, 0.6), Color(0.62, 0.55, 0.4)).rotation.y = a
+	Game.cover_points.append(Vector3(c.x - 9.0, c.y, c.z + hz + 9.5))
+	_en(Vector3(c.x - 9.0, 0, c.z + hz + 5.5), "mg", "gunner", [] as Array[Vector3], PI, zn)
 	_en(Vector3(c.x - 5.0, 0, c.z + hz + 3.0), "rifle", "guard", [] as Array[Vector3], PI, zn)
 	_en(Vector3(c.x + 5.0, 0, c.z + hz + 3.0), "rifle", "guard", [] as Array[Vector3], PI, zn)
 	_en(t_ne, "sniper", "sniper", [] as Array[Vector3], PI, zn)
@@ -307,12 +313,13 @@ func _base() -> void:
 	_en(t_sw, "rifle", "guard", [] as Array[Vector3], 0.0, zn)
 	_en(hq + Vector3(-3, 0, -1), "shotgun", "guard", [] as Array[Vector3], PI, zn)
 	_en(hq + Vector3(3, 0, -1), "shotgun", "guard", [] as Array[Vector3], PI, zn)
-	_en(Vector3(c.x - 26.0, 0, c.z - 8.0), "rifle", "guard", [] as Array[Vector3], 0.0, zn)
+	_en(Vector3(c.x - 26.0, 0, c.z - 8.0), "rifle", "heavy", [] as Array[Vector3], 0.0, zn)
+	_en(hq + Vector3(0, 0, 6.5), "pistol", "officer", [] as Array[Vector3], PI, zn)
 	_en(Vector3(c.x + 26.0, 0, c.z - 8.0), "rifle", "guard", [] as Array[Vector3], 0.0, zn)
 	var yard_a := _loop(c, [[-20, 20], [20, 20], [20, 4], [-20, 4]])
 	var yard_b := _loop(c, [[20, 4], [20, 20], [-20, 20], [-20, 4]])
 	var yard_c := _loop(c, [[-4, 10], [4, 24], [-4, 24], [4, 10]])
-	_en(Vector3(c.x - 20.0, 0, c.z + 20.0), "rifle", "soldier", yard_a, 0.0, zn)
+	_en(Vector3(c.x - 20.0, 0, c.z + 20.0), "shotgun", "heavy", yard_a, 0.0, zn)
 	_en(Vector3(c.x + 20.0, 0, c.z + 4.0), "rifle", "soldier", yard_b, 0.0, zn)
 	_en(Vector3(c.x, 0, c.z + 10.0), "pistol", "soldier", yard_c, 0.0, zn)
 	var road_a := _loop(c, [[-12, 62], [10, 90], [-6, 74]])

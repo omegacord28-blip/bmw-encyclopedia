@@ -12,6 +12,9 @@ const DEFS := {
 	"shotgun": {"name": "Дробовик «Бурелом»", "kind": "gun", "mag": 6, "start_reserve": 24, "max_reserve": 48,
 		"dmg": 11.0, "rate": 0.85, "auto": false, "spread": 5.5, "spread_ads": 4.2, "pellets": 9,
 		"kick": 4.0, "reload": 2.4, "range": 50.0, "ads_fov": 65.0, "noise": 95.0, "pickup_ammo": 12},
+	"mg": {"name": "Кулемет", "kind": "gun", "mag": 100, "start_reserve": 0, "max_reserve": 0,
+		"dmg": 10.0, "rate": 0.09, "auto": true, "spread": 3.0, "spread_ads": 1.0, "pellets": 1,
+		"kick": 1.0, "reload": 4.0, "range": 200.0, "ads_fov": 55.0, "noise": 100.0, "pickup_ammo": 0},
 	"sniper": {"name": "Снайперська «Орлиця»", "kind": "gun", "mag": 5, "start_reserve": 15, "max_reserve": 30,
 		"dmg": 110.0, "rate": 1.25, "auto": false, "spread": 4.0, "spread_ads": 0.0, "pellets": 1,
 		"kick": 3.5, "reload": 2.6, "range": 600.0, "ads_fov": 14.0, "noise": 100.0, "scope": true, "pickup_ammo": 10},
@@ -92,6 +95,14 @@ static func build_model(id: String) -> Node3D:
 			_vb(root, Vector3(0, -0.02, 0.2), Vector3(0.05, 0.1, 0.3), wood)
 			_vb(root, Vector3(0.0, -0.08, -0.35), Vector3(0.07, 0.06, 0.1), skin)
 			muzzle.position = Vector3(0, 0.02, -0.76)
+		"mg":
+			_vb(root, Vector3(0, 0, -0.3), Vector3(0.09, 0.12, 0.7), metal)
+			_vb(root, Vector3(0, 0.02, -0.95), Vector3(0.045, 0.045, 0.7), steel)
+			_vb(root, Vector3(0, -0.1, -0.15), Vector3(0.14, 0.12, 0.18), Color(0.25, 0.3, 0.18))
+			_vb(root, Vector3(0, -0.02, 0.18), Vector3(0.06, 0.1, 0.25), metal)
+			for sx in [-0.08, 0.08]:
+				_vb(root, Vector3(sx, -0.18, -0.85), Vector3(0.02, 0.3, 0.02), steel, Vector3(0, 0, sx * 3.0))
+			muzzle.position = Vector3(0, 0.02, -1.32)
 		"sniper":
 			_vb(root, Vector3(0, 0, -0.2), Vector3(0.055, 0.08, 0.5), metal)
 			_vb(root, Vector3(0, 0.01, -0.8), Vector3(0.025, 0.025, 0.65), steel)
@@ -102,3 +113,29 @@ static func build_model(id: String) -> Node3D:
 			muzzle.position = Vector3(0, 0.01, -1.13)
 	root.add_child(muzzle)
 	return root
+
+const MODS := {
+	"suppressor": {"name": "Глушник", "short": "глушник", "for": ["pistol", "rifle"]},
+	"extmag": {"name": "Розширений магазин", "short": "магазин+", "for": ["pistol", "rifle"]},
+	"scope": {"name": "Оптичний приціл", "short": "оптика", "for": ["rifle"]},
+}
+
+## Weapon stats with the player's attachments applied.
+static func with_mods(id: String, mods: Dictionary) -> Dictionary:
+	var d: Dictionary = DEFS[id].duplicate()
+	var tags: Array[String] = []
+	if mods.has("suppressor") and id in ["pistol", "rifle"]:
+		d["noise"] = d["noise"] * 0.2
+		d["dmg"] = d["dmg"] * 0.9
+		tags.append("глушник")
+	if mods.has("extmag") and id in ["pistol", "rifle"]:
+		d["mag"] = 18 if id == "pistol" else 45
+		tags.append("магазин+")
+	if mods.has("scope") and id == "rifle":
+		d["ads_fov"] = 30.0
+		d["spread_ads"] = 0.3
+		tags.append("оптика")
+	if not tags.is_empty():
+		d["name"] = "%s [%s]" % [d["name"], ", ".join(tags)]
+	d["suppressed"] = tags.has("глушник")
+	return d

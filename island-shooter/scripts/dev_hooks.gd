@@ -18,6 +18,42 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_NTEST") != "":
+		if _f == 10:
+			var roles := {}
+			for e in get_tree().get_nodes_in_group("enemies"):
+				roles[e.role] = roles.get(e.role, 0) + 1
+			print("NTEST roles=", roles)
+			var en: Enemy = null
+			for e in get_tree().get_nodes_in_group("enemies"):
+				if e.role == "soldier":
+					en = e
+					break
+			player.global_position = en.global_position + Vector3(0, 0.5, 18)
+			en.last_known = player.global_position
+			Enemy._last_nade_ms = -100000
+			var before := get_tree().get_nodes_in_group("damageable").size()
+			for i in 6:
+				en._nade_cd = 0.0
+				en._try_grenade(player)
+			var nades := 0
+			for c in m.get_children():
+				if c is Grenade:
+					nades += 1
+			print("NTEST enemy grenades thrown=", nades)
+			player.weapons.give_weapon("rifle", 90)
+			print("NTEST mods: ", player.weapons.add_mod("suppressor"), " | ", player.weapons.add_mod("extmag"), " | ", player.weapons.add_mod("scope"))
+			var cd := player.weapons.current_def()
+			print("NTEST rifle def: name=", cd["name"], " mag=", cd["mag"], " noise=", cd["noise"], " ads=", cd["ads_fov"])
+			var hv: Enemy = null
+			for e in get_tree().get_nodes_in_group("enemies"):
+				if e.role == "heavy":
+					hv = e
+			print("NTEST heavy hp=", hv.health, " head_mult=", hv.head_multiplier())
+		if _f == 260:
+			print("NTEST after fuse: player hp=", player.health, " grenades left=", m.get_children().filter(func(c): return c is Grenade).size())
+			get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_STEST") != "":
 		if _f == 5:
 			var n := 0
@@ -43,6 +79,7 @@ func _process(_d: float) -> void:
 		return
 	var path := OS.get_environment("ISLAND_SHOT")
 	if OS.get_environment("ISLAND_HOLD") != "" and _hold != Vector3.ZERO:
+		player.health = 100.0
 		player.global_position = _hold
 		player.velocity = Vector3.ZERO
 	if OS.get_environment("ISLAND_DRIVE") != "":
@@ -81,6 +118,8 @@ func _process(_d: float) -> void:
 		Ctl.held["fire"] = false
 	if _f == 85 and path != "":
 		print("STATS draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " objects=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
+	if _f % 10 == 0 and OS.get_environment("ISLAND_TRACE") != "":
+		print("TRACE f=", _f, " t=", Time.get_ticks_msec(), " fps=", Engine.get_frames_per_second(), " hp=", player.health, " nades=", m.get_children().filter(func(c): return c is Grenade).size(), " lights=", m.find_children("*", "OmniLight3D", true, false).size())
 	if _f == 90 and path != "":
 		get_viewport().get_texture().get_image().save_png(path)
 		get_tree().quit()

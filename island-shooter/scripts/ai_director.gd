@@ -70,7 +70,7 @@ func _spawn_wave() -> void:
 	for i in 3:
 		var sp := reinforce_spawns[(i + _wave_n) % reinforce_spawns.size()]
 		var weap := "rifle" if i != 2 else "shotgun"
-		var e := Enemy.spawn(_enemy_root, "reinf_%d_%d" % [_wave_n, i], sp + Vector3(i * 1.5, 0, 0), weap, "soldier", [] as Array[Vector3], 0.0, "reinforce")
+		var e := Enemy.spawn(_enemy_root, "reinf_%d_%d" % [_wave_n, i], sp + Vector3(i * 1.5, 0, 0), weap, "heavy" if (i == 2 and _wave_n >= 2) else "soldier", [] as Array[Vector3], 0.0, "reinforce")
 		if e:
 			e.force_alert(p.global_position)
 			n += 1

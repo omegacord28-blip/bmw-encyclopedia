@@ -54,6 +54,9 @@ func _ready() -> void:
 		"ammo":
 			WeaponDefs._vb(_mesh, Vector3.ZERO, Vector3(0.45, 0.25, 0.28), Color(0.35, 0.4, 0.2))
 			WeaponDefs._vb(_mesh, Vector3(0, 0.14, 0), Vector3(0.4, 0.04, 0.24), Color(0.9, 0.75, 0.2))
+		"mod":
+			WeaponDefs._vb(_mesh, Vector3.ZERO, Vector3(0.4, 0.22, 0.3), Color(0.15, 0.16, 0.18))
+			WeaponDefs._vb(_mesh, Vector3(0, 0.12, 0), Vector3(0.3, 0.03, 0.2), Color(0.95, 0.7, 0.15))
 		"weapon":
 			var m := WeaponDefs.build_model(arg)
 			m.rotation.y = PI / 2.0
@@ -66,7 +69,7 @@ func _ready() -> void:
 	tm.rings = 12
 	tm.ring_segments = 6
 	ring.mesh = tm
-	var rc: Color = {"health": Color(1, 0.3, 0.3), "armor": Color(0.4, 0.6, 1), "weapon": Color(1, 0.9, 0.5)}.get(kind, Color(0.8, 1, 0.5))
+	var rc: Color = {"health": Color(1, 0.3, 0.3), "armor": Color(0.4, 0.6, 1), "weapon": Color(1, 0.9, 0.5), "mod": Color(1.0, 0.6, 0.1)}.get(kind, Color(0.8, 1, 0.5))
 	ring.material_override = MeshLib.mat(rc, 0.5, true)
 	ring.position.y = 0.08
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -104,6 +107,10 @@ func _on_body(body: Node3D) -> void:
 				return
 		"weapon":
 			msg = p.weapons.give_weapon(arg, amount)
+		"mod":
+			msg = p.weapons.add_mod(arg)
+			if msg == "":
+				return
 	if pid != "":
 		Game.collected[pid] = true
 	if Game.hud:

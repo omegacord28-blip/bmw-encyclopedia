@@ -2,6 +2,8 @@ class_name Grenade
 extends RigidBody3D
 
 var fuse: float = 2.6
+var enemy_thrown: bool = false
+var _warned: bool = false
 var _mesh: MeshInstance3D
 
 func _ready() -> void:
@@ -30,6 +32,13 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	fuse -= delta
+	if enemy_thrown and not _warned and Game.player and is_instance_valid(Game.player):
+		if global_position.distance_to(Game.player.global_position) < 10.0 and linear_velocity.length() < 6.0:
+			_warned = true
+			if Game.hud:
+				Game.hud.banner("ГРАНАТА!", 1.5)
+				Game.hud.damage_flash(global_position)
+			Sfx.play("warn")
 	var wl: float = Game.world.water_level_at(global_position.x, global_position.z)
 	if global_position.y < wl - 0.1:
 		linear_velocity *= 0.85
@@ -38,5 +47,5 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 			return
 	if fuse <= 0.0:
-		Game.explosion_damage(global_position, 9.0, 150.0, "grenade")
+		Game.explosion_damage(global_position, 7.0 if enemy_thrown else 9.0, 90.0 if enemy_thrown else 150.0, "grenade")
 		queue_free()

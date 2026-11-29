@@ -76,7 +76,7 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)
@@ -154,6 +154,11 @@ func _spawn_pickups() -> void:
 		var c: Vector3 = Game.poi["village"] if key == "village" else Vector3(world.sites[key]["x"], world.sites[key]["h"], world.sites[key]["z"])
 		Pickup.spawn(c + Vector3(3, 0, 3), "health", "", 30, "sup_h_" + key)
 		Pickup.spawn(c + Vector3(-3, 0, 3), "ammo", "", 30, "sup_a_" + key)
+	var mod_spots := {"suppressor": "camp_a", "extmag": "village", "scope": "camp_c"}
+	for mod in mod_spots:
+		var key: String = mod_spots[mod]
+		var mc: Vector3 = Game.poi["village"] if key == "village" else Vector3(world.sites[key]["x"], world.sites[key]["h"], world.sites[key]["z"])
+		Pickup.spawn(mc + Vector3(0, 0, -6), "mod", mod, 1, "mod_" + mod)
 	var base_c: Vector3 = Game.poi["base"]
 	Pickup.spawn(base_c + Vector3(-2, 0, -4), "armor", "", 50, "sup_arm_base")
 	Pickup.spawn(base_c + Vector3(2, 0, -4), "health", "", 50, "sup_h_base")

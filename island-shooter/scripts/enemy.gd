@@ -94,9 +94,19 @@ func _ready() -> void:
 			accuracy = 0.75
 		"guard":
 			accuracy = 0.5
+		"heavy":
+			max_health = 190.0
+			accuracy = 0.45
+		"officer":
+			max_health = 70.0
+			accuracy = 0.65
+			add_to_group("officers")
+		"gunner":
+			max_health = 90.0
+			accuracy = 0.4
 		_:
 			accuracy = randf_range(0.35, 0.6)
-	if weapon_id == "shotgun":
+	if weapon_id == "shotgun" and role != "heavy":
 		max_health = 75.0
 	max_health *= Game.enemy_health_mult()
 	health = max_health
@@ -126,6 +136,12 @@ func _build_visual() -> void:
 		vest = Color(0.18, 0.24, 0.14)
 	if weapon_id == "shotgun":
 		vest = Color(0.35, 0.18, 0.12)
+	if role == "heavy":
+		cloth = Color(0.12, 0.12, 0.13)
+		vest = Color(0.22, 0.22, 0.24)
+	if role == "officer":
+		cloth = Color(0.30, 0.32, 0.26)
+		vest = Color(0.36, 0.38, 0.30)
 	if _ext_model != null:
 		_body.add_child(_ext_model)
 	else:
@@ -138,9 +154,16 @@ func _build_visual() -> void:
 			_legs.append(leg)
 		var torso := Node3D.new()
 		_body.add_child(torso)
-		WeaponDefs._vb(torso, Vector3(0, 1.14, 0), Vector3(0.5, 0.62, 0.28), vest)
+		var heavy := role == "heavy"
+		WeaponDefs._vb(torso, Vector3(0, 1.14, 0), Vector3(0.62, 0.7, 0.4) if heavy else Vector3(0.5, 0.62, 0.28), vest)
 		WeaponDefs._vb(torso, Vector3(0, 1.45, 0.0), Vector3(0.14, 0.14, 0.14), skin)
-		WeaponDefs._vb(torso, Vector3(0, 1.58, 0.0), Vector3(0.3, 0.12, 0.3), Color(0.1, 0.1, 0.1))
+		if heavy:
+			WeaponDefs._vb(torso, Vector3(0, 1.58, 0.0), Vector3(0.36, 0.26, 0.36), Color(0.15, 0.15, 0.16))
+			WeaponDefs._vb(torso, Vector3(0, 1.52, -0.17), Vector3(0.26, 0.06, 0.04), Color(0.2, 0.5, 0.6))
+		elif role == "officer":
+			WeaponDefs._vb(torso, Vector3(0, 1.58, 0.0), Vector3(0.3, 0.08, 0.3), Color(0.65, 0.08, 0.08))
+		else:
+			WeaponDefs._vb(torso, Vector3(0, 1.58, 0.0), Vector3(0.3, 0.12, 0.3), Color(0.1, 0.1, 0.1))
 		MeshLib.bake(torso)
 		for sx in [-1.0, 1.0]:
 			var arm := Node3D.new()
@@ -173,6 +196,9 @@ func _eye() -> Vector3:
 
 func head_y() -> float:
 	return 1.05 if _crouch else 1.5
+
+func head_multiplier() -> float:
+	return 1.3 if role == "heavy" else 2.6
 
 func is_head_hit(p: Vector3) -> bool:
 	return p.y - global_position.y > head_y()
@@ -512,11 +538,14 @@ func _do_combat(delta: float) -> void:
 	if _strafe_t <= 0.0:
 		_strafe_t = randf_range(0.8, 1.8)
 		_strafe_dir = -_strafe_dir
-	var run := 5.4
+	var run := 3.0 if role == "heavy" else 5.4
+	_nade_cd -= delta
+	if not can_see and _see_t > 2.0 and _see_t < 12.0 and role != "sniper" and role != "gunner" and _nade_cd <= 0.0:
+		_try_grenade(p)
 	match tactic:
 		T.ADVANCE:
 			_crouch = false
-			if role == "sniper":
+			if role == "sniper" or role == "gunner":
 				_halt(delta)
 			elif can_see and dist < _engage_dist():
 				# hold ground and strafe a little
@@ -639,7 +668,7 @@ func _shoot(delta: float, p: Player, dist: float) -> void:
 	if _fire_cd > 0.0:
 		return
 	if _burst_left <= 0:
-		_burst_left = 3 if weapon_id == "rifle" else (1 if weapon_id == "shotgun" else 2)
+		_burst_left = 3 if weapon_id == "rifle" else (1 if weapon_id == "shotgun" else (7 if weapon_id == "mg" else 2))
 	_burst_left -= 1
 	_fire_cd = d["rate"] * 1.5
 	if _burst_left <= 0:
@@ -648,10 +677,12 @@ func _shoot(delta: float, p: Player, dist: float) -> void:
 	match weapon_id:
 		"shotgun": _fire_bullet(p, dist, 4.0, 6, 4.5 * warm)
 		"pistol": _fire_bullet(p, dist, 6.0, 1, (5.0 - 3.0 * accuracy) * warm)
+		"mg": _fire_bullet(p, dist, 4.0, 1, (5.5 - 3.0 * accuracy) * warm)
 		_: _fire_bullet(p, dist, 5.5, 1, (5.0 - 3.2 * accuracy) * warm)
 
 func _fire_bullet(p: Player, dist: float, dmg: float, pellets: int, spread_deg: float) -> void:
 	dmg *= Game.enemy_damage_mult()
+	spread_deg *= _officer_factor()
 	_flash()
 	var from := _muzzle.global_position if _muzzle else _eye()
 	var target: Vector3 = p.global_position + Vector3(0, 0.5 if p.crouching else 1.2, 0)
@@ -737,9 +768,12 @@ func _die(headshot: bool, _source: String) -> void:
 	# drops
 	var pos := global_position + Vector3(0.5, 0.0, 0.3)
 	pos.y = _w.get_height(pos.x, pos.z)
-	if weapon_id != "pistol" or randf() < 0.3:
-		var d: Dictionary = WeaponDefs.DEFS[weapon_id]
-		Pickup.spawn(pos, "weapon", weapon_id, int(d["pickup_ammo"] * 0.7), "drop_" + uid)
+	var drop_id := "rifle" if weapon_id == "mg" else weapon_id
+	if drop_id != "pistol" or randf() < 0.3:
+		var d: Dictionary = WeaponDefs.DEFS[drop_id]
+		Pickup.spawn(pos, "weapon", drop_id, int(d["pickup_ammo"] * (1.5 if weapon_id == "mg" else 0.7)), "drop_" + uid)
+	if role == "officer" and Game.hud:
+		Game.hud.message("Офіцера ліквідовано — найманці стріляють гірше", 3.0)
 	var roll := randf()
 	if roll < 0.18:
 		Pickup.spawn(pos + Vector3(0.8, 0, 0), "health", "", 25, "dropx_" + uid)
@@ -752,15 +786,62 @@ func _die(headshot: bool, _source: String) -> void:
 
 var reported: bool = false
 
-var _flash_light: OmniLight3D
+var _flash_mesh: MeshInstance3D
 
 func _flash() -> void:
-	if _flash_light == null:
-		_flash_light = OmniLight3D.new()
-		_flash_light.light_color = Color(1.0, 0.75, 0.4)
-		_flash_light.omni_range = 7.0
-		_flash_light.light_energy = 0.0
-		_flash_light.position = Vector3(0.2, 1.4, -0.7)
-		add_child(_flash_light)
-	_flash_light.light_energy = 2.5
-	get_tree().create_timer(0.05).timeout.connect(func(): if is_instance_valid(_flash_light): _flash_light.light_energy = 0.0)
+	if _flash_mesh == null:
+		_flash_mesh = MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.35, 0.35)
+		_flash_mesh.mesh = qm
+		var fm := StandardMaterial3D.new()
+		fm.albedo_color = Color(1.0, 0.8, 0.35, 0.95)
+		fm.emission_enabled = true
+		fm.emission = Color(1.0, 0.7, 0.2)
+		fm.emission_energy_multiplier = 4.0
+		fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		_flash_mesh.material_override = fm
+		_flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if _muzzle:
+			_muzzle.add_child(_flash_mesh)
+		else:
+			_flash_mesh.position = Vector3(0.2, 1.3, -0.9)
+			add_child(_flash_mesh)
+	_flash_mesh.visible = true
+	get_tree().create_timer(0.05).timeout.connect(func(): if is_instance_valid(_flash_mesh): _flash_mesh.visible = false)
+
+# ------------------------------------------------------------------ officers / grenades
+var _nade_cd: float = 6.0
+static var _last_nade_ms: int = -100000
+
+func _officer_factor() -> float:
+	if role == "officer":
+		return 1.0
+	for o in get_tree().get_nodes_in_group("officers"):
+		if is_instance_valid(o) and not o.dead and (o as Node3D).global_position.distance_to(global_position) < 32.0:
+			return 0.75
+	return 1.0
+
+func _try_grenade(p: Player) -> void:
+	_nade_cd = randf_range(12.0, 20.0)
+	var now := Time.get_ticks_msec()
+	if now - _last_nade_ms < 7000:
+		return
+	var target := last_known
+	var d := _flat(target - global_position).length()
+	if d < 8.0 or d > 30.0 or randf() > 0.6:
+		return
+	_last_nade_ms = now
+	var g := Grenade.new()
+	g.enemy_thrown = true
+	g.fuse = 3.0
+	Game.main.add_child(g)
+	var from := _eye() + (-global_transform.basis.z) * 0.6
+	g.global_position = from
+	var t := 1.4
+	var aim := target + Vector3(randf_range(-2.0, 2.0), 0.3, randf_range(-2.0, 2.0))
+	g.linear_velocity = (aim - from) / t + Vector3(0, 4.9 * t, 0)
+	Sfx.play("throw", global_position)
+	_face(target, 1.0, 50.0)

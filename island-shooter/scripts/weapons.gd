@@ -9,6 +9,8 @@ var cam: Camera3D
 var slots: Array[String] = ["knife", "pistol", "", ""]
 var ammo: Dictionary = {"pistol": {"mag": 12, "reserve": 36}}
 var grenades: int = 3
+var mods: Dictionary = {}
+var _suppressor_nodes: Dictionary = {}
 var cur: int = 1
 
 var cooldown: float = 0.0
@@ -64,7 +66,7 @@ func current_id() -> String:
 
 func current_def() -> Dictionary:
 	var id := current_id()
-	return WeaponDefs.DEFS[id] if id != "" else {}
+	return WeaponDefs.with_mods(id, mods) if id != "" else {}
 
 func info() -> Dictionary:
 	var id := current_id()
@@ -132,7 +134,7 @@ func add_grenades(n: int) -> bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"slots": slots, "ammo": ammo, "grenades": grenades, "cur": cur}
+	return {"slots": slots, "ammo": ammo, "grenades": grenades, "cur": cur, "mods": mods.keys()}
 
 func from_dict(d: Dictionary) -> void:
 	slots.clear()
@@ -142,7 +144,18 @@ func from_dict(d: Dictionary) -> void:
 	for k in d["ammo"]:
 		ammo[k] = {"mag": int(d["ammo"][k]["mag"]), "reserve": int(d["ammo"][k]["reserve"])}
 	grenades = int(d["grenades"])
+	mods = {}
+	for k in d.get("mods", []):
+		mods[str(k)] = true
 	_select(int(d["cur"]))
+
+func add_mod(mod: String) -> String:
+	if mods.has(mod):
+		return ""
+	mods[mod] = true
+	_show_model()
+	var m: Dictionary = WeaponDefs.MODS[mod]
+	return "Модуль: %s (%s)" % [m["name"], ", ".join(PackedStringArray(m["for"]).duplicate()).replace("pistol", "пістолет").replace("rifle", "автомат")]
 
 func _select(idx: int) -> void:
 	if idx < 0 or idx > 3 or slots[idx] == "":
@@ -167,6 +180,10 @@ func _show_model() -> void:
 	var model: Node3D = _models[id]
 	model.visible = true
 	_muzzle = model.get_node_or_null("Muzzle")
+	if _muzzle and mods.has("suppressor") and id in ["pistol", "rifle"] and not _suppressor_nodes.has(id):
+		var sup := WeaponDefs._vc(model, _muzzle.position + Vector3(0, 0, -0.09), 0.028, 0.18, Color(0.08, 0.08, 0.09))
+		_suppressor_nodes[id] = sup
+		_muzzle.position.z -= 0.18
 	if _muzzle:
 		for n in [_flash, _flash_light]:
 			if n.get_parent():
@@ -298,7 +315,7 @@ func _shoot() -> void:
 	if any_hit and Game.hud:
 		Game.hud.hit_marker(kill)
 	# feedback
-	_flash_t = 0.045
+	_flash_t = 0.0 if d.get("suppressed", false) else 0.045
 	_kick = 1.0 + d["kick"] * 0.25
 	var k := deg_to_rad(d["kick"]) * (0.5 if aiming else 1.0)
 	player.pitch += k
@@ -307,7 +324,7 @@ func _shoot() -> void:
 	player.shake(0.012 * d["kick"])
 	bloom = minf(bloom + 0.12 * d["kick"] * 0.35, 1.8)
 	Game.noise.emit(player.global_position, d["noise"], "shot")
-	Sfx.play("shot_" + id)
+	Sfx.play("shot_suppressed" if d.get("suppressed", false) else "shot_" + id)
 	if a["mag"] == 0 and a["reserve"] > 0:
 		start_reload()
 
@@ -343,6 +360,8 @@ func _trace(from: Vector3, dir: Vector3, rng: float, muzzle_pos: Vector3, dmg: f
 			if col.has_method("is_head_hit"):
 				head_hit = col.is_head_hit(end)
 			var mult := 2.6 if head_hit else 1.0
+			if head_hit and col.has_method("head_multiplier"):
+				mult = col.head_multiplier()
 			if head_hit:
 				Game.heads += 1
 			var r: Variant = col.take_hit(dmg * mult, end, dir, head_hit, wid)
