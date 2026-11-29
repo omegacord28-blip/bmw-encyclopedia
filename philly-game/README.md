@@ -17,7 +17,8 @@ No third-party game names, logos or assets.
 | 7 | Sound: engine (pitch-modulated), music, ambient hum (all synth) | done |
 | 8 | Extended missions: taxi service, multi-point delivery | done |
 | 9 | Police chase mission | done |
-| 10 | Carjacking, wanted level with AI police, animated pedestrians, car types, Ukrainian UI | **done (this commit)** |
+| 10 | Carjacking, wanted level with AI police, animated pedestrians, car types, Ukrainian UI | done |
+| 11 | Car damage / fire / explosions, player health and death, repair shops (respray), pharmacies, hospitals | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -157,6 +158,26 @@ Minimap: each mission type shows its color. When active, markers update to show 
 - **Red mission (escape)**: gives 3 stars; lose them within 3 min. Pay $500 + $3/s left.
 - **Pedestrians**: torso, head, swinging arms and legs (4 MultiMeshes), varied skin tones and clothes. They jump
   away from speeding cars in their path, flee from carjackings and crashes, and fall when hit.
+
+## Health, damage, services (stage 11)
+
+- **Car damage** (`Car`): every hard knock (velocity change > 2.5 m/s in one physics step) costs
+  `(dv - 2.5)^1.4 × 14` health (of 1000, scaled by mass). Below 45 % the engine weakens and smokes, below 15 %
+  it also shows flames; at 0 the car burns for 4 s and explodes (flash, sound, blast pushes and damages cars
+  within 9 m, hurts people within 8 m, knocks pedestrians down). Wrecks stay as charred shells and cannot be
+  entered. A burning car can be left at any speed.
+- **Player health** (100): hard crashes hurt the driver (`(dv - 9) × 4`), being hit by a moving car on foot
+  (`speed × 3.5` + knock-back), explosions. Red screen flash on every hit. At 0: *ВИ ЗАГИНУЛИ*, $100 hospital
+  bill, stars and the running mission are lost, you wake up at the nearest hospital.
+- **Places** (`ServiceManager`, from `services.osmc` = OSM `shop=car_repair`, `amenity=pharmacy|hospital|clinic`,
+  snapped to the nearest road; where none exists within 650 / 550 / 1400 m, one is added at a junction):
+  - *СТО* (cyan, drive in): repair $20-$250 by damage; with 1-2 stars and no cruiser seeing you for 1 s it also
+    resprays the car (+$100) and clears the stars. Not with 3+ stars.
+  - *Аптека* (green, walk in): +50 health for $20. *Лікарня* (red): full health for $50.
+- **Police AI**: drives straight at you only with a clear line of sight (rays see buildings on physics layer 1,
+  vehicles are on layer 2, the player on layer 3), otherwise follows the roads; brakes ahead of junctions for
+  the turn it will take; stops behind whatever already boxes you in. Being boxed in no longer counts as
+  ramming the police.
 
 ## Physics notes
 

@@ -2,15 +2,23 @@ class_name Car
 extends VehicleBody3D
 ## Drivable car. Forward is -Z. Main sets throttle / brake_in (0..1) and
 ## steer_in (-1 left .. +1 right) while `driven` is true.
+## Damage: every hard knock (sudden velocity change) costs health; below 45 % the
+## engine weakens and it smokes; at 0 it burns for BURN_TIME s, then explodes.
 
 const ENGINE_POWER := 1400.0     # N per wheel, 4 driven wheels
 const REVERSE_POWER := 800.0
 const MAX_SPEED := 30.0          # m/s (~108 km/h)
 const MAX_REVERSE := 8.0
 const MAX_STEER := 0.5           # rad
+const MAX_HEALTH := 1000.0
+const BURN_TIME := 4.0
 
 ## Emitted when the car hits another body hard (relative speed in m/s).
 signal crashed(other: Node, speed: float)
+## Any hard knock: `dv` = velocity change in one physics step (m/s). Used for driver injuries.
+signal impact(dv: float)
+signal caught_fire
+signal exploded(pos: Vector3)
 
 var throttle := 0.0
 var brake_in := 0.0
@@ -24,6 +32,17 @@ var _lights: Array[SpotLight3D] = []
 var _power_scale := 1.0
 var _prev_vel := Vector3.ZERO
 var light_bar: Node3D
+var health := MAX_HEALTH
+var burning := false
+var wrecked := false
+
+var _burn_t := 0.0
+var _skip_dv := 2
+var _parts: Array[MeshInstance3D] = []   # body boxes (repaint / char)
+var _smoke: CPUParticles3D
+var _fire: CPUParticles3D
+var _flash := OmniLight3D.new()
+var _boom := AudioStreamPlayer3D.new()
 
 
 func _init(type := CarModel.SEDAN, col: Color = CarModel.PALETTE[0]) -> void:
@@ -38,11 +57,26 @@ func _init(type := CarModel.SEDAN, col: Color = CarModel.PALETTE[0]) -> void:
 	angular_damp = 0.6
 	contact_monitor = true
 	max_contacts_reported = 4
+	collision_layer = CarModel.LAYER_VEHICLES
+	collision_mask = CarModel.LAYER_WORLD | CarModel.LAYER_VEHICLES | CarModel.LAYER_PLAYER
 	body_entered.connect(_on_body_entered)
 
 	CarModel.add_collision(self, type)
 	light_bar = CarModel.add_body(self, col, type)
+	for c in get_children():
+		if c is MeshInstance3D:
+			_parts.append(c)
 	var front := -CarModel.length(type) * 0.5
+	_smoke = _make_particles(false, Vector3(0, 1.0, front + 0.8))
+	_fire = _make_particles(true, Vector3(0, 0.95, front + 0.9))
+	_flash.light_color = Color(1.0, 0.6, 0.25)
+	_flash.omni_range = 20.0
+	_flash.light_energy = 0.0
+	_flash.position.y = 1.5
+	add_child(_flash)
+	_boom.unit_size = 25.0
+	_boom.max_distance = 400.0
+	add_child(_boom)
 	for x in [-0.65, 0.65]:
 		var l := SpotLight3D.new()
 		l.position = Vector3(x, 0.7, front)
@@ -88,6 +122,111 @@ func _on_body_entered(other: Node) -> void:
 		crashed.emit(other, rel.length())
 
 
+func _make_particles(fire: bool, pos: Vector3) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.position = pos
+	p.emitting = false
+	p.amount = 16 if fire else 22
+	p.lifetime = 0.7 if fire else 1.8
+	p.local_coords = false
+	p.direction = Vector3.UP
+	p.spread = 18.0
+	p.gravity = Vector3(0, 2.5 if fire else 1.2, 0)
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.6
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.2
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.4))
+	curve.add_point(Vector2(1, 1.0 if fire else 2.6))
+	p.scale_amount_curve = curve
+	var m := SphereMesh.new()
+	m.radius = 0.22 if fire else 0.32
+	m.height = m.radius * 2.0
+	m.radial_segments = 6
+	m.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	m.material = mat
+	p.mesh = m
+	var g := Gradient.new()
+	if fire:
+		g.set_color(0, Color(1.0, 0.85, 0.3, 0.95))
+		g.set_color(1, Color(0.9, 0.2, 0.05, 0.0))
+	else:
+		g.set_color(0, Color(0.55, 0.55, 0.55, 0.55))
+		g.set_color(1, Color(0.35, 0.35, 0.35, 0.0))
+	p.color_ramp = g
+	add_child(p)
+	return p
+
+
+## Body damage in health points. 0 -> on fire -> explodes after BURN_TIME.
+func take_damage(amount: float) -> void:
+	if wrecked or amount <= 0.0:
+		return
+	health = maxf(health - amount, 0.0)
+	_update_fx()
+	if health <= 0.0 and not burning:
+		burning = true
+		_burn_t = BURN_TIME
+		caught_fire.emit()
+
+
+func repair() -> void:
+	health = MAX_HEALTH
+	burning = false
+	wrecked = false
+	_skip_dv = 2
+	for part in _parts:
+		part.material_override = null
+	_update_fx()
+
+
+func repaint(col: Color) -> void:
+	for part in _parts:
+		var mat := (part.mesh as BoxMesh).material as StandardMaterial3D
+		if mat != null and mat.albedo_color.is_equal_approx(color):
+			mat.albedo_color = col
+	color = col
+
+
+## Call after teleporting the car or setting its velocity, so the jump is not taken as a crash.
+func reset_motion() -> void:
+	_skip_dv = 2
+
+
+func _update_fx() -> void:
+	_smoke.emitting = health < MAX_HEALTH * 0.45 or wrecked
+	_fire.emitting = (health < MAX_HEALTH * 0.15 or burning) and not wrecked
+	var g := _smoke.color_ramp
+	var dark := wrecked or health < MAX_HEALTH * 0.2
+	g.set_color(0, Color(0.12, 0.12, 0.12, 0.7) if dark else Color(0.55, 0.55, 0.55, 0.55))
+
+
+func _explode() -> void:
+	burning = false
+	wrecked = true
+	health = 0.0
+	driven = false
+	var char_mat := StandardMaterial3D.new()
+	char_mat.albedo_color = Color(0.09, 0.08, 0.08)
+	char_mat.roughness = 1.0
+	for part in _parts:
+		part.material_override = char_mat
+	_update_fx()
+	set_headlights(false)
+	apply_central_impulse(Vector3.UP * mass * 5.0)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * mass * 1.5)
+	_flash.light_energy = 12.0
+	create_tween().tween_property(_flash, "light_energy", 0.0, 0.9)
+	_boom.stream = AudioGenerator.explosion()
+	_boom.play()
+	exploded.emit(global_position)
+
+
 func set_headlights(on: bool) -> void:
 	for l in _lights:
 		l.visible = on
@@ -112,17 +251,29 @@ func _physics_process(delta: float) -> void:
 	var eng := 0.0
 	var brk := 0.0
 	var steer_target := 0.0
-	if driven:
+	if _skip_dv > 0:
+		_skip_dv -= 1
+	else:
+		var dv := (linear_velocity - _prev_vel).length()
+		if dv > 2.5:
+			impact.emit(dv)
+			take_damage(pow(dv - 2.5, 1.4) * 14.0 * sqrt(1300.0 / mass))
+	if burning:
+		_burn_t -= delta
+		if _burn_t <= 0.0:
+			_explode()
+	var hp := 0.45 + 0.55 * clampf(health / (MAX_HEALTH * 0.45), 0.0, 1.0)
+	if driven and not burning and not wrecked:
 		var grip := lerpf(1.0, 0.35, clampf(absf(fwd) / 25.0, 0.0, 1.0))
 		steer_target = -steer_in * MAX_STEER * grip   # +steering turns left in Godot
 		if brake_in > 0.05:
 			if fwd > 1.5:
 				brk = 25.0 * brake_in
 			elif fwd > -MAX_REVERSE:
-				eng = -REVERSE_POWER * brake_in * _power_scale
+				eng = -REVERSE_POWER * brake_in * _power_scale * hp
 		elif throttle > 0.05:
 			if fwd < MAX_SPEED:
-				eng = ENGINE_POWER * throttle * _power_scale
+				eng = ENGINE_POWER * throttle * _power_scale * hp
 		else:
 			brk = 1.5   # engine braking
 	else:
@@ -141,5 +292,6 @@ func _physics_process(delta: float) -> void:
 			global_transform = Transform3D(Basis(Vector3.UP, yaw), global_position + Vector3.UP * 1.5)
 			linear_velocity = Vector3.ZERO
 			angular_velocity = Vector3.ZERO
+			_skip_dv = 2
 	else:
 		_flip_time = 0.0

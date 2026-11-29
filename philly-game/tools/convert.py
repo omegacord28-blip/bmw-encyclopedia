@@ -9,6 +9,7 @@ and the files are exported to the APK as raw bytes):
     meta.osmc                   centre, bbox, chunk list, attribution
     streets.osmc                named street polylines (minimap, signposts)
     graph.osmc                  road graph for NPC traffic (nodes: id,x,z,signal group,stop; edges)
+    services.osmc               usable places: [{k: fuel|car_repair|pharmacy|hospital|clinic|police, n, x, z}]
     chunks/c_<cx>_<cz>.osmc     one file per 250x250 m chunk
 
 Coordinates: local metres, x = east, z = SOUTH (so -z is north, the Godot
@@ -50,12 +51,20 @@ NO_SIDEWALK = {"motorway", "motorway_link", "trunk", "trunk_link", "service",
 ROOF_MAP = {"gabled": "g", "gable": "g", "hipped": "h", "half-hipped": "h",
             "pyramidal": "h", "gambrel": "g", "mansard": "h", "saltbox": "g"}
 POI_AMENITY = {"fuel", "restaurant", "fast_food", "cafe", "bank", "pharmacy", "school",
-               "hospital", "police", "fire_station", "place_of_worship"}
+               "hospital", "clinic", "police", "fire_station", "place_of_worship"}
+# POI kinds the game turns into usable places (repair shop, pharmacy, hospital...): services.osmc
+SERVICE_KINDS = {"fuel", "car_repair", "pharmacy", "hospital", "clinic", "police"}
 
 _LEN_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*(m|ft|feet|')?\s*$", re.I)
 
 
 # ----------------------------------------------------------------- helpers
+def poi_kind(amenity, shop):
+    if amenity in POI_AMENITY:
+        return amenity
+    return "car_repair" if shop in ("car_repair", "tyres") else "shop"
+
+
 def parse_length(v):
     """'12', '12 m', '40 ft', "40'" -> metres, else None."""
     if v is None:
@@ -408,7 +417,7 @@ def convert(raw, bbox_arg=None):
             if len(ring) >= 3:
                 cx, cz = centroid(ring)
                 chunks[chunk_of(cx, cz)]["poi"].append(
-                    {"k": am if am in POI_AMENITY else "shop", "n": tg.get("name", ""),
+                    {"k": poi_kind(am, shop), "n": tg.get("name", ""),
                      "x": round(cx, 2), "z": round(cz, 2)})
                 stats["pois"] += 1
 
@@ -434,7 +443,7 @@ def convert(raw, bbox_arg=None):
         am, shop = tg.get("amenity"), tg.get("shop")
         if am in POI_AMENITY or shop:
             chunks[chunk_of(x, z)]["poi"].append(
-                {"k": am if am in POI_AMENITY else "shop", "n": tg.get("name", ""), "x": x, "z": z})
+                {"k": poi_kind(am, shop), "n": tg.get("name", ""), "x": x, "z": z})
             stats["pois"] += 1
 
     # signals within 35 m belong to one intersection ("group") -> one shared light cycle
@@ -487,6 +496,8 @@ def write_world(out_dir, meta, chunks, streets, graph):
         dump(os.path.join(cdir, f"c_{cx}_{cz}{EXT}"), {"cx": cx, "cz": cz, **data})
     dump(os.path.join(out_dir, "streets" + EXT), streets)
     dump(os.path.join(out_dir, "graph" + EXT), graph)
+    services = [p for data in chunks.values() for p in data["poi"] if p["k"] in SERVICE_KINDS]
+    dump(os.path.join(out_dir, "services" + EXT), sorted(services, key=lambda p: (p["k"], p["x"], p["z"])))
     dump(os.path.join(out_dir, "meta" + EXT), meta)
 
 

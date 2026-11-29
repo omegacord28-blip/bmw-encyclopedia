@@ -82,3 +82,27 @@ static func siren() -> AudioStreamWAV:
 		s[i] = (sin(ph) * 0.6 + sin(ph * 2.0) * 0.18 + sin(ph * 3.0) * 0.08) * 0.8
 	_siren = _to_wav(s)
 	return _siren
+
+
+static var _explosion: AudioStreamWAV
+
+## 1.4 s boom: low-passed noise burst with a fast attack and long exponential decay. Not looped.
+static func explosion() -> AudioStreamWAV:
+	if _explosion != null:
+		return _explosion
+	var n := int(RATE * 1.4)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var a := 0.0
+	var b := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		a = lerpf(a, rng.randf_range(-1.0, 1.0), 0.08)
+		b = lerpf(b, rng.randf_range(-1.0, 1.0), 0.5)
+		var env := exp(-t * 3.2) * minf(t / 0.004, 1.0)
+		s[i] = (a * 2.8 + b * 0.35 * exp(-t * 12.0)) * env
+	_explosion = _to_wav(s)
+	_explosion.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	return _explosion

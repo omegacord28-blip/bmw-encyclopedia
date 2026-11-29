@@ -351,6 +351,12 @@ func _start_police_chase() -> void:
 	toast.emit("ВТЕЧА! Відірвіться від поліції за %s" % _fmt(time_left))
 
 
+## Ends the running mission as failed (the player died...).
+func fail_active(message: String) -> void:
+	if state != State.IDLE:
+		_finish(false, 0, message)
+
+
 ## Takes up to `amount` dollars (fines). Returns what was actually taken.
 func charge(amount: int) -> int:
 	var taken := mini(amount, money)

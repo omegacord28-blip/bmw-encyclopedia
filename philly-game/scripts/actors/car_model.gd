@@ -4,6 +4,12 @@ extends RefCounted
 
 enum { SEDAN, HATCH, SUV, PICKUP, VAN, TAXI, POLICE }
 
+## Physics layers: 1 = ground and buildings, 2 = vehicles, 3 (value 4) = the player.
+## A ray with mask LAYER_WORLD sees walls but looks through cars.
+const LAYER_WORLD := 1
+const LAYER_VEHICLES := 2
+const LAYER_PLAYER := 4
+
 const PALETTE := [
 	Color(0.12, 0.28, 0.65), Color(0.75, 0.12, 0.12), Color(0.85, 0.85, 0.85),
 	Color(0.12, 0.12, 0.14), Color(0.55, 0.55, 0.6), Color(0.2, 0.42, 0.3),

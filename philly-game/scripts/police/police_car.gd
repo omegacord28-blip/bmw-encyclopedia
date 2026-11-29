@@ -19,9 +19,10 @@ var _anchor := Vector2.ZERO
 var _next_node := -1
 var _wps := PackedVector2Array()
 var _wp_i := 0
+var _corner_speed := TOP_SPEED   # safe speed at _next_node for the turn we will take there
 var _stuck := 0.0
 var _reverse := 0.0
-var _flash := 0.0
+var _lamp_phase := 0.0
 var _siren := AudioStreamPlayer3D.new()
 
 
@@ -29,7 +30,7 @@ func _init() -> void:
 	super(CarModel.POLICE, Color(0.06, 0.07, 0.1))
 	name = "PoliceCar"
 	driven = true
-	_flash = randf()
+	_lamp_phase = randf()
 
 
 func _ready() -> void:
@@ -52,9 +53,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _drive(delta: float) -> void:
-	_flash += delta * 2.6
-	CarModel.flash_bar(light_bar, _flash, chasing)
-	if not chasing or manager == null:
+	_lamp_phase += delta * 2.6
+	CarModel.flash_bar(light_bar, _lamp_phase, chasing and not wrecked and not burning)
+	if not chasing or manager == null or wrecked or burning:
 		if _siren.playing:
 			_siren.stop()
 		driven = false
@@ -75,7 +76,7 @@ func _drive(delta: float) -> void:
 	var tvel := manager.target_vel2()
 	var dist := pos.distance_to(tgt)
 	var aim: Vector2
-	if dist < RAM_RANGE:
+	if dist < RAM_RANGE and _clear_line(tgt):
 		aim = tgt + tvel * clampf(dist / 18.0, 0.0, 1.2)
 		_next_node = -1
 	else:
@@ -92,15 +93,21 @@ func _drive(delta: float) -> void:
 	steer_in = steer
 
 	var want := lerpf(TOP_SPEED, CORNER_SPEED, clampf(absf(steer) * 1.5, 0.0, 1.0))
+	if _next_node >= 0:
+		var to_node := pos.distance_to((manager.graph.nodes[_next_node] as RoadGraph.GNode).pos)
+		want = minf(want, sqrt(_corner_speed * _corner_speed + 2.0 * 5.0 * maxf(to_node - 6.0, 0.0)))
 	if dist < RAM_RANGE:
 		var tspeed := tvel.length()
 		if manager.target_on_foot:
 			want = clampf((dist - 5.0) * 0.8, 0.0, 12.0)
-		elif dist < 7.5:
-			want = 0.0                                   # box the target in, don't shove it
 		else:
-			want = clampf(tspeed + (dist - 8.0) * 0.6, 4.0, TOP_SPEED)
-	elif _blocked_ahead(fwd):
+			# brake smoothly to a stop ~7 m away (or behind whatever already boxes the target in)
+			var gap := dist - 7.0
+			var block := _blocker_ahead(fwd)
+			if block.x < INF and block.distance_to(tgt) < 12.0:
+				gap = minf(gap, pos.distance_to(block) - CarModel.length(car_type) * 0.5 - 3.0)
+			want = minf(tspeed + 4.0 if tspeed > 3.0 else TOP_SPEED, sqrt(2.0 * 4.0 * maxf(gap, 0.0)))
+	elif _blocker_ahead(fwd).x < INF:
 		steer_in = clampf(steer - 0.6, -1.0, 1.0)     # overtake on the left (oncoming lane)
 	if want < 0.5:
 		throttle = 0.0
@@ -108,9 +115,9 @@ func _drive(delta: float) -> void:
 	elif fwd < want:
 		throttle = 1.0
 		brake_in = 0.0
-	elif fwd > want + 3.0:
+	elif fwd > want + (0.5 if dist < RAM_RANGE else 3.0):
 		throttle = 0.0
-		brake_in = 0.7
+		brake_in = 1.0 if dist < RAM_RANGE else 0.7
 	else:
 		throttle = 0.25
 		brake_in = 0.0
@@ -125,13 +132,23 @@ func _drive(delta: float) -> void:
 		_next_node = -1
 
 
-## Something solid (a car in traffic) right in front of us?
-func _blocked_ahead(fwd: float) -> bool:
+## No building between us and `p` (cars do not count).
+func _clear_line(p: Vector2) -> bool:
+	var from := global_position + Vector3.UP * 1.0
+	var q := PhysicsRayQueryParameters3D.create(from, Vector3(p.x, from.y, p.y), CarModel.LAYER_WORLD)
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+## Where a car right in front of us is (xz), or Vector2(INF, INF) if the way is clear.
+func _blocker_ahead(fwd: float) -> Vector2:
 	var from := global_position + Vector3.UP * 0.8
 	var ahead := -global_transform.basis.z * clampf(6.0 + fwd * 0.8, 6.0, 20.0)
 	var q := PhysicsRayQueryParameters3D.create(from, from + ahead, 0xFFFFFFFF, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	return not hit.is_empty() and (hit["collider"] is NpcCar or hit["collider"] is Car)
+	if hit.is_empty() or not (hit["collider"] is NpcCar or hit["collider"] is Car):
+		return Vector2(INF, INF)
+	var p: Vector3 = hit["position"]
+	return Vector2(p.x, p.z)
 
 
 ## -1 (hard left) .. +1 (hard right) towards `aim`.
@@ -145,11 +162,13 @@ func _steer_toward(aim: Vector2) -> float:
 func _route_aim(pos: Vector2, tgt: Vector2) -> Vector2:
 	var g := manager.graph
 	if _next_node == -2:
-		# on the target's street: drive straight at it, replan if it gets away
+		# on the target's street: follow it up to the target, replan if the target gets away
 		if pos.distance_to(tgt) > 90.0:
 			_next_node = -1
 		else:
-			return tgt
+			while _wp_i < _wps.size() and pos.distance_to(_wps[_wp_i]) < 8.0:
+				_wp_i += 1
+			return _wps[_wp_i] if _wp_i < _wps.size() else tgt
 	if _next_node < 0 or not g.nodes.has(_next_node):
 		_next_node = _node_ahead(pos)
 		_wps = PackedVector2Array([(g.nodes[_next_node] as RoadGraph.GNode).pos])
@@ -181,9 +200,47 @@ func _node_ahead(pos: Vector2) -> int:
 	return best if best >= 0 else g.nearest_node(pos)
 
 
+## Cheapest way on from `node` (edge index and far node), not going back along `from_edge`.
+func _best_exit(node: RoadGraph.GNode, tgt: Vector2, from_edge: int) -> Vector2i:
+	var g := manager.graph
+	var best := Vector2i(-1, -1)
+	var best_cost := INF
+	for ei in node.edges:
+		if ei == from_edge and node.edges.size() > 1:
+			continue
+		var e := g.edges[ei]
+		var other := e.b if e.a == node.id else e.a
+		if other == node.id:
+			continue
+		var rest: float = manager.field.get(other, (g.nodes[other] as RoadGraph.GNode).pos.distance_to(tgt) * 1.4 + 2000.0)
+		if e.length + rest < best_cost:
+			best_cost = e.length + rest
+			best = Vector2i(ei, other)
+	return best
+
+
+## Direction of edge `ei` leaving node `from_id` (first segment).
+func _leave_dir(ei: int, from_id: int) -> Vector2:
+	var e := manager.graph.edges[ei]
+	var n := e.pts.size()
+	return (e.pts[1] - e.pts[0]).normalized() if e.a == from_id else (e.pts[n - 2] - e.pts[n - 1]).normalized()
+
+
 func _choose_next_edge(node: RoadGraph.GNode, tgt: Vector2) -> void:
 	var g := manager.graph
 	if node.edges.has(manager.target_edge):
+		var te := g.edges[manager.target_edge]
+		var tp := te.pts.duplicate()
+		if te.a != node.id:
+			tp.reverse()
+		_wps = PackedVector2Array()
+		for i in range(1, tp.size()):
+			var q := Geometry2D.get_closest_point_to_segment(tgt, tp[i - 1], tp[i])
+			if q.distance_to(tp[i]) > 0.5:
+				_wps.append(q)
+				break
+			_wps.append(tp[i])
+		_wp_i = 0
 		_next_node = -2
 		return
 	var field := manager.field
@@ -216,3 +273,13 @@ func _choose_next_edge(node: RoadGraph.GNode, tgt: Vector2) -> void:
 		_wps.append(pts[i] + Vector2(-t.y, t.x) * lane)
 	_wp_i = 0
 	_next_node = best_other
+	# how sharp is the turn after this edge? -> how fast we may arrive there
+	_corner_speed = 12.0
+	var nxt: RoadGraph.GNode = g.nodes[best_other]
+	if not nxt.edges.has(manager.target_edge):
+		var after := _best_exit(nxt, tgt, best_ei)
+		if after.x >= 0:
+			var d_in := -_leave_dir(best_ei, best_other)
+			var d_out := _leave_dir(after.x, best_other)
+			var ang := acos(clampf(d_in.dot(d_out), -1.0, 1.0))
+			_corner_speed = lerpf(TOP_SPEED, 6.0, clampf(ang / (PI * 0.5), 0.0, 1.0))

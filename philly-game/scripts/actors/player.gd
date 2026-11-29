@@ -7,8 +7,14 @@ const WALK_SPEED := 3.5
 const RUN_SPEED := 7.0
 const GRAVITY := 24.0
 
+signal hurt_taken(amount: float)
+signal died
+
+const MAX_HEALTH := 100.0
+
 var move_input := Vector2.ZERO
 var cam_yaw := 0.0
+var health := MAX_HEALTH
 
 var _shape: CollisionShape3D
 var _visual: Node3D
@@ -18,6 +24,8 @@ var _stride := 0.0
 
 func _init() -> void:
 	name = "Player"
+	collision_layer = CarModel.LAYER_PLAYER
+	collision_mask = CarModel.LAYER_WORLD | CarModel.LAYER_VEHICLES
 	_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
@@ -122,6 +130,21 @@ func _animate(delta: float, speed: float) -> void:
 	_limbs[2].rotation.x = -sw
 	_limbs[3].rotation.x = sw
 	_visual.position.y = absf(cos(_stride)) * 0.05 * amp
+
+
+## Lose health; `push` is added to the velocity (knock-back).
+func hurt(amount: float, push := Vector3.ZERO) -> void:
+	if health <= 0.0 or amount <= 0.0:
+		return
+	health = maxf(health - amount, 0.0)
+	velocity += push
+	hurt_taken.emit(amount)
+	if health <= 0.0:
+		died.emit()
+
+
+func heal(amount: float) -> void:
+	health = minf(health + amount, MAX_HEALTH)
 
 
 ## Yaw the character faces (same convention as the car's heading).

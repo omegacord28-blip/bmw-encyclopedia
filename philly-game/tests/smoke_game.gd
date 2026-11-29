@@ -47,6 +47,7 @@ func _initialize() -> void:
 	await _frames(180)
 	Input.action_release("move_forward")
 	_expect(c0.distance_to(c.global_position) > 8.0, "car drives (%.0f m)" % c0.distance_to(c.global_position))
+	_expect(c.health > Car.MAX_HEALTH * 0.97, "normal driving does no damage (%.0f)" % c.health)
 	_expect(main._sound.engine_player.playing, "engine sound plays while driving")
 
 	var nav: Navigator = main._navigator
@@ -129,6 +130,80 @@ func _initialize() -> void:
 		if busted[0]:
 			break
 	_expect(busted[0], "busted on foot")
+	await _frames(5)
+
+	# --- stage 11: health, damage, services
+	var services: ServiceManager = main._services
+	var kinds := {}
+	for pl in services.places:
+		kinds[pl["kind"]] = true
+	_expect(kinds.size() == 3, "repair shops, pharmacies and hospitals exist (%d places)" % services.places.size())
+	m.money = 1000
+	var hero: Player = main._player
+
+	# run over by traffic
+	var runner: NpcCar = traffic.npcs[0]
+	runner.speed = 10.0
+	hero.global_position = runner.global_position + Vector3(0, 0.3, 0)
+	var h0 := hero.health
+	main._hit_cd = 0.0
+	main._check_run_over()
+	_expect(hero.health < h0, "hit by a car on foot hurts (%.0f -> %.0f)" % [h0, hero.health])
+
+	# pharmacy heals for money
+	hero.health = 40.0
+	var ph: int = services.nearest(ServiceManager.PHARMACY, police.target_pos2())
+	var ph_pos: Vector2 = services.places[ph]["pos"]
+	main._loader.ensure_loaded_at(Vector3(ph_pos.x, 0, ph_pos.y))
+	hero.global_position = Vector3(ph_pos.x, 0.6, ph_pos.y)
+	await _frames(10)
+	_expect(hero.health >= 89.0 and m.money == 980, "pharmacy: +50 health for $20 (%.0f hp, $%d)" % [hero.health, m.money])
+
+	# crash damage + driver injury
+	main._enter(car)
+	car.repair()
+	car.linear_velocity = Vector3.ZERO
+	await _frames(3)
+	var hp0 := hero.health
+	car._prev_vel = -car.global_transform.basis.z * 18.0
+	await _frames(1)
+	_expect(car.health < Car.MAX_HEALTH * 0.7, "hard crash damages the car (%.0f)" % car.health)
+	_expect(hero.health < hp0, "hard crash hurts the driver (%.0f -> %.0f)" % [hp0, hero.health])
+
+	# repair shop: repair + respray clears 1 star when no cruiser sees you
+	police.set_stars(1)
+	for cop in police.cops:
+		cop.queue_free()
+	police.cops.clear()
+	police._spawn_timer = 999.0
+	police.since_seen = 5.0
+	var shop: int = services.nearest(ServiceManager.REPAIR, police.target_pos2())
+	var shop_pos: Vector2 = services.places[shop]["pos"]
+	var old_col := car.color
+	var money0 := m.money
+	main._loader.ensure_loaded_at(Vector3(shop_pos.x, 0, shop_pos.y))
+	car.global_position = Vector3(shop_pos.x, 0.8, shop_pos.y)
+	car.linear_velocity = Vector3.ZERO
+	car.reset_motion()
+	await _frames(10)
+	_expect(car.health > Car.MAX_HEALTH * 0.99, "repair shop fixes the car")
+	_expect(police.stars == 0 and not car.color.is_equal_approx(old_col), "respray: new colour, no stars")
+	_expect(m.money < money0, "repair is paid ($%d -> $%d)" % [money0, m.money])
+
+	# fire, explosion, death in the car -> hospital
+	var dead := [false]
+	hero.died.connect(func() -> void: dead[0] = true)
+	car.take_damage(5000.0)
+	_expect(car.burning, "a destroyed car burns")
+	await _frames(int(Car.BURN_TIME * 60.0) + 20)
+	_expect(car.wrecked, "then explodes")
+	_expect(dead[0], "staying inside an exploding car kills you")
+	_expect(main._state == 0 and hero.health >= Player.MAX_HEALTH - 0.1, "you wake up healthy, on foot")
+	var hosp: int = services.nearest(ServiceManager.HOSPITAL, police.target_pos2())
+	var at_h: float = police.target_pos2().distance_to(services.places[hosp]["pos"])
+	_expect(at_h < 3.0, "...at a hospital (%.1f m)" % at_h)
+	var tgt: Object = main._interact_target()
+	_expect(tgt != car, "a wrecked car cannot be entered")
 	_finish()
 
 

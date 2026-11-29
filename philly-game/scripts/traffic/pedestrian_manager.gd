@@ -100,6 +100,21 @@ func spawn_fleeing(pos: Vector2, from: Vector2) -> void:
 	peds.append(p)
 
 
+## Explosion: everyone within `radius` falls, everyone a bit farther runs.
+func knock_area(at: Vector2, radius: float) -> void:
+	for p in peds:
+		if p.state == DOWN:
+			continue
+		var away := p.pos - at
+		if away.length() < radius:
+			p.state = DOWN
+			p.timer = 14.0
+			p.vel = away.normalized() * 6.0
+			p.yaw = atan2(away.x, away.y)
+		elif away.length() < radius * 3.0:
+			_flee(p, at, 4.0)
+
+
 ## Everyone within `radius` of `at` runs away from it.
 func scare(at: Vector2, radius: float) -> void:
 	for p in peds:

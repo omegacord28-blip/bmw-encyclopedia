@@ -31,6 +31,8 @@ var _rng := RandomNumberGenerator.new()
 func _init(police := false) -> void:
 	name = "NpcCar"
 	_rng.randomize()
+	collision_layer = CarModel.LAYER_VEHICLES
+	collision_mask = CarModel.LAYER_WORLD | CarModel.LAYER_VEHICLES | CarModel.LAYER_PLAYER
 	car_type = CarModel.POLICE if police else CarModel.random_type(_rng)
 	color = CarModel.random_color(_rng, car_type)
 	CarModel.add_collision(self, car_type)

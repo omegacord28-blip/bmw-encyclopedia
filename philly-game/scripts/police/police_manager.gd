@@ -10,6 +10,7 @@ extends Node3D
 signal stars_changed(stars: int)
 signal busted
 signal evaded
+signal cop_exploded(pos: Vector3)
 
 const MAX_STARS := 5
 const COPS_FOR := [0, 2, 3, 4, 5, 6]
@@ -31,6 +32,7 @@ var field := {}            # node id -> metres to the target's nearest node
 var target_edge := -1      # road the target is on
 var unseen := 0.0
 var last_seen := Vector2.ZERO    # centre of the search area
+var since_seen := 0.0            # seconds since a cruiser last had you in sight
 var bust_time := 0.0
 
 var _field_timer := 0.0
@@ -112,7 +114,7 @@ func blips() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var blink := int(Time.get_ticks_msec() / 250) % 2 == 0
 	for c in cops:
-		if c.chasing:
+		if c.chasing and not c.wrecked:
 			out.append({"pos": c.pos2(), "color": Color(1, 0.15, 0.1) if blink else Color(0.2, 0.4, 1.0)})
 	return out
 
@@ -127,7 +129,8 @@ func _physics_process(delta: float) -> void:
 	for i in range(cops.size() - 1, -1, -1):
 		var c := cops[i]
 		var d := c.pos2().distance_to(tp)
-		if d > DESPAWN or c.global_position.y < -5.0 or (c.stuck_for > 8.0 and d > 50.0) or (stars == 0 and (c.idle_time > 25.0 or (c.idle_time > 4.0 and d > 70.0))):
+		if d > DESPAWN or c.global_position.y < -5.0 or (c.stuck_for > 8.0 and d > 12.0 and not c.wrecked) \
+				or (c.wrecked and c.idle_time > 25.0) or (stars == 0 and (c.idle_time > 25.0 or (c.idle_time > 4.0 and d > 70.0))):
 			c.queue_free()
 			cops.remove_at(i)
 	for c in cops:
@@ -144,18 +147,21 @@ func _physics_process(delta: float) -> void:
 		target_edge = _edge_near(n, tp)
 
 	_spawn_timer -= delta
-	if cops.size() < COPS_FOR[stars] and _spawn_timer <= 0.0:
+	if active_cops() < COPS_FOR[stars] and _spawn_timer <= 0.0:
 		_spawn_timer = 2.0
 		_dispatch(tp)
 
 	var seen := false
 	var close := false
 	for c in cops:
+		if c.wrecked or c.burning:
+			continue
 		var d := c.pos2().distance_to(tp)
 		if d < SIGHT:
 			seen = true
 		if d < (8.0 if target_on_foot else 9.0) and c.linear_velocity.length() < 4.0:
 			close = true
+	since_seen = 0.0 if seen else since_seen + delta
 	if seen:
 		unseen = 0.0
 		last_seen = tp
@@ -190,6 +196,14 @@ func _edge_near(n: int, p: Vector2) -> int:
 	return best
 
 
+func active_cops() -> int:
+	var n := 0
+	for c in cops:
+		if not c.wrecked and not c.burning:
+			n += 1
+	return n
+
+
 func _cop_near(at: Vector2, r: float) -> bool:
 	for c in cops:
 		if c.pos2().distance_to(at) < r:
@@ -207,7 +221,7 @@ func _join_patrols() -> void:
 		return
 	var tp := target_pos2()
 	for n: NpcCar in traffic.npcs.duplicate():
-		if n.is_police() and n.pos2().distance_to(tp) < 220.0 and cops.size() < COPS_FOR[stars]:
+		if n.is_police() and n.pos2().distance_to(tp) < 220.0 and active_cops() < COPS_FOR[stars]:
 			var f := n.forward2()
 			_add_cop(n.global_transform, Vector3(f.x, 0.0, f.y) * n.speed)
 			traffic.remove_npc(n)
@@ -257,4 +271,8 @@ func _add_cop(xf: Transform3D, vel: Vector3) -> void:
 	cop.transform = xf
 	add_child(cop)
 	cop.linear_velocity = vel
+	cop.reset_motion()
+	cop.exploded.connect(func(pos: Vector3) -> void:
+		report_crime("kill_cop", Vector2(pos.x, pos.z))
+		cop_exploded.emit(pos))
 	cops.append(cop)

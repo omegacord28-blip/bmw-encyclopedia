@@ -32,7 +32,7 @@ func _init(col := Color.WHITE, text := "", r := 5.0, h := 14.0) -> void:
 	_label.font_size = 96
 	_label.outline_size = 16
 	_label.modulate = col
-	_label.position.y = h + 2.0
+	_label.position.y = h + (2.0 if h > 1.0 else 3.0)
 	_label.no_depth_test = true
 	add_child(_label)
 

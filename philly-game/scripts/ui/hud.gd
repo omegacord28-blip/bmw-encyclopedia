@@ -18,6 +18,7 @@ var cam_btn := TouchButton.new("Камера", 46.0)
 var time_btn := TouchButton.new("+3 год", 40.0)
 var minimap := Minimap.new()
 var stars := StarsDisplay.new()
+var bars := HealthBars.new()
 
 var _info := Label.new()
 var _street := Label.new()
@@ -30,6 +31,7 @@ var _navigation := Label.new()
 var _toast := Label.new()
 var _toast_time := 0.0
 var _big := Label.new()
+var _flash := ColorRect.new()
 var _big_time := 0.0
 var _credits := Credits.new()
 var _credits_btn := Button.new()
@@ -37,8 +39,11 @@ var _in_car := false
 
 
 func _ready() -> void:
+	_flash.color = Color(0.85, 0.0, 0.0, 0.0)
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flash)
 	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn,
-			minimap, stars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits]:
+			minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits]:
 		add_child(c)
 	_style(_info, 22, 6)
 	_style(_street, 34, 8)
@@ -97,6 +102,8 @@ func _layout() -> void:
 	_mission.size = Vector2(s.x * 0.6, 34)
 	_mission.position = Vector2(s.x * 0.2, 96)
 	_money.position = Vector2(14, 342)
+	bars.position = Vector2(14, 386)
+	_flash.size = s
 	_navigation.size = Vector2(s.x * 0.6, 50)
 	_navigation.position = Vector2(s.x * 0.2, 136)
 	_toast.size = Vector2(s.x * 0.8, 50)
@@ -136,6 +143,11 @@ func toast(text: String, seconds := 3.5) -> void:
 	_toast_time = seconds
 
 
+## Red screen flash when the player gets hurt (stronger for bigger hits).
+func damage_flash(amount: float) -> void:
+	_flash.color.a = clampf(0.15 + amount / 120.0, 0.15, 0.55)
+
+
 ## Big centred message (BUSTED, ESCAPED...).
 func big_message(text: String, col: Color, seconds := 3.0) -> void:
 	_big.text = text
@@ -144,6 +156,8 @@ func big_message(text: String, col: Color, seconds := 3.0) -> void:
 
 
 func _process(delta: float) -> void:
+	if _flash.color.a > 0.0:
+		_flash.color.a = maxf(_flash.color.a - delta * 0.9, 0.0)
 	if _big_time > 0.0:
 		_big_time -= delta
 		if _big_time <= 0.0:

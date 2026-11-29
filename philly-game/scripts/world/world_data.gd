@@ -27,3 +27,8 @@ static func load_chunk(cx: int, cz: int) -> Dictionary:
 static func load_streets() -> Array:
 	var s: Variant = read_json(ROOT + "streets.osmc")
 	return s if s is Array else []
+
+
+static func load_services() -> Array:
+	var s: Variant = read_json(ROOT + "services.osmc")
+	return s if s is Array else []

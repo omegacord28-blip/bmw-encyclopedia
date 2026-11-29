@@ -23,6 +23,9 @@ var _traffic: TrafficManager
 var _peds: PedestrianManager
 var _mission: MissionManager
 var _police: PoliceManager
+var _services: ServiceManager
+var _last_place := -1
+var _hit_cd := 0.0
 var _daynight: DayNight
 var _navigator: Navigator
 var _sound: SoundManager
@@ -63,6 +66,8 @@ func _ready() -> void:
 
 	_player = Player.new()
 	add_child(_player)
+	_player.hurt_taken.connect(_hud.damage_flash)
+	_player.died.connect(_on_wasted)
 	_car = Car.new()
 	add_child(_car)
 	_register_car(_car)
@@ -95,6 +100,7 @@ func _ready() -> void:
 		_police.loader = _loader
 		_police.target = _player
 		_police.busted.connect(_on_busted)
+		_police.cop_exploded.connect(_on_explosion.bind(null))
 		_police.evaded.connect(func() -> void: _hud.big_message("ВИ ВІДІРВАЛИСЯ", Color(0.5, 1.0, 0.5), 2.5))
 		_mission = MissionManager.new()
 		_mission.name = "Missions"
@@ -104,6 +110,11 @@ func _ready() -> void:
 		_mission.toast.connect(_hud.toast)
 		_mission.money_changed.connect(_hud.set_money)
 		_mission.setup(_graph)
+		_services = ServiceManager.new()
+		_services.name = "Services"
+		add_child(_services)
+		_services.setup(_graph, WorldData.load_services())
+		_services.reference = _player
 	else:
 		push_warning("graph.osmc missing: no traffic. Re-run tools/convert.py")
 
@@ -147,6 +158,7 @@ func _reset_actors() -> void:
 	_car.global_transform = _spawn_car
 	_car.linear_velocity = Vector3.ZERO
 	_car.angular_velocity = Vector3.ZERO
+	_car.repair()
 	var side := _spawn_car.basis.x * 3.6
 	_player.set_active(true)
 	_player.global_position = _spawn_car.origin + side + Vector3(0, 0.3, 0)
@@ -161,6 +173,12 @@ func _reset_actors() -> void:
 func _register_car(car: Car) -> void:
 	_cars.append(car)
 	car.crashed.connect(_on_car_crash.bind(car))
+	car.impact.connect(_on_car_impact.bind(car))
+	car.caught_fire.connect(func() -> void:
+		if car == _car and _state == State.IN_CAR:
+			_hud.big_message("МАШИНА ГОРИТЬ!", Color(1.0, 0.55, 0.1), 2.0)
+			_hud.toast("Вийдіть, поки не вибухнула!", 3.0))
+	car.exploded.connect(_on_explosion.bind(car))
 	if _cars.size() > MAX_PARKED:
 		var far: Car = null
 		var far_d := -1.0
@@ -195,7 +213,7 @@ func _interact_target() -> Object:
 	var best_d := ENTER_DISTANCE
 	for c in _cars:
 		var d := c.global_position.distance_to(p)
-		if d < best_d:
+		if d < best_d and not c.wrecked and not c.burning:
 			best_d = d
 			best = c
 	if best == null and _traffic != null:
@@ -215,7 +233,7 @@ func _on_interact() -> void:
 		elif t is NpcCar:
 			_carjack(t)
 	else:
-		if _car.linear_velocity.length() > MAX_EXIT_SPEED:
+		if _car.linear_velocity.length() > MAX_EXIT_SPEED and not _car.burning and not _car.wrecked:
 			return
 		_state = State.ON_FOOT
 		_car.driven = false
@@ -247,6 +265,7 @@ func _carjack(npc: NpcCar) -> void:
 	car.transform = xf
 	add_child(car)
 	car.linear_velocity = Vector3(f.x, 0.0, f.y) * npc.speed
+	car.reset_motion()
 	var at := Vector2(xf.origin.x, xf.origin.z)
 	var door := xf.origin - xf.basis.x * (CarModel.width(npc.car_type) * 0.5 + 0.6)
 	var police := npc.is_police()
@@ -262,7 +281,12 @@ func _carjack(npc: NpcCar) -> void:
 func _on_car_crash(other: Node, speed: float, car: Car) -> void:
 	if _police == null or car != _car or _state != State.IN_CAR:
 		return
-	if other is PoliceCar or (other is NpcCar and (other as NpcCar).is_police()):
+	if not (other is PoliceCar or (other is NpcCar and (other as NpcCar).is_police())):
+		return
+	# only when you drive into them, not when a cruiser boxes you in
+	var mine := car._prev_vel.length()
+	var theirs := (other as RigidBody3D).linear_velocity.length() if other is RigidBody3D else (other as NpcCar).speed
+	if mine > 5.0 and mine > theirs:
 		_police.report_crime("ram_police", Vector2(car.global_position.x, car.global_position.z))
 
 
@@ -283,6 +307,150 @@ func _on_busted() -> void:
 	_reset_actors()
 	_hud.big_message("ЗААРЕШТОВАНО", Color(1.0, 0.25, 0.2), 3.0)
 	_hud.toast("Штраф: $%d" % taken, 3.5)
+
+
+## Driver injuries from hard knocks.
+func _on_car_impact(dv: float, car: Car) -> void:
+	if car == _car and _state == State.IN_CAR and dv > 9.0:
+		_player.hurt((dv - 9.0) * 4.0)
+
+
+## A car blew up at `pos` (`car` null for police cruisers).
+func _on_explosion(pos: Vector3, car: Car) -> void:
+	var p2 := Vector2(pos.x, pos.z)
+	if car != null and car == _car and _state == State.IN_CAR:
+		_player.hurt(Player.MAX_HEALTH * 2.0)
+	elif _state == State.ON_FOOT:
+		var d := _player.global_position.distance_to(pos)
+		if d < 8.0:
+			var away := (_player.global_position - pos).normalized()
+			_player.hurt(90.0 * (1.0 - d / 8.0), away * 9.0 + Vector3.UP * 4.0)
+	var bodies: Array[Car] = []
+	bodies.append_array(_cars)
+	if _police != null:
+		bodies.append_array(_police.cops)
+	for c in bodies:
+		var d := c.global_position.distance_to(pos)
+		if c != car and d < 9.0:
+			c.apply_central_impulse(((c.global_position - pos).normalized() + Vector3.UP * 0.6) * c.mass * 5.0 * (1.0 - d / 9.0))
+			c.take_damage(300.0 * (1.0 - d / 9.0))
+	if _peds != null:
+		_peds.knock_area(p2, 6.0)
+
+
+## On foot: a moving car (traffic, police, any parked car rolling) runs into the player.
+func _check_run_over() -> void:
+	if _hit_cd > 0.0:
+		return
+	var pp := _player.global_position
+	var movers: Array = []
+	for n in _traffic.npcs:
+		var f := n.forward2()
+		movers.append([n, Vector3(f.x, 0.0, f.y) * n.speed])
+	for c in _cars:
+		movers.append([c, c.linear_velocity])
+	if _police != null:
+		for c in _police.cops:
+			movers.append([c, c.linear_velocity])
+	for m in movers:
+		var body: Node3D = m[0]
+		var v: Vector3 = m[1]
+		if v.length() < 4.0 or body.global_position.distance_to(pp) > 6.0:
+			continue
+		var local := body.global_transform.affine_inverse() * pp
+		var t: int = body.car_type
+		if absf(local.x) < CarModel.width(t) * 0.5 + 0.45 and absf(local.z) < CarModel.length(t) * 0.5 + 0.45:
+			_hit_cd = 1.0
+			_player.hurt(v.length() * 3.5, v * 0.6 + Vector3.UP * 4.0)
+			return
+
+
+## Entering a repair shop (by car), pharmacy or hospital (on foot).
+func _check_services(at: Vector2) -> void:
+	var idx := _services.place_at(at, _state == State.IN_CAR)
+	if idx == _last_place:
+		return
+	_last_place = idx
+	if idx < 0 or _mission == null:
+		return
+	var kind: int = _services.places[idx]["kind"]
+	match kind:
+		ServiceManager.REPAIR:
+			_use_repair()
+		ServiceManager.PHARMACY:
+			_use_heal(_services.label(idx), 20, 50.0)
+		ServiceManager.HOSPITAL:
+			_use_heal(_services.label(idx), 50, Player.MAX_HEALTH)
+
+
+func _use_repair() -> void:
+	if _car.wrecked or _car.burning:
+		_hud.toast("Цю машину вже не врятувати", 2.5)
+		return
+	var dmg := 1.0 - _car.health / Car.MAX_HEALTH
+	var respray := _police.stars > 0 and _police.stars <= 2 and _police.since_seen > 1.0
+	if _police.stars >= 3:
+		_hud.toast("Забагато зірок — тут не перефарбують", 2.5)
+	if dmg < 0.01 and not respray:
+		_hud.toast("СТО: машина в порядку", 2.0)
+		return
+	var cost := (20 + int(dmg * 230.0) if dmg >= 0.01 else 0) + (100 if respray else 0)
+	if _mission.money < cost:
+		_hud.toast("Не вистачає грошей: потрібно $%d" % cost, 2.5)
+		return
+	_mission.charge(cost)
+	_car.repair()
+	if respray:
+		var col := _car.color
+		while col.is_equal_approx(_car.color):
+			col = CarModel.PALETTE[randi() % CarModel.PALETTE.size()]
+		_car.repaint(col)
+		_police.set_stars(0)
+		_hud.big_message("ПЕРЕФАРБОВАНО", Color(0.4, 0.9, 1.0), 2.0)
+		_hud.toast("Розшук знято. Ремонт і фарба: −$%d" % cost, 3.0)
+	else:
+		_hud.toast("Відремонтовано: −$%d" % cost, 2.5)
+
+
+func _use_heal(place: String, cost: int, amount: float) -> void:
+	if _player.health >= Player.MAX_HEALTH - 0.5:
+		_hud.toast("%s: ви здорові" % place, 2.0)
+		return
+	if _mission.money < cost:
+		_hud.toast("Не вистачає грошей: потрібно $%d" % cost, 2.5)
+		return
+	_mission.charge(cost)
+	_player.heal(amount)
+	_hud.toast("%s: лікування −$%d" % [place, cost], 2.5)
+
+
+## Health ran out: hospital bill, stars and mission gone, wake up at the nearest hospital.
+func _on_wasted() -> void:
+	var where := Vector2(_player.global_position.x, _player.global_position.z)
+	if _state == State.IN_CAR:
+		where = Vector2(_car.global_position.x, _car.global_position.z)
+		_car.driven = false
+	var bill := _mission.charge(100) if _mission != null else 0
+	if _mission != null:
+		_mission.fail_active("Ви загинули — місію провалено")
+	if _police != null:
+		_police.clear()
+	_player.heal(Player.MAX_HEALTH)
+	var h := _services.nearest(ServiceManager.HOSPITAL, where) if _services != null else -1
+	if h < 0:
+		_reset_actors()
+	else:
+		var pos: Vector2 = _services.places[h]["pos"]
+		_state = State.ON_FOOT
+		_player.set_active(true)
+		_player.global_position = Vector3(pos.x, 0.6, pos.y)
+		_player.velocity = Vector3.ZERO
+		_loader.target = _player
+		_loader.ensure_loaded_at(_player.global_position)
+		_cam.set_context(true)
+	_last_place = -2      # don't charge for the hospital you wake up in
+	_hud.big_message("ВИ ЗАГИНУЛИ", Color(0.85, 0.1, 0.1), 3.0)
+	_hud.toast("Рахунок з лікарні: $%d" % bill, 3.5)
 
 
 # ------------------------------------------------------------------ frame
@@ -312,6 +480,8 @@ func _process(delta: float) -> void:
 		var blips: Array[Dictionary] = _mission.blips() if _mission != null else []
 		if _police != null:
 			blips.append_array(_police.blips())
+		if _services != null:
+			blips.append_array(_services.blips(Vector2(act.global_position.x, act.global_position.z)))
 		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius, blips)
 		_hud.set_clock(_daynight.clock_text())
 
@@ -321,7 +491,8 @@ func _process(delta: float) -> void:
 	_hud_timer = 0.2
 	var active: Node3D = _player if _state == State.ON_FOOT else _car
 	var target := _interact_target() if _state == State.ON_FOOT else null
-	var can_exit := _car.linear_velocity.length() <= MAX_EXIT_SPEED
+	var can_exit := _car.linear_velocity.length() <= MAX_EXIT_SPEED or _car.burning or _car.wrecked
+	_hud.bars.set_values(_player.health / Player.MAX_HEALTH, _car.health / Car.MAX_HEALTH if _state == State.IN_CAR else -1.0)
 	_hud.set_context(_state == State.IN_CAR,
 		(_state == State.ON_FOOT and target != null) or (_state == State.IN_CAR and can_exit),
 		target is NpcCar)
@@ -357,6 +528,12 @@ func _physics_process(delta: float) -> void:
 		for c in _police.cops:
 			danger.append({"node": c, "by_player": false})
 		_peds.danger = danger
+	if _services != null:
+		_services.reference = a
+		_check_services(Vector2(a.global_position.x, a.global_position.z))
+	_hit_cd -= delta
+	if _state == State.ON_FOOT and _traffic != null:
+		_check_run_over()
 	if _state == State.ON_FOOT:
 		_player.move_input = move
 		_player.cam_yaw = _cam.yaw
