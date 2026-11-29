@@ -111,6 +111,8 @@ func masts_destroyed() -> int:
 func _update_side() -> void:
 	var n := masts_destroyed()
 	main.hud.side_text = "Радіомачти знищено: %d / 3%s" % [n, " — зв'язок бази перервано" if n >= 3 else ""]
+	if n >= 3:
+		Game.unlock("masts")
 	if n >= 3 and main.structures.director:
 		main.structures.director.waves_left = 0
 
@@ -194,6 +196,7 @@ func _process_m1(p: Player) -> void:
 
 func _victory() -> void:
 	finished = true
+	Game.unlock("escape" if Game.mission_id == 1 else "rescue")
 	main.hud.banner("ВДАЛОСЯ ВТЕКТИ!" if Game.mission_id == 1 else "РЕЙД УСПІШНИЙ!", 3.0)
 	Sfx.play("pickup")
 	await get_tree().create_timer(2.5).timeout

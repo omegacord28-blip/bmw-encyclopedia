@@ -54,6 +54,7 @@ func on_destroyed() -> void:
 	super.on_destroyed()
 	remove_from_group("enemy_boats")
 	Game.kills += 1
+	Game.unlock("jeep_kill")
 	if Game.hud:
 		Game.hud.message("Патрульний джип знищено!", 3.0)
 

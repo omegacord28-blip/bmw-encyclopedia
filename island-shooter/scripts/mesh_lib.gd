@@ -329,7 +329,7 @@ static func _collect(node: Node, acc: Transform3D, verts: PackedVector3Array, no
 		elif child is MeshInstance3D:
 			var mi := child as MeshInstance3D
 			var m := mi.material_override as StandardMaterial3D
-			var ok := m != null and not m.emission_enabled and (mi.mesh is BoxMesh or mi.mesh is PrismMesh or mi.mesh is CylinderMesh or mi.mesh is SphereMesh)
+			var ok := m != null and not m.emission_enabled and (mi.mesh is BoxMesh or mi.mesh is PrismMesh or mi.mesh is CylinderMesh or mi.mesh is SphereMesh or mi.mesh is CapsuleMesh)
 			if ok:
 				var acc2 := acc * mi.transform
 				var arr := mi.mesh.surface_get_arrays(0)

@@ -113,3 +113,33 @@ static func explosion(pos: Vector3, radius: float) -> void:
 		var d: float = Game.player.global_position.distance_to(pos)
 		if d < 40.0:
 			Game.player.shake(0.4 * (1.0 - d / 40.0))
+
+static var _decals: Array[Node3D] = []
+
+static func _decal(pos: Vector3, normal: Vector3, size: float, color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(size, size)
+	mi.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.7
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Game.main.add_child(mi)
+	var n := normal.normalized()
+	var up := Vector3.UP if absf(n.y) < 0.95 else Vector3.FORWARD
+	mi.look_at_from_position(pos + n * 0.015, pos + n, up)
+	mi.rotate_object_local(Vector3.FORWARD, randf() * TAU)
+	_decals.append(mi)
+	while _decals.size() > 48:
+		var old: Node3D = _decals.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+
+static func bullet_hole(pos: Vector3, normal: Vector3) -> void:
+	_decal(pos, normal, 0.13, Color(0.08, 0.07, 0.06, 0.85))
+
+static func blood_pool(pos: Vector3) -> void:
+	_decal(pos, Vector3.UP, randf_range(0.9, 1.4), Color(0.35, 0.02, 0.02, 0.8))

@@ -37,6 +37,8 @@ var kills: int = 0
 var pending_load: Dictionary = {}
 var mission_id: int = 1
 var records: Dictionary = {}       # mission id (string) -> best time in seconds
+var ach: Dictionary = {}           # unlocked achievement ids
+var ach_stats: Dictionary = {}     # lifetime counters
 var play_time: float = 0.0
 var cover_points: Array[Vector3] = []
 var poi: Dictionary = {}           # points of interest filled by Structures
@@ -65,6 +67,8 @@ func load_settings() -> void:
 	show_fps = cf.get_value("video", "show_fps", false)
 	weather = cf.get_value("video", "weather", true)
 	records = cf.get_value("progress", "records", {})
+	ach = cf.get_value("progress", "ach", {})
+	ach_stats = cf.get_value("progress", "ach_stats", {})
 
 func save_settings() -> void:
 	var cf := ConfigFile.new()
@@ -79,6 +83,8 @@ func save_settings() -> void:
 	cf.set_value("video", "show_fps", show_fps)
 	cf.set_value("video", "weather", weather)
 	cf.set_value("progress", "records", records)
+	cf.set_value("progress", "ach", ach)
+	cf.set_value("progress", "ach_stats", ach_stats)
 	cf.save(SETTINGS_PATH)
 	settings_changed.emit()
 
@@ -163,3 +169,31 @@ func record_text(mission: int) -> String:
 		return "ще не пройдено"
 	var s := float(records[key])
 	return "рекорд %d:%02d" % [int(s) / 60, int(s) % 60]
+
+func unlock(id: String) -> void:
+	if ach.has(id):
+		return
+	ach[id] = true
+	save_settings()
+	if hud:
+		hud.toast("ДОСЯГНЕННЯ: " + Achievements.title(id))
+	Sfx.play("pickup")
+
+func ach_event(kind: String) -> void:
+	ach_stats[kind] = int(ach_stats.get(kind, 0)) + 1
+	var n: int = ach_stats[kind]
+	match kind:
+		"kill":
+			unlock("first_blood")
+			if n >= 50:
+				unlock("veteran")
+		"knife_kill":
+			if n >= 5:
+				unlock("silent")
+		"barrel":
+			if n >= 10:
+				unlock("demolition")
+	if heads >= 5:
+		unlock("sniper")
+	if n % 5 == 0:
+		save_settings()

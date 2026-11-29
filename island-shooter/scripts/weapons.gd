@@ -316,6 +316,7 @@ func _shoot() -> void:
 		Game.hud.hit_marker(kill)
 	# feedback
 	_flash_t = 0.0 if d.get("suppressed", false) else 0.045
+	_eject_casing()
 	_kick = 1.0 + d["kick"] * 0.25
 	var k := deg_to_rad(d["kick"]) * (0.5 if aiming else 1.0)
 	player.pitch += k
@@ -369,6 +370,7 @@ func _trace(from: Vector3, dir: Vector3, rng: float, muzzle_pos: Vector3, dmg: f
 			Fx.impact(end, n, "blood" if col.is_in_group("enemies") else "metal")
 		else:
 			Fx.impact(end, n, "dirt")
+			Fx.bullet_hole(end, n)
 	Fx.tracer(muzzle_pos, end)
 	return result
 
@@ -435,3 +437,24 @@ func _animate(delta: float) -> void:
 		pos.x -= sw * 0.1
 	_view.position = pos
 	_view.rotation = rot
+
+func _eject_casing() -> void:
+	if current_id() == "knife" or _muzzle == null:
+		return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.012, 0.012, 0.035)
+	mi.mesh = bm
+	mi.material_override = MeshLib.mat(Color(0.85, 0.65, 0.25), 0.3)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Game.main.add_child(mi)
+	var b := cam.global_transform.basis
+	var at := _view.global_transform * Vector3(0.05, 0.05, -0.15)
+	var vel := b.x * randf_range(1.6, 2.4) + b.y * randf_range(1.2, 2.0) + player.velocity
+	var spin := Vector3(randf_range(-20, 20), randf_range(-20, 20), randf_range(-20, 20))
+	mi.global_position = at
+	var tw := mi.create_tween()
+	tw.tween_method(func(t: float):
+		mi.global_position = at + vel * t + Vector3(0, -6.0, 0) * t * t
+		mi.rotation = spin * t, 0.0, 0.6, 0.6)
+	tw.tween_callback(mi.queue_free)

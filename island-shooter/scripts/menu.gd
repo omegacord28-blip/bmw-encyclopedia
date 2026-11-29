@@ -38,6 +38,9 @@ func _ready() -> void:
 	var new_btn := UiTheme.button("Нова гра")
 	new_btn.pressed.connect(_choose_mission)
 	_root.add_child(new_btn)
+	var ach_btn := UiTheme.button("Досягнення (%d / %d)" % [Game.ach.size(), Achievements.LIST.size()])
+	ach_btn.pressed.connect(_open_achievements)
+	_root.add_child(ach_btn)
 	var set_btn := UiTheme.button("Налаштування")
 	set_btn.pressed.connect(_open_settings)
 	_root.add_child(set_btn)
@@ -70,6 +73,38 @@ func _open_settings() -> void:
 	_settings.closed.connect(func():
 		c.queue_free()
 		_root.visible = true)
+
+func _open_achievements() -> void:
+	_root.visible = false
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(820, minf(size.y - 30.0, 680.0))
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	c.add_child(sc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	var t := Label.new()
+	t.text = "ДОСЯГНЕННЯ  %d / %d" % [Game.ach.size(), Achievements.LIST.size()]
+	t.add_theme_font_size_override("font_size", 40)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	for a in Achievements.LIST:
+		var got: bool = Game.ach.has(a[0])
+		var l := Label.new()
+		l.text = ("[+]  " if got else "[  ]  ") + a[1] + "\n      " + a[2]
+		l.add_theme_font_size_override("font_size", 22)
+		l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35) if got else Color(0.8, 0.85, 0.9, 0.75))
+		v.add_child(l)
+	var back := UiTheme.button("Назад", 680)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func():
+		c.queue_free()
+		_root.visible = true)
+	v.add_child(back)
+	add_child(c)
 
 func _choose_mission() -> void:
 	_root.visible = false

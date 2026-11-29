@@ -58,6 +58,7 @@ var _flanker: bool = false
 
 var _body: Node3D
 var _legs: Array[Node3D] = []
+var _knees: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _gun: Node3D
 var _muzzle: Node3D
@@ -145,32 +146,51 @@ func _build_visual() -> void:
 	if _ext_model != null:
 		_body.add_child(_ext_model)
 	else:
+		var heavy := role == "heavy"
+		var boot := Color(0.12, 0.1, 0.08)
 		for sx in [-1.0, 1.0]:
 			var leg := Node3D.new()
-			leg.position = Vector3(sx * 0.12, 0.82, 0)
-			WeaponDefs._vb(leg, Vector3(0, -0.4, 0), Vector3(0.17, 0.82, 0.2), cloth)
+			leg.position = Vector3(sx * 0.12, 0.88, 0)
+			_part(leg, _caps(0.085, 0.5), Vector3(0, -0.22, 0), cloth)
 			MeshLib.bake(leg)
+			var knee := Node3D.new()
+			knee.position = Vector3(0, -0.44, 0)
+			_part(knee, _caps(0.075, 0.46), Vector3(0, -0.2, 0), cloth)
+			_part(knee, _box(Vector3(0.14, 0.1, 0.26)), Vector3(0, -0.41, -0.04), boot)
+			MeshLib.bake(knee)
+			leg.add_child(knee)
 			_body.add_child(leg)
 			_legs.append(leg)
+			_knees.append(knee)
 		var torso := Node3D.new()
 		_body.add_child(torso)
-		var heavy := role == "heavy"
-		WeaponDefs._vb(torso, Vector3(0, 1.14, 0), Vector3(0.62, 0.7, 0.4) if heavy else Vector3(0.5, 0.62, 0.28), vest)
-		WeaponDefs._vb(torso, Vector3(0, 1.45, 0.0), Vector3(0.14, 0.14, 0.14), skin)
+		var tw := 1.25 if heavy else 1.0
+		_part(torso, _caps(0.22 * tw, 0.72), Vector3(0, 1.17, 0), cloth, Vector3.ZERO, Vector3(1.0, 1.0, 0.72))
+		_part(torso, _box(Vector3(0.46, 0.42, 0.32) * Vector3(tw, 1.0, tw)), Vector3(0, 1.2, 0), vest)
+		for px in [-0.12, 0.0, 0.12]:
+			_part(torso, _box(Vector3(0.09, 0.11, 0.06)), Vector3(px * tw, 1.08, -0.17 * tw), vest.darkened(0.25))
+		_part(torso, _box(Vector3(0.34, 0.4, 0.16)), Vector3(0, 1.22, 0.22 * tw), vest.darkened(0.15))
+		_part(torso, _box(Vector3(0.44, 0.07, 0.3) * Vector3(tw, 1.0, tw)), Vector3(0, 0.9, 0), Color(0.12, 0.1, 0.08))
+		_part(torso, _cyl(0.06, 0.1), Vector3(0, 1.5, 0), skin)
+		_part(torso, _sph(0.125), Vector3(0, 1.64, 0), skin)
 		if heavy:
-			WeaponDefs._vb(torso, Vector3(0, 1.58, 0.0), Vector3(0.36, 0.26, 0.36), Color(0.15, 0.15, 0.16))
-			WeaponDefs._vb(torso, Vector3(0, 1.52, -0.17), Vector3(0.26, 0.06, 0.04), Color(0.2, 0.5, 0.6))
+			_part(torso, _sph(0.17), Vector3(0, 1.7, 0), Color(0.15, 0.15, 0.16), Vector3.ZERO, Vector3(1.0, 0.8, 1.0))
+			_part(torso, _box(Vector3(0.24, 0.07, 0.05)), Vector3(0, 1.64, -0.13), Color(0.2, 0.5, 0.6))
 		elif role == "officer":
-			WeaponDefs._vb(torso, Vector3(0, 1.58, 0.0), Vector3(0.3, 0.08, 0.3), Color(0.65, 0.08, 0.08))
+			_part(torso, _cyl(0.14, 0.06), Vector3(0.02, 1.75, 0), Color(0.65, 0.08, 0.08), Vector3(0, 0, 0.2))
+		elif role == "sniper":
+			_part(torso, _sph(0.15), Vector3(0, 1.69, 0), Color(0.22, 0.3, 0.16), Vector3.ZERO, Vector3(1.1, 0.6, 1.1))
 		else:
-			WeaponDefs._vb(torso, Vector3(0, 1.58, 0.0), Vector3(0.3, 0.12, 0.3), Color(0.1, 0.1, 0.1))
+			_part(torso, _sph(0.145), Vector3(0, 1.69, 0), Color(0.18, 0.2, 0.15), Vector3.ZERO, Vector3(1.0, 0.72, 1.05))
 		MeshLib.bake(torso)
 		for sx in [-1.0, 1.0]:
 			var arm := Node3D.new()
-			arm.position = Vector3(sx * 0.33, 1.40, 0)
-			WeaponDefs._vb(arm, Vector3(0, -0.25, 0), Vector3(0.12, 0.55, 0.12), cloth)
+			arm.position = Vector3(sx * 0.3 * tw, 1.42, 0)
+			_part(arm, _caps(0.07, 0.36), Vector3(0, -0.15, 0), cloth)
+			_part(arm, _caps(0.06, 0.34), Vector3(0, -0.43, 0), cloth.darkened(0.1))
+			_part(arm, _sph(0.06), Vector3(0, -0.62, 0), Color(0.2, 0.17, 0.14))
 			if sx < 0:
-				WeaponDefs._vb(arm, Vector3(0, -0.1, 0), Vector3(0.13, 0.1, 0.13), Color(0.75, 0.1, 0.1))
+				_part(arm, _cyl(0.075, 0.08), Vector3(0, -0.12, 0), Color(0.75, 0.1, 0.1))
 			MeshLib.bake(arm)
 			_body.add_child(arm)
 			_arms.append(arm)
@@ -189,6 +209,46 @@ func _build_visual() -> void:
 	_icon.no_depth_test = true
 	_icon.visible = false
 	add_child(_icon)
+
+# ------------------------------------------------------------------ mesh helpers
+func _part(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color, rot: Vector3 = Vector3.ZERO, scl: Vector3 = Vector3.ONE) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = MeshLib.mat(color, 0.85)
+	mi.position = pos
+	mi.rotation = rot
+	mi.scale = scl
+	parent.add_child(mi)
+
+static func _caps(r: float, h: float) -> CapsuleMesh:
+	var m := CapsuleMesh.new()
+	m.radius = r
+	m.height = h
+	m.radial_segments = 8
+	m.rings = 2
+	return m
+
+static func _box(size: Vector3) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = size
+	return m
+
+static func _cyl(r: float, h: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = r
+	m.bottom_radius = r
+	m.height = h
+	m.radial_segments = 8
+	m.rings = 1
+	return m
+
+static func _sph(r: float) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = r
+	m.height = r * 2.0
+	m.radial_segments = 10
+	m.rings = 5
+	return m
 
 # ------------------------------------------------------------------ helpers
 func _eye() -> Vector3:
@@ -390,6 +450,10 @@ func _process(delta: float) -> void:
 	if _legs.size() == 2:
 		_legs[0].rotation.x = sw
 		_legs[1].rotation.x = -sw
+		var amt := clampf(_speed_now / 3.0, 0.0, 1.0)
+		if _knees.size() == 2:
+			_knees[0].rotation.x = maxf(0.0, -cos(_anim)) * 0.9 * amt + (0.35 if _crouch else 0.0)
+			_knees[1].rotation.x = maxf(0.0, cos(_anim)) * 0.9 * amt + (0.35 if _crouch else 0.0)
 	var want := 1.0 if (state == S.COMBAT) else (0.4 if state == S.SUSPICIOUS or state == S.SEARCH else 0.0)
 	_aim_blend = lerpf(_aim_blend, want, 1.0 - exp(-8.0 * delta))
 	if _arms.size() == 2:
@@ -751,6 +815,9 @@ func _die(headshot: bool, _source: String) -> void:
 	alert_state = 0
 	Game.killed[uid] = true
 	Game.kills += 1
+	Game.ach_event("kill")
+	if _source == "knife":
+		Game.ach_event("knife_kill")
 	remove_from_group("enemies")
 	remove_from_group("damageable")
 	add_to_group("bodies")
@@ -765,8 +832,17 @@ func _die(headshot: bool, _source: String) -> void:
 	if Game.hud:
 		Game.hud.message("Ліквідовано" + (" (постріл у голову)" if headshot else ""), 1.8)
 	var tw := create_tween()
-	tw.tween_property(_body, "rotation:x", -PI * 0.5, 0.45).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(_body, "position:y", 0.2, 0.45)
+	var fall := randi() % 3
+	if fall == 0:
+		tw.tween_property(_body, "rotation:x", -PI * 0.5, 0.45).set_ease(Tween.EASE_IN)
+	elif fall == 1:
+		tw.tween_property(_body, "rotation:x", PI * 0.48, 0.5).set_ease(Tween.EASE_IN)
+	else:
+		tw.tween_property(_body, "rotation:z", PI * 0.5 * (1.0 if randf() < 0.5 else -1.0), 0.5).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(_body, "position:y", 0.15, 0.45)
+	for k in _knees:
+		tw.parallel().tween_property(k, "rotation:x", randf_range(0.2, 1.0), 0.4)
+	Fx.blood_pool(global_position + Vector3(0, 0.03, 0))
 	# drops
 	var pos := global_position + Vector3(0.5, 0.0, 0.3)
 	pos.y = _w.get_height(pos.x, pos.z)

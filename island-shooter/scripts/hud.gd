@@ -24,6 +24,8 @@ var prompt: String = ""
 var fps_on: bool = true
 var map_open: bool = false
 var side_text: String = ""
+var _toast_text: String = ""
+var _toast_t: float = 0.0
 
 func _ready() -> void:
 	Game.hud = self
@@ -45,6 +47,10 @@ func _ready() -> void:
 	add_child(touch)
 
 # ---------------------------------------------------------------- public API
+func toast(text: String) -> void:
+	_toast_text = text
+	_toast_t = 4.0
+
 func message(text: String, t: float = 3.0) -> void:
 	_messages.append({"text": text, "t": t})
 	if _messages.size() > 4:
@@ -74,6 +80,7 @@ func _process(delta: float) -> void:
 	if Ctl.take("map"):
 		map_open = not map_open
 	_hit_t = maxf(0.0, _hit_t - delta)
+	_toast_t = maxf(0.0, _toast_t - delta)
 	_dmg_flash = maxf(0.0, _dmg_flash - delta * 1.2)
 	_banner_t = maxf(0.0, _banner_t - delta)
 	for m in _messages:
@@ -153,6 +160,13 @@ func _on_draw() -> void:
 		var frac: float = p.breath / 45.0
 		canvas.draw_rect(Rect2(c.x - 100, sz.y * 0.72, 200, 10), Color(0, 0, 0, 0.5))
 		canvas.draw_rect(Rect2(c.x - 100, sz.y * 0.72, 200.0 * frac, 10), Color(0.5, 0.85, 1.0, 0.9))
+	if _toast_t > 0.0:
+		var ta := clampf(_toast_t, 0.0, 1.0)
+		var tw := 440.0
+		var tr := Rect2(sz.x * 0.5 - tw * 0.5, sz.y * 0.16, tw, 46)
+		canvas.draw_rect(tr, Color(0.1, 0.08, 0.02, 0.8 * ta))
+		canvas.draw_rect(tr, Color(1.0, 0.8, 0.25, ta), false, 3.0)
+		_txt(Vector2(tr.position.x, tr.position.y + 31), _toast_text, 20, Color(1.0, 0.88, 0.4, ta), HORIZONTAL_ALIGNMENT_CENTER, tw)
 	if Game.show_fps:
 		_txt(Vector2(sz.x - 90, sz.y - 10), "FPS %d" % Engine.get_frames_per_second(), 13, Color(1, 1, 1, 0.6))
 

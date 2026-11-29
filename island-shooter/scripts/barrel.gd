@@ -32,6 +32,7 @@ func take_hit(dmg: float, _p: Vector3, _d: Vector3, _h: bool, src: String) -> in
 	return 1
 
 func _explode() -> void:
+	Game.ach_event("barrel")
 	if not is_inside_tree():
 		return
 	Game.explosion_damage(global_position + Vector3(0, 0.6, 0), 7.5, 130.0, "barrel")
