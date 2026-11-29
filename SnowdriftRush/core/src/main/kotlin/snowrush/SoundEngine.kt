@@ -37,6 +37,7 @@ class SoundEngine {
     @Volatile var slide = 0f            // 0..1 skid hiss
     @Volatile var ice = false           // brighter, ringing skid on ice
     @Volatile var ambient = false       // wind in the trees
+    @Volatile var windMul = 1f
 
     private val fx = ConcurrentLinkedQueue<Fx>()
     private val active = ArrayList<Fx>()
@@ -180,7 +181,7 @@ class SoundEngine {
             // wind: slow gusts of low-passed noise
             windT += dt
             val gust = 0.5f + 0.5f * sin(windT * 0.35f) * sin(windT * 0.13f + 1f)
-            windG += ((if (ambient && enabled) 0.03f + 0.05f * gust else 0f) - windG) * 0.0003f
+            windG += ((if (ambient && enabled) (0.03f + 0.05f * gust) * windMul else 0f) - windG) * 0.0003f
             windLp += (noise - windLp) * 0.03f
             s += windLp * windG * 5f
             buf[i] = s

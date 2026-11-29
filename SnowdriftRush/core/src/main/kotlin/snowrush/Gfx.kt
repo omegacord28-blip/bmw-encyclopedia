@@ -41,6 +41,13 @@ enum class TimeOfDay(
         0.9992f, 0.9998f, 1f, floatArrayOf(0.12f, 0.16f, 0.3f), true),
 }
 
+/** Weather presets: fog thickness, snowfall, wind and cloud cover. */
+enum class Weather(val label: String, val fogMul: Float, val flakeMul: Float, val flakeSpeed: Float, val wind: Float, val cover: Float) {
+    CLEAR("ЯСНО", 0.8f, 0f, 1f, 0.5f, 0.0f),
+    SNOW("СНІГОПАД", 1.3f, 1f, 1f, 1f, 0.35f),
+    STORM("ЗАВІРЮХА", 3.4f, 2.1f, 2.6f, 3f, 0.92f),
+}
+
 object Shaders {
     // ------------------------------------------------------------------------------------------------
     // Main lit shader: per-pixel lighting, snow glitter, reflective ice, PCF sun shadows, scattering fog
@@ -279,6 +286,7 @@ uniform vec3 u_disc;
 uniform vec2 u_discCut;
 uniform float u_stars;
 uniform vec3 u_cloud;
+uniform float u_cover;
 
 float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -315,7 +323,7 @@ void main() {
     if (h > 0.01) {
         vec2 p = d.xz / (h + 0.28) * 1.4 + vec2(u_time * 0.006, u_time * 0.002);
         float n = fbm(p);
-        float cl = smoothstep(0.50, 0.78, n) * smoothstep(0.01, 0.22, h);
+        float cl = smoothstep(0.50 - u_cover * 0.48, 0.78 - u_cover * 0.42, n) * smoothstep(0.01 - u_cover * 0.2, 0.22, h);
         float n2 = fbm(p + u_sunDir.xz * 0.12);
         float lit = clamp(0.55 + (n - n2) * 3.0, 0.0, 1.0);
         vec3 shade = vec3(0.50, 0.58, 0.74) * u_cloud;
@@ -324,8 +332,10 @@ void main() {
         cc += u_glow * pow(sd, 10.0) * 0.5 * u_cloud;
         c = mix(c, cc, cl * 0.9);
     }
-    float disc = smoothstep(u_discCut.x, u_discCut.y, sd);
+    float disc = smoothstep(u_discCut.x, u_discCut.y, sd) * (1.0 - u_cover * 0.9);
     c = mix(c, u_disc, disc);
+    float g = dot(c, vec3(0.3, 0.5, 0.2));
+    c = mix(c, vec3(g) * 0.92, u_cover * 0.55);
     c = aces(c * u_exposure);
     c = pow(c, vec3(1.0 / 2.2));
     gl_FragColor = vec4(c, 1.0);

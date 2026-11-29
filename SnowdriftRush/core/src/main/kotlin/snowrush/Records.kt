@@ -31,6 +31,12 @@ class Settings(private val prefs: Preferences) {
     var buttonSize: Int
         get() = prefs.getInteger("buttonSize", 1)
         set(v) { prefs.putInteger("buttonSize", v); prefs.flush() }
+    var weather: Int
+        get() = prefs.getInteger("weather", 1)
+        set(v) { prefs.putInteger("weather", v); prefs.flush() }
+    var color: Int
+        get() = prefs.getInteger("color", 0)
+        set(v) { prefs.putInteger("color", v); prefs.flush() }
     var vehicle: Int
         get() = prefs.getInteger("vehicle", 0)
         set(v) { prefs.putInteger("vehicle", v); prefs.flush() }
@@ -70,6 +76,9 @@ class Records(private val prefs: Preferences, private val id: String = "") {
         prefs.putString(k("ghostData"), g.encode()); prefs.putFloat(k("ghostTime"), lapTime); prefs.flush()
     }
 
+    var podiums: Int
+        get() = prefs.getInteger(k("podiums"), 0)
+        set(v) { prefs.putInteger(k("podiums"), v); prefs.flush() }
     var champs: Int
         get() = prefs.getInteger(k("champs"), 0)
         set(v) { prefs.putInteger(k("champs"), v); prefs.flush() }

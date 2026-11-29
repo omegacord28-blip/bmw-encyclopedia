@@ -169,6 +169,12 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
         forkS1 = if (def.forkU != null) def.forkU[1] * length else -1f
         patches = def.patches
 
+        def.lake?.let { lk ->
+            val ls = lk[0] * length
+            lakeX = xAt(ls, lk[1]); lakeZ = zAt(ls, lk[1]); lakeR = lk[2]
+            lakeLevel = rawNoise(lakeX, lakeZ) - 0.3f
+        }
+
         // 4. terrain under the centre line follows the global noise field, lightly smoothed
         val raw = FloatArray(n) { terrainNoise(cx[it], cz[it]) }
         baseH = FloatArray(n)
@@ -207,12 +213,14 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
             val s0 = u * length
             if (ramps.any { s0 > it.s0 - 20f && s0 < it.sEnd + 10f } || (s0 > forkS0 - 20f && s0 < forkS1 + 20f)) { side = -side; continue }
             val d = side * (halfWidth(s0) + 17f)
+            if (lakeW(xAt(s0, d), zAt(s0, d)) > 0f) { side = -side; continue }
             cabins.add(Cabin(xAt(s0, d), zAt(s0, d)))
             side = -side
         }
     }
 
     private fun addTree(t: TreeSpot) {
+        if (lakeR > 0f && lakeW(t.x, t.z) > 0f) return
         for (c in cabins) { val dx = t.x - c.x; val dz = t.z - c.z; if (dx * dx + dz * dz < 100f) return }
         trees.add(t)
         treeGrid.getOrPut(gridKey(t.x, t.z)) { ArrayList() }.add(t)
@@ -335,7 +343,26 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
     fun wallDist(s: Float) = halfWidth(s) + 55f
 
     // ---- terrain --------------------------------------------------------------------------
-    fun terrainNoise(x: Float, z: Float): Float =
+    // ---- frozen lake ----
+    var lakeX = 0f; private set
+    var lakeZ = 0f; private set
+    var lakeR = 0f; private set
+    private var lakeLevel = 0f
+
+    /** 0 outside the lake, 1 on the flat ice (smooth shore band of 25 m). */
+    fun lakeW(x: Float, z: Float): Float {
+        if (lakeR <= 0f) return 0f
+        val dx = x - lakeX; val dz = z - lakeZ
+        return smooth((lakeR - sqrt(dx * dx + dz * dz)) / 25f)
+    }
+
+    fun terrainNoise(x: Float, z: Float): Float {
+        val h = rawNoise(x, z)
+        val w = lakeW(x, z)
+        return if (w > 0f) h + (lakeLevel - h) * w else h
+    }
+
+    private fun rawNoise(x: Float, z: Float): Float =
         def.noiseAmp * (6.3f * sin(x * 0.0125f + 1.3f + def.noisePhase) * sin(z * 0.0105f + 1.9f) +
             3.5f * sin(x * 0.027f + z * 0.021f + 2.0f - def.noisePhase) +
             1.5f * sin(x * 0.052f - z * 0.047f + 0.7f)) + 6f
@@ -377,7 +404,7 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
                 }
             }
         }
-        if (ad > hw) h += 1.4f * smooth((ad - hw - 1f) / 14f)
+        if (ad > hw) h += 1.4f * smooth((ad - hw - 1f) / 14f) * (if (lakeR > 0f) 1f - lakeW(xAt(w, d), zAt(w, d)) else 1f)
         return h
     }
 
@@ -388,7 +415,7 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
         val k = 1f - smooth((pos.dist - hw - ROW_PAD) / (BLEND_END - ROW_PAD))
         val road = roadHeight(pos.s, pos.d)
         if (k >= 1f) return road
-        val far = terrainNoise(x, z) + dunes(x, z) * smooth((pos.dist - hw - 9f) / 14f)
+        val far = terrainNoise(x, z) + dunes(x, z) * smooth((pos.dist - hw - 9f) / 14f) * (1f - lakeW(x, z))
         // blend with the noise field; the road height already contains the bank
         return far + (road - far) * k
     }
@@ -400,6 +427,7 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
     fun surfaceAt(s: Float, d: Float): Surface {
         val w = wrap(s)
         val hw = halfWidth(w)
+        if (lakeR > 0f && lakeW(xAt(w, d), zAt(w, d)) > 0.6f) return Surface.ICE
         if (abs(d) > hw) return Surface.DEEP
         val env = forkEnv(w)
         val iw = islandHalf(w)

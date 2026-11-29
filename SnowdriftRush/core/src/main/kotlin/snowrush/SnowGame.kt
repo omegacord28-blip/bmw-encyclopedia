@@ -40,6 +40,9 @@ class SnowGame : ApplicationListener, RaceEvents {
         val GREY = Color(0.75f, 0.8f, 0.9f, 1f)
         val PANEL = Color(0.04f, 0.09f, 0.18f, 0.78f)
         val PANEL_HI = Color(0.12f, 0.3f, 0.55f, 0.9f)
+        /** Body colours for the player's machine. The first three are free, each podium unlocks the next. */
+        val PALETTE = intArrayOf(0xE8401C, 0x2C6BE0, 0x2FA84F, 0xE8C21C, 0x8A3FD0, 0x111318, 0xFF4FA3, 0x00C2C7, 0xE8E8F0, 0xB08D57)
+        val PALETTE_NAMES = arrayOf("ПОМАРАНЧЕВИЙ", "СИНІЙ", "ЗЕЛЕНИЙ", "ЖОВТИЙ", "ФІОЛЕТОВИЙ", "ЧОРНИЙ", "РОЖЕВИЙ", "БІРЮЗОВИЙ", "БІЛИЙ", "ЗОЛОТИЙ")
     }
 
     // ---- services ----
@@ -83,6 +86,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     private val champTracks = intArrayOf(0, 1, 2)
     private val POINTS = intArrayOf(10, 8, 6, 4, 3, 2)
     private var afterLoad = Screen.MENU
+    private var unlockMsg: String? = null
 
     // ---- test hooks (used by the desktop screenshot runner) ----
     var debugAutopilot = false
@@ -111,6 +115,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         }
         r.ghost = Ghost(1, a)
     }
+    fun debugSetWeather(v: Int) { settings.weather = v; renderer.weather = Weather.values()[v] }
     fun debugSetVehicle(v: Int) { settings.vehicle = v }
     fun debugSetQuality(q: Int) { settings.quality = q }
     fun debugTeleport(s: Float, d: Float, speed: Float) {
@@ -152,6 +157,8 @@ class SnowGame : ApplicationListener, RaceEvents {
         renderer = Renderer(track, settings)
         renderer.create()
         renderer.tod = TimeOfDay.values()[settings.tod.coerceIn(0, 2)]
+        renderer.weather = Weather.values()[settings.weather.coerceIn(0, 2)]
+        renderer.setPlayerColor(PALETTE[settings.color.coerceIn(0, PALETTE.size - 1)])
         font = PixelFont().also { it.build() }
         batch = SpriteBatch()
         sound = SoundEngine().also { it.start() }
@@ -255,12 +262,18 @@ class SnowGame : ApplicationListener, RaceEvents {
         )
     }
 
+    private val unlockedColors get() = (3 + recs[0].podiums).coerceAtMost(PALETTE.size)
+
     private fun buildTracks() {
         screen = Screen.TRACKS
         menuButtons = ArrayList()
         for (i in TrackDefs.ALL.indices) menuButtons.add(MenuButton({ TrackDefs.ALL[i].name }) { chooseTrack(i) })
         menuButtons.add(MenuButton({ Vehicle.values()[settings.vehicle.coerceIn(0, 1)].label }) {
             settings.vehicle = (settings.vehicle + 1) % Vehicle.values().size; sound.click()
+        })
+        menuButtons.add(MenuButton({ "КОЛІР" }) {
+            settings.color = (settings.color + 1) % unlockedColors; sound.click()
+            renderer.setPlayerColor(PALETTE[settings.color])
         })
         menuButtons.add(MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() })
     }
@@ -281,6 +294,9 @@ class SnowGame : ApplicationListener, RaceEvents {
             },
             MenuButton({ "ЧАС ДОБИ: " + TimeOfDay.values()[settings.tod.coerceIn(0, 2)].label }) {
                 settings.tod = (settings.tod + 1) % 3; renderer.tod = TimeOfDay.values()[settings.tod]; sound.click()
+            },
+            MenuButton({ "ПОГОДА: " + Weather.values()[settings.weather.coerceIn(0, 2)].label }) {
+                settings.weather = (settings.weather + 1) % 3; renderer.weather = Weather.values()[settings.weather]; sound.click()
             },
             MenuButton({ "СКЛАДНІСТЬ: " + arrayOf("ЛЕГКО", "ЗВИЧАЙНО", "СКЛАДНО")[settings.difficulty.coerceIn(0, 2)] }) {
                 settings.difficulty = (settings.difficulty + 1) % 3; sound.click()
@@ -344,22 +360,25 @@ class SnowGame : ApplicationListener, RaceEvents {
             }
             Screen.TRACKS -> {
                 font.drawShadow(batch, "ОБЕРІТЬ ТРАСУ", sw / 2f - font.width("ОБЕРІТЬ ТРАСУ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
-                val ch = sh * 0.155f
-                var y = sh * 0.82f
+                // 2 x 2 grid of tracks, then vehicle + colour, back button at the bottom
                 val nt = TrackDefs.ALL.size
+                val gap = sh * 0.025f
+                val cw = min(sh * 0.9f, (sw - gap * 3f) / 2f)
+                val ch = sh * 0.19f
+                val left = (sw - (cw * 2f + gap)) / 2f
                 for ((i, b) in menuButtons.withIndex()) {
-                    b.w = sh * 0.95f; b.x = (sw - b.w) / 2f
                     when {
-                        i < nt -> { b.h = ch; b.y = y - ch; y -= ch + sh * 0.018f }
-                        i == nt -> { b.h = sh * 0.11f; b.y = y - b.h - sh * 0.01f }
-                        else -> { b.h = sh * 0.085f; b.y = sh * 0.025f }
+                        i < nt -> { val row = i / 2; val col = i % 2; b.w = cw; b.h = ch; b.x = left + col * (cw + gap); b.y = sh * 0.82f - (row + 1) * ch - row * gap }
+                        i == nt -> { b.w = cw; b.h = sh * 0.12f; b.x = left; b.y = sh * 0.82f - 2f * ch - gap * 2f - b.h }
+                        i == nt + 1 -> { b.w = cw; b.h = sh * 0.12f; b.x = left + cw + gap; b.y = sh * 0.82f - 2f * ch - gap * 2f - b.h }
+                        else -> { b.w = sh * 0.5f; b.h = sh * 0.085f; b.x = (sw - b.w) / 2f; b.y = sh * 0.025f }
                     }
                 }
             }
             Screen.SETTINGS -> {
                 font.drawShadow(batch, "НАЛАШТУВАННЯ", sw / 2f - font.width("НАЛАШТУВАННЯ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
                 // two columns of options, back button centred at the bottom
-                val bw = min(sh * 0.82f, sw * 0.44f); val bh = sh * 0.105f; val gap = sh * 0.025f
+                val bw = min(sh * 0.82f, sw * 0.44f); val bh = sh * 0.09f; val gap = sh * 0.02f
                 for ((i, b) in menuButtons.withIndex()) {
                     if (i == menuButtons.size - 1) { b.w = sh * 0.5f; b.h = sh * 0.09f; b.x = (sw - b.w) / 2f; b.y = sh * 0.03f; continue }
                     val row = i / 2; val col = i % 2
@@ -379,7 +398,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         for (b in menuButtons) {
             val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
             val ti = menuButtons.indexOf(b)
-            if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size) drawVehicleCard(b) else drawMenuButton(b)
+            if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size) drawVehicleCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 1) drawColorCard(b) else drawMenuButton(b)
             if (hot) { b.action(); break }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
@@ -407,14 +426,31 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     private fun drawVehicleCard(b: MenuButton) {
         val v = Vehicle.values()[settings.vehicle.coerceIn(0, 1)]
-        val s = ts(1.4f)
+        val s = ts(1.3f)
         val rad = sh * 0.025f
         font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, ORANGE)
         font.round(batch, b.x, b.y, b.w, b.h, rad, PANEL)
-        val pad = b.h * 0.14f
-        font.draw(batch, "ТЕХНІКА:  " + v.label, b.x + pad, b.y + b.h - pad - font.height(s), s, WHITE)
-        font.draw(batch, v.desc, b.x + pad, b.y + pad, s * 0.75f, CYAN)
-        font.drawRight(batch, "НАТИСНІТЬ, ЩОБ ЗМІНИТИ", b.x + b.w - pad, b.y + pad, s * 0.7f, GREY)
+        val pad = b.h * 0.15f
+        font.draw(batch, "ТЕХНІКА: " + v.label, b.x + pad, b.y + b.h - pad - font.height(s), s, WHITE)
+        font.draw(batch, v.desc, b.x + pad, b.y + pad, s * 0.7f, CYAN)
+    }
+
+    private fun drawColorCard(b: MenuButton) {
+        val ci = settings.color.coerceIn(0, PALETTE.size - 1)
+        val s = ts(1.3f)
+        val rad = sh * 0.025f
+        font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, ORANGE)
+        font.round(batch, b.x, b.y, b.w, b.h, rad, PANEL)
+        val pad = b.h * 0.15f
+        val sw2 = b.h - pad * 2f
+        val c = PALETTE[ci]
+        font.round(batch, b.x + pad - 2, b.y + pad - 2, sw2 + 4, sw2 + 4, sw2 * 0.3f, WHITE)
+        font.round(batch, b.x + pad, b.y + pad, sw2, sw2, sw2 * 0.28f, Color(((c shr 16) and 255) / 255f, ((c shr 8) and 255) / 255f, (c and 255) / 255f, 1f))
+        val tx = b.x + pad * 2f + sw2
+        font.draw(batch, "КОЛІР: " + PALETTE_NAMES[ci], tx, b.y + b.h - pad - font.height(s), s, WHITE)
+        val open = unlockedColors
+        val hint = if (open < PALETTE.size) "ВІДКРИТО $open/${PALETTE.size}  (ПОДІУМ = НОВИЙ КОЛІР)" else "УСІ КОЛЬОРИ ВІДКРИТО"
+        font.draw(batch, hint, tx, b.y + pad, s * 0.7f, CYAN)
     }
 
     private fun drawMenuButton(b: MenuButton) {
@@ -466,7 +502,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             if (vol > 0.05f) when (k) { 0 -> sound.howl(vol); 1 -> sound.bark(vol); 2 -> sound.squeak(vol); else -> sound.growl(vol) }
         }
         paused = false
-        results = null; outcome = null; resultSubmitted = false
+        results = null; outcome = null; resultSubmitted = false; unlockMsg = null
         popups.clear()
         steerSmooth = 0f
         lastCountShown = 0
@@ -566,6 +602,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         sound.engineLoad = if (p.crashed) 0f else if (r.state == RaceState.COUNTDOWN) (if (r.input.throttle > 0f) 1f else 0.2f) else r.input.throttle
         sound.turbo = p.turboActive
         sound.ambient = !paused
+        sound.windMul = renderer.weather.wind
         sound.ice = p.onGround && p.surface == Surface.ICE && p.speed > 8f
         sound.slide = if (p.onGround) max(p.slideAmount * min(1f, p.speed / 20f), p.powder * min(1f, p.speed / 25f) * 0.7f) else 0f
 
@@ -620,6 +657,11 @@ class SnowGame : ApplicationListener, RaceEvents {
         if (!resultSubmitted) {
             resultSubmitted = true
             outcome = records.submit(me.time, if (r.player.bestLap == Float.MAX_VALUE) 0f else r.player.bestLap, r.player.trickScore, me.place)
+            if (me.place <= 3) {
+                val before = unlockedColors
+                recs[0].podiums = recs[0].podiums + 1
+                if (unlockedColors > before) unlockMsg = "ВІДКРИТО КОЛІР: " + PALETTE_NAMES[unlockedColors - 1]
+            }
         }
         screen = Screen.RESULTS
         standings = false
@@ -886,6 +928,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             if (o.newBestRace) msgs.add("НОВИЙ РЕКОРД ГОНКИ!")
             if (o.newBestLap) msgs.add("НОВИЙ РЕКОРД КОЛА!")
             if (o.newBestTricks) msgs.add("НОВИЙ РЕКОРД ТРЮКІВ!")
+            unlockMsg?.let { msgs.add(it) }
             for (m in msgs) { font.drawCentered(batch, m, sw / 2f, ny, s * 1.1f, if ((time * 4).toInt() % 2 == 0) GOLD else WHITE); ny -= line }
         }
         // two buttons side by side along the bottom

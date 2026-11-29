@@ -85,11 +85,13 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
             val h00 = hts[j * (nx + 1) + i]; val h10 = hts[j * (nx + 1) + i + 1]
             val h01 = hts[(j + 1) * (nx + 1) + i]; val h11 = hts[(j + 1) * (nx + 1) + i + 1]
             val g = bin(xa + cell / 2, za + cell / 2)
-            g.defaultAlpha = 0.5f
             val v = hash(i, j)
+            val onIce = track.lakeW(xa + cell / 2, za + cell / 2) > 0.55f
+            g.defaultAlpha = if (onIce) 0.3f else 0.5f
             val tint = 0.94f + 0.06f * v
             val bl = if (v > 0.8f) 0.93f else 1f
-            val r = 0.93f * tint * bl; val gg = 0.96f * tint * bl; val b = 1.0f * tint
+            var r = 0.93f * tint * bl; var gg = 0.96f * tint * bl; var b = 1.0f * tint
+            if (onIce) { r = 0.55f + 0.05f * v; gg = 0.78f + 0.04f * v; b = 0.92f }
             val r2 = r * 0.98f; val g2 = gg * 0.98f
             if (modern) {
                 val n00 = nrm(i, j); val n10 = nrm(i + 1, j); val n01 = nrm(i, j + 1); val n11 = nrm(i + 1, j + 1)

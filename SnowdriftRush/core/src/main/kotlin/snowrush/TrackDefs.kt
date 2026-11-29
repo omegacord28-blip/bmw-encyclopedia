@@ -15,6 +15,7 @@ class TrackDef(
     val noiseAmp: Float = 1f,       // terrain hilliness
     val noisePhase: Float = 0f,
     val rollerAmp: Float = 0.9f,
+    val lake: FloatArray? = null,   // u, lateral offset, radius of a frozen lake the road crosses
 )
 
 object TrackDefs {
@@ -72,5 +73,17 @@ object TrackDefs {
         noiseAmp = 1.25f, noisePhase = 4.0f, rollerAmp = 1.1f,
     )
 
-    val ALL = listOf(CLASSIC, BIG_AIR, CANYON)
+    val LAKE = TrackDef(
+        id = "lake", name = "ЗАМЕРЗЛЕ ОЗЕРО", desc = "ДОРОГА ЧЕРЕЗ ДЗЕРКАЛЬНИЙ ЛІД",
+        control = pts(0, 0, 180, 0, 360, 10, 500, -60, 540, -190, 470, -300, 330, -340, 180, -320, 60, -250,
+            -60, -260, -170, -200, -190, -90, -110, -20),
+        scale = 1.0f, laps = 3,
+        rampU = floatArrayOf(0.09f, 0.48f, 0.545f),
+        rampK = floatArrayOf(1.1f, 1.3f, 1.5f),
+        patches = listOf(Patch(0.70f, 0.74f, Surface.DEEP, -1), Patch(0.30f, 0.33f, Surface.DEEP, 1)),
+        noiseAmp = 0.8f, noisePhase = 5.2f, rollerAmp = 0.6f,
+        lake = floatArrayOf(0.10f, 55f, 125f),
+    )
+
+    val ALL = listOf(CLASSIC, BIG_AIR, CANYON, LAKE)
 }
