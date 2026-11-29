@@ -26,9 +26,12 @@ func _init() -> void:
 
 	_visual = Node3D.new()
 	add_child(_visual)
-	_add_part(CapsuleMesh.new(), Vector3(0, 0.85, 0), Color(0.15, 0.35, 0.75), 0.3, 1.3)
-	_add_part(SphereMesh.new(), Vector3(0, 1.62, 0), Color(0.9, 0.72, 0.58), 0.2, 0.4)
-	_add_part(BoxMesh.new(), Vector3(0, 1.0, 0.3), Color(0.2, 0.2, 0.2), 0.0, 0.0, Vector3(0.4, 0.6, 0.2)) # backpack (+Z = back)
+	_add_part(CapsuleMesh.new(), Vector3(0, 0.85, 0), Color(0.15, 0.35, 0.75), 0.3, 1.3) # body
+	_add_part(SphereMesh.new(), Vector3(0, 1.62, 0), Color(0.9, 0.72, 0.58), 0.2, 0.4) # head
+	_add_part(CapsuleMesh.new(), Vector3(-0.35, 1.1, 0), Color(0.9, 0.72, 0.58), 0.1, 0.5) # left arm
+	_add_part(CapsuleMesh.new(), Vector3(0.35, 1.1, 0), Color(0.9, 0.72, 0.58), 0.1, 0.5) # right arm
+	_add_part(CapsuleMesh.new(), Vector3(-0.15, 0.3, 0), Color(0.2, 0.2, 0.2), 0.1, 0.5) # left leg
+	_add_part(CapsuleMesh.new(), Vector3(0.15, 0.3, 0), Color(0.2, 0.2, 0.2), 0.1, 0.5) # right leg
 
 
 func _add_part(mesh: Mesh, pos: Vector3, col: Color, radius := 0.0, height := 0.0, box := Vector3.ZERO) -> void:
