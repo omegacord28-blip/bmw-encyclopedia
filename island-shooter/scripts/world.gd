@@ -26,6 +26,7 @@ var veg_mat: ShaderMaterial
 var minimap_tex: ImageTexture
 
 var tod: float = 9.0               # time of day, hours
+var rain: float = 0.0
 var day_factor: float = 1.0        # 0 night .. 1 full day
 var wave_time: float = 0.0
 var _env_timer: float = 0.0
@@ -338,7 +339,7 @@ func set_underwater(on: bool) -> void:
 		env.fog_density = 0.045
 		env.fog_sky_affect = 1.0
 	else:
-		env.fog_density = 0.0006
+		env.fog_density = lerpf(0.0006, 0.0028, rain)
 		env.fog_sky_affect = 0.0
 		_apply_time_of_day(true)
 
@@ -356,15 +357,18 @@ func _apply_time_of_day(_force: bool = false) -> void:
 	var ldir := sd if up > 0.0 else -sd
 	sun.basis = Basis.looking_at(-ldir, Vector3.UP if absf(ldir.y) < 0.99 else Vector3.RIGHT)
 	var sun_e := 1.55 * smoothstep(0.0, 0.3, up)
-	var moon_e := 0.22 * smoothstep(0.0, 0.3, -up)
-	sun.light_energy = sun_e + moon_e
+	var moon_e := 0.38 * smoothstep(0.0, 0.3, -up)
+	sun.light_energy = (sun_e + moon_e) * (1.0 - 0.45 * rain)
+	sky_mat.set_shader_parameter("cloud_cover", lerpf(0.55, 0.92, rain))
+	sky_mat.set_shader_parameter("gloom", rain)
 	var warm := Color(1.0, 0.62, 0.35).lerp(Color(1.0, 0.97, 0.90), smoothstep(0.05, 0.5, up))
 	sun.light_color = warm if up > 0.0 else Color(0.55, 0.65, 1.0)
 	sky_mat.set_shader_parameter("sun_dir", sd)
 	sky_mat.set_shader_parameter("day", day)
 	sky_mat.set_shader_parameter("sunset", sunset)
-	env.ambient_light_energy = lerpf(0.55, 1.0, day)
+	env.ambient_light_energy = lerpf(0.9, 1.0, day) * (1.0 - 0.25 * rain)
 	if not _underwater:
+		env.fog_density = lerpf(0.0006, 0.0028, rain)
 		var hor_day := Color(0.62, 0.82, 0.96).lerp(Color(1.0, 0.55, 0.3), sunset * 0.6)
 		env.fog_light_color = Color(0.05, 0.07, 0.15).lerp(hor_day, day)
 

@@ -19,6 +19,10 @@ var difficulty: int = 1           # 0 easy, 1 normal, 2 hard
 var btn_scale: float = 1.0
 var auto_res: bool = true
 var show_fps: bool = false
+var weather: bool = true
+var shots: int = 0
+var hits: int = 0
+var heads: int = 0
 
 # Live references (untyped on purpose: avoids cyclic script dependencies).
 var world = null
@@ -55,6 +59,7 @@ func load_settings() -> void:
 	btn_scale = cf.get_value("input", "btn_scale", 1.0)
 	auto_res = cf.get_value("video", "auto_res", true)
 	show_fps = cf.get_value("video", "show_fps", false)
+	weather = cf.get_value("video", "weather", true)
 
 func save_settings() -> void:
 	var cf := ConfigFile.new()
@@ -67,6 +72,7 @@ func save_settings() -> void:
 	cf.set_value("input", "btn_scale", btn_scale)
 	cf.set_value("video", "auto_res", auto_res)
 	cf.set_value("video", "show_fps", show_fps)
+	cf.set_value("video", "weather", weather)
 	cf.save(SETTINGS_PATH)
 	settings_changed.emit()
 

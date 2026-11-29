@@ -88,7 +88,12 @@ func show_victory(seconds: float) -> void:
 	_locked = true
 	var v := _make("МІСІЮ ВИКОНАНО", Color(0.0, 0.2, 0.25, 0.7))
 	var l := Label.new()
-	l.text = "Ви відплили з острова.\nЛіквідовано найманців: %d\nЧас: %d хв %02d с" % [Game.kills, int(seconds) / 60, int(seconds) % 60]
+	var acc := int(100.0 * Game.hits / maxf(Game.shots, 1.0))
+	var masts := 0
+	for k in Game.collected:
+		if str(k).begins_with("mast_"):
+			masts += 1
+	l.text = "Ви відплили з острова.\nЛіквідовано найманців: %d\nВлучність: %d%%  |  Постріли в голову: %d\nРадіомачт знищено: %d з 3\nЧас: %d хв %02d с" % [Game.kills, acc, Game.heads, masts, int(seconds) / 60, int(seconds) % 60]
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	Game.delete_save()

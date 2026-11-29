@@ -183,7 +183,7 @@ func _player() -> Player:
 
 func _view_range() -> float:
 	var r := 75.0 if role != "sniper" else 130.0
-	return r * lerpf(0.5, 1.0, _w.day_factor)
+	return r * lerpf(0.5, 1.0, _w.day_factor) * lerpf(1.0, 0.75, _w.rain)
 
 func _los(from: Vector3, to: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(from, to, 1, [get_rid()])

@@ -10,6 +10,7 @@ var _pool2d: Array[AudioStreamPlayer] = []
 var _pool3d: Array[AudioStreamPlayer3D] = []
 var _surf: AudioStreamPlayer
 var _wind: AudioStreamPlayer
+var _rain: AudioStreamPlayer
 var _eng: Dictionary = {}
 var _bird_t: float = 4.0
 var _step_dist: float = 0.0
@@ -27,6 +28,7 @@ func _ready() -> void:
 		_pool2d.append(p)
 	_surf = _loop_player("surf", -40.0)
 	_wind = _loop_player("wind", -40.0)
+	_rain = _loop_player("rain", -80.0)
 	for k in ["boat", "jeep"]:
 		var p := _loop_player("eng_" + k, -80.0)
 		_eng[k] = p
@@ -70,6 +72,9 @@ func engine(which: String, speed01: float, throttle: float) -> void:
 	var base := 0.75 if which == "jeep" else 0.85
 	p.pitch_scale = base + clampf(speed01, 0.0, 1.2) * 1.5 + absf(throttle) * 0.15
 	p.volume_db = lerpf(p.volume_db, -9.0 + absf(throttle) * 3.0, 0.15)
+
+func set_rain(v: float) -> void:
+	_rain.volume_db = lerpf(_rain.volume_db, lerpf(-80.0, -15.0, v) if v > 0.02 else -80.0, 0.1)
 
 func set_underwater(on: bool) -> void:
 	if on == _underwater:
@@ -310,6 +315,7 @@ func _build_streams() -> void:
 		_streams["bird%d" % i] = _chirp(100 + i * 17)
 	_streams["surf"] = _loop_noise(6.0, 0.07, 6.0, 0.25, 1.5, 0.35)
 	_streams["wind"] = _loop_noise(5.0, 0.03, 5.0, 0.4, 1.1)
+	_streams["rain"] = _loop_noise(4.0, 0.45, 4.0, 0.85, 0.55, 0.7)
 	_streams["eng_boat"] = _engine(60.0, 30, 1.2)
 	_streams["eng_jeep"] = _engine(40.0, 20, 0.8)
 	# optional overrides from res://audio/

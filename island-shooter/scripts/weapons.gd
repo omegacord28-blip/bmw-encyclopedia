@@ -285,6 +285,7 @@ func _shoot() -> void:
 	var muzzle_pos := _muzzle.global_position if _muzzle else from
 	var any_hit := false
 	var kill := false
+	Game.shots += 1
 	for i in int(d["pellets"]):
 		var dir := _spread_dir(fwd, deg)
 		var r := _trace(from, dir, d["range"], muzzle_pos, d["dmg"], id)
@@ -292,6 +293,8 @@ func _shoot() -> void:
 			any_hit = true
 		if r == 2:
 			kill = true
+	if any_hit:
+		Game.hits += 1
 	if any_hit and Game.hud:
 		Game.hud.hit_marker(kill)
 	# feedback
@@ -340,6 +343,8 @@ func _trace(from: Vector3, dir: Vector3, rng: float, muzzle_pos: Vector3, dmg: f
 			if col.has_method("is_head_hit"):
 				head_hit = col.is_head_hit(end)
 			var mult := 2.6 if head_hit else 1.0
+			if head_hit:
+				Game.heads += 1
 			var r: Variant = col.take_hit(dmg * mult, end, dir, head_hit, wid)
 			result = int(r) if r is int else 1
 			Fx.impact(end, n, "blood" if col.is_in_group("enemies") else "metal")

@@ -15,6 +15,9 @@ func _ready() -> void:
 	Game.main = self
 	Game.cover_points.clear()
 	Game.kills = 0
+	Game.shots = 0
+	Game.hits = 0
+	Game.heads = 0
 	Game.killed = {}
 	Game.collected = {}
 	var save: Dictionary = Game.pending_load
@@ -39,6 +42,10 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	structures.build(world)
+	var weather := Weather.new()
+	weather.name = "Weather"
+	add_child(weather)
+	weather.setup(world)
 	var fauna := Fauna.new()
 	fauna.name = "Fauna"
 	add_child(fauna)
@@ -69,7 +76,7 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)

@@ -5,10 +5,11 @@ uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 uniform float day = 1.0;
 uniform float sunset = 0.0;
 uniform float cloud_cover = 0.55;
+uniform float gloom = 0.0;
 uniform vec3 top_day : source_color = vec3(0.07, 0.34, 0.84);
 uniform vec3 hor_day : source_color = vec3(0.60, 0.82, 0.97);
-uniform vec3 top_night : source_color = vec3(0.012, 0.02, 0.07);
-uniform vec3 hor_night : source_color = vec3(0.05, 0.07, 0.16);
+uniform vec3 top_night : source_color = vec3(0.02, 0.035, 0.11);
+uniform vec3 hor_night : source_color = vec3(0.07, 0.10, 0.22);
 uniform vec3 sunset_col : source_color = vec3(1.0, 0.45, 0.18);
 
 float hash13(vec3 p) {
@@ -29,6 +30,7 @@ void sky() {
 	if (dir.y < 0.0) {
 		col = mix(hor, hor * vec3(0.7, 0.85, 0.95), clamp(-dir.y * 5.0, 0.0, 1.0));
 	}
+	col *= 1.0 - 0.35 * gloom;
 	float above = smoothstep(-0.06, 0.04, sun_dir.y);
 	col += vec3(1.0, 0.92, 0.75) * smoothstep(0.9994, 0.9998, sd) * 12.0 * above;
 	col += vec3(1.0, 0.8, 0.5) * pow(sd, 48.0) * 0.55 * above;
@@ -48,7 +50,7 @@ void sky() {
 		float c = smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.2, n);
 		c *= smoothstep(0.01, 0.18, dir.y);
 		vec3 cc = mix(vec3(0.10, 0.12, 0.20), vec3(1.0, 1.0, 1.0), day);
-		cc *= 0.82 + 0.35 * pow(sd, 4.0);
+		cc *= (0.82 + 0.35 * pow(sd, 4.0)) * (1.0 - 0.45 * gloom);
 		cc = mix(cc, sunset_col * 1.1, sunset * 0.5);
 		cc *= mix(0.78, 1.0, 1.0 - smoothstep(0.55, 1.0, n));
 		col = mix(col, cc, c * 0.92);

@@ -18,6 +18,18 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_STEST") != "":
+		if _f == 5:
+			var n := 0
+			for mast in get_tree().get_nodes_in_group("damageable"):
+				if mast is RadioMast:
+					n += 1
+					mast.take_hit(999.0, Vector3.ZERO, Vector3.ZERO, false, "test")
+			print("STEST masts found=", n)
+		if _f == 20:
+			print("STEST destroyed=", m.mission.masts_destroyed(), " waves_left=", m.structures.director.waves_left, " side=", m.hud.side_text)
+			get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_TTEST") != "":
 		_touch(player)
 		return
@@ -48,6 +60,11 @@ func _process(_d: float) -> void:
 		if tod != "":
 			world.tod = float(tod)
 			Game.day_night = false
+		if OS.get_environment("ISLAND_RAIN") != "":
+			var wt: Weather = m.get_node("Weather")
+			wt.rain = 1.0
+			wt._target = 1.0
+			wt._timer = 9999.0
 		if OS.get_environment("ISLAND_LIGHT") != "":
 			player.light.visible = true
 		if OS.get_environment("ISLAND_MAP") != "":

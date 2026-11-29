@@ -9,6 +9,7 @@ var _inv_btn: Button
 var _diff_btn: Button
 var _auto_btn: Button
 var _fps_btn: Button
+var _weather_btn: Button
 var _sens_lbl: Label
 var _vol_lbl: Label
 
@@ -56,6 +57,12 @@ func _ready() -> void:
 		_refresh()
 		Game.save_settings())
 	add_child(_fps_btn)
+	_weather_btn = UiTheme.button("", 560)
+	_weather_btn.pressed.connect(func():
+		Game.weather = not Game.weather
+		_refresh()
+		Game.save_settings())
+	add_child(_weather_btn)
 	_vol_lbl = _stepper("Гучність", func(d): Game.volume = clampf(Game.volume + d * 0.1, 0.0, 1.0); AudioServer.set_bus_volume_db(0, linear_to_db(maxf(Game.volume, 0.001))), func(): return "%d%%" % int(Game.volume * 100.0))
 	_inv_btn = UiTheme.button("", 560)
 	_inv_btn.pressed.connect(func():
@@ -101,6 +108,7 @@ func _stepper(label_text: String, on_step: Callable, value_fn: Callable) -> Labe
 func _refresh() -> void:
 	_diff_btn.text = "Складність: %s" % DIFF[Game.difficulty]
 	_auto_btn.text = "Авто-якість під FPS: %s" % ("так" if Game.auto_res else "ні")
+	_weather_btn.text = "Погода (дощ): %s" % ("так" if Game.weather else "ні")
 	_fps_btn.text = "Показувати FPS: %s" % ("так" if Game.show_fps else "ні")
 	_quality_btn.text = "Графіка: %s" % QUALITY[Game.quality]
 	_day_btn.text = "День і ніч: %s" % ("так" if Game.day_night else "ні")

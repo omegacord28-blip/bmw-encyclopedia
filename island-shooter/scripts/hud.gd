@@ -23,6 +23,7 @@ var alert_level: int = 0           # 0 hidden, 1 suspicious, 2 alarm
 var prompt: String = ""
 var fps_on: bool = true
 var map_open: bool = false
+var side_text: String = ""
 
 func _ready() -> void:
 	Game.hud = self
@@ -129,12 +130,14 @@ func _on_draw() -> void:
 	# ---- objective + alert
 	if objective != "":
 		_txt(Vector2(0, 98), "ЦІЛЬ: " + objective + _dist_txt(p), 18, Color(1, 0.92, 0.5), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+	if side_text != "":
+		_txt(Vector2(0, 122), side_text, 15, Color(0.8, 0.95, 1.0, 0.85), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 	if alert_level > 0:
 		var txt := "ТРИВОГА!" if alert_level == 2 else "ПІДОЗРА..."
 		var col := Color(1, 0.2, 0.15) if alert_level == 2 else Color(1, 0.85, 0.2)
 		if alert_level == 2 and int(Time.get_ticks_msec() / 300) % 2 == 0:
 			col = Color(1, 0.55, 0.45)
-		_txt(Vector2(0, 128), txt, 24, col, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
+		_txt(Vector2(0, 156), txt, 24, col, HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 	# ---- prompt, messages, banner
 	if prompt != "":
 		_txt(Vector2(0, sz.y * 0.80), prompt, 22, Color(1, 1, 1), HORIZONTAL_ALIGNMENT_CENTER, sz.x)

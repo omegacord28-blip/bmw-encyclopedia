@@ -206,9 +206,11 @@ func _camp(site: String, count: int, variant: int) -> void:
 	_crate(c + Vector3(7, 0, 3), 1.0, 1.2)
 	_barrel(c + Vector3(8.5, 0, 5))
 	_barrel(c + Vector3(9.5, 0, 4.2))
-	if variant == 1:
-		MeshLib.cyl_node(geo, c + Vector3(-9, 4, 4), 0.12, 8.0, METAL)
-		MeshLib.box_node(geo, c + Vector3(-9, 8.2, 4), Vector3(0.9, 0.12, 0.12), METAL, false)
+	if not Game.collected.has("mast_" + site):
+		var mast := RadioMast.new()
+		mast.site = site
+		add_child(mast)
+		mast.global_position = c + Vector3(-9, 0, 4)
 	var loop := _loop(c, [[-8, 8], [8, 8], [8, -8], [-8, -8]])
 	for i in count:
 		var weapon := "rifle"

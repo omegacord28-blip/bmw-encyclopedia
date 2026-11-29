@@ -32,6 +32,7 @@ func start(from_stage: int) -> void:
 
 func _apply_stage(silent: bool = false) -> void:
 	var hud: HUD = main.hud
+	_update_side()
 	hud.set_objective(OBJECTIVES[stage], _marker())
 	if stage == 4 and _beacon == null:
 		_make_beacon()
@@ -73,7 +74,25 @@ func _on_checkpoint(id: String, pos: Vector3) -> void:
 		_advance(1)
 	save_game(id)
 
+func masts_destroyed() -> int:
+	var n := 0
+	for k in Game.collected:
+		if str(k).begins_with("mast_"):
+			n += 1
+	return n
+
+func _update_side() -> void:
+	var n := masts_destroyed()
+	main.hud.side_text = "Радіомачти знищено: %d / 3%s" % [n, " — зв'язок бази перервано" if n >= 3 else ""]
+	if n >= 3 and main.structures.director:
+		main.structures.director.waves_left = 0
+
 func _on_event(id: String) -> void:
+	if id == "mast_destroyed":
+		_update_side()
+		var n := masts_destroyed()
+		main.hud.message("Радіомачту знищено (%d / 3)" % n if n < 3 else "Усі радіомачти знищено — підкріплення не прийде!", 4.0)
+		return
 	if id == "base_captured":
 		var hud: HUD = main.hud
 		hud.banner("БАЗУ ЗАХОПЛЕНО", 3.5)
