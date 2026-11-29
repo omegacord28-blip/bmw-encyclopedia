@@ -663,6 +663,8 @@ class SnowGame : ApplicationListener, RaceEvents {
             renderer.chase.pos.set(p.x + cos(ang) * rad, p.y + 1.0f + 1.3f * sin(Tune.PI_F * u), p.z + sin(ang) * rad)
             renderer.chase.look.set(p.x, p.y + 0.7f, p.z)
             renderer.chase.fov = 52f
+            val g = track.heightAt(renderer.chase.pos.x, renderer.chase.pos.z) + 0.6f
+            if (renderer.chase.pos.y < g) renderer.chase.pos.y = g
         } else if (!debugCloseAngle.isNaN()) {
             val a = p.heading + debugCloseAngle
             renderer.chase.pos.set(p.x + cos(a) * 4.2f, p.y + 1.5f, p.z + sin(a) * 4.2f)
@@ -697,8 +699,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         renderer.render(r, sw, sh, time)
         beginUi()
         if (screen == Screen.RACE) {
-            drawHud(r, dt)
-            if (frozen) drawFreezeOverlay()
+            if (frozen) drawFreezeOverlay() else drawHud(r, dt)
             if (paused) drawPause(tp)
         } else {
             drawResults(tp)
