@@ -26,4 +26,5 @@ void vertex() {
 void fragment() {
 	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * tint;
 	ROUGHNESS = 0.95;
+	BACKLIGHT = vec3(0.35, 0.45, 0.12) * COLOR.a;
 }

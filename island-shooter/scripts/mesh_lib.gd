@@ -130,17 +130,67 @@ static func _frond(st: SurfaceTool, origin: Vector3, d: Vector3, length: float, 
 		last_r = r
 
 # ---------------------------------------------------------------- vegetation
+static func _frond_feather(st: SurfaceTool, origin: Vector3, d: Vector3, length: float, width: float, segs: int, c0: Color, c1: Color, lift: float, droop: float) -> void:
+	var perp := Vector3(-d.z, 0, d.x)
+	var prev := origin
+	for s in range(1, segs + 1):
+		var u := float(s) / segs
+		var p := origin + d * (u * length) + Vector3(0, length * (lift * sin(u * PI * 0.8) - droop * u * u), 0)
+		var w := width * sin(PI * pow(u, 0.6))
+		var col := c0.lerp(c1, u)
+		var nrm := (Vector3.UP * 0.7 + d * 0.3).normalized()
+		for side in [-1.0, 1.0]:
+			# each leaflet hangs out and down from the rib
+			var tip: Vector3 = p.lerp(prev, 0.35) + perp * w * side + Vector3(0, -w * 0.55, 0) + d * 0.12
+			_tri(st, prev, p, tip, col, Vector3.ZERO, nrm)
+			var tip2: Vector3 = prev + perp * w * 0.8 * side + Vector3(0, -w * 0.45, 0)
+			_tri(st, prev, tip, tip2, col.darkened(0.08), Vector3.ZERO, nrm)
+		prev = p
+
+static func grass_tuft() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 7:
+		var ang := TAU * k / 7.0 + _h(Vector3(k, 4, 2)) * 0.8
+		var d := Vector3(cos(ang), 0, sin(ang))
+		var perp := Vector3(-d.z, 0, d.x)
+		var hgt := 0.35 + _h(Vector3(k, 7, 1)) * 0.3
+		var lean := 0.12 + _h(Vector3(k, 2, 9)) * 0.18
+		var base := d * 0.06
+		var w := 0.035
+		var mid := base + d * lean * 0.4 + Vector3(0, hgt * 0.55, 0)
+		var tip := base + d * lean + Vector3(0, hgt, 0)
+		var c0 := Color(0.16, 0.34, 0.08, 0.0)
+		var c1 := Color(0.42, 0.62, 0.20, 0.6)
+		var c2 := Color(0.62, 0.74, 0.30, 1.0)
+		var nrm := Vector3.UP
+		_tri(st, base - perp * w, mid - perp * w * 0.7, base + perp * w, c0.lerp(c1, 0.3), Vector3.ZERO, nrm)
+		_tri(st, base + perp * w, mid - perp * w * 0.7, mid + perp * w * 0.7, c1, Vector3.ZERO, nrm)
+		_tri(st, mid - perp * w * 0.7, tip, mid + perp * w * 0.7, c2, Vector3.ZERO, nrm)
+	return st.commit()
+
 static func palm(lod: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var top := _tube(st, Vector3.ZERO, 9.0, 0.34, 0.17, 6 if lod == 0 else 4, 6 if lod == 0 else 3, Vector3(1.6, 0, 0.6), Color(0.45, 0.33, 0.21, 0.0))
-	var n := 9 if lod == 0 else 6
+	var top := _tube(st, Vector3.ZERO, 9.0, 0.34, 0.17, 6 if lod == 0 else 4, 6 if lod == 0 else 3, Vector3(1.6, 0, 0.6), Color(0.50, 0.38, 0.25, 0.0))
+	if lod == 0:
+		for k in 3:
+			var a := TAU * k / 3.0 + 0.4
+			_blob(st, top + Vector3(cos(a) * 0.28, -0.35, sin(a) * 0.28), Vector3(0.17, 0.19, 0.17), Color(0.36, 0.25, 0.12, 0.0), 0, 0.15, float(k))
+	var n := 11 if lod == 0 else 6
 	var segs := 4 if lod == 0 else 2
 	for k in n:
 		var ang := TAU * k / n + (_h(Vector3(k, 3, 1)) - 0.5) * 0.5
-		var d := Vector3(cos(ang), 0, sin(ang))
-		var len := 4.2 + _h(Vector3(k, 9, 2)) * 1.3
-		_frond(st, top, d, len, 0.8, segs, Color(0.12, 0.40, 0.10, 0.15), Color(0.38, 0.75, 0.22, 1.0), 0.38, 0.5)
+		var d := Vector3(cos(ang), (_h(Vector3(k, 5, 5)) - 0.4) * 0.3, sin(ang)).normalized()
+		d.y = 0.0
+		d = d.normalized()
+		var len := 4.2 + _h(Vector3(k, 9, 2)) * 1.4
+		var c0 := Color(0.16, 0.40, 0.10, 0.15)
+		var c1 := Color(0.42, 0.74, 0.20, 1.0) if k % 3 != 0 else Color(0.55, 0.70, 0.20, 1.0)
+		if lod == 0:
+			_frond_feather(st, top, d, len, 0.95, segs, c0, c1, 0.38 + _h(Vector3(k, 1, 1)) * 0.1, 0.5)
+		else:
+			_frond(st, top, d, len, 0.8, segs, c0, c1, 0.38, 0.5)
 	return st.commit()
 
 static func jungle_tree(lod: int = 0) -> ArrayMesh:
@@ -155,7 +205,8 @@ static func jungle_tree(lod: int = 0) -> ArrayMesh:
 	var i := 0
 	for b in blobs:
 		var r: float = b[1]
-		_blob(st, b[0], Vector3(r, r * 0.72, r), Color(0.14, 0.45, 0.14, 0.55), 1 if lod == 0 else 0, 0.35, float(i))
+		var tone := Color(0.14, 0.45, 0.14, 0.55) if i % 2 == 0 else Color(0.20, 0.50, 0.12, 0.55)
+		_blob(st, b[0], Vector3(r, r * 0.72, r), tone, 1 if lod == 0 else 0, 0.35, float(i))
 		i += 1
 	return st.commit()
 

@@ -47,6 +47,8 @@ func _ready() -> void:
 	if is_mobile:
 		quality = 1
 	load_settings()
+	if OS.get_environment("ISLAND_QUALITY") != "":
+		quality = int(OS.get_environment("ISLAND_QUALITY"))
 
 func load_settings() -> void:
 	var cf := ConfigFile.new()
@@ -88,11 +90,13 @@ func veg_scale() -> float:
 
 func apply_graphics(vp: Viewport, sun: DirectionalLight3D) -> void:
 	vp.scaling_3d_scale = [0.62, 0.8, 1.0][quality]
-	vp.msaa_3d = Viewport.MSAA_2X if quality == 2 else Viewport.MSAA_DISABLED
+	# MSAA breaks the depth texture the water shader needs on the Mobile renderer -> use FXAA
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 2 else Viewport.SCREEN_SPACE_AA_DISABLED
 	if sun:
 		sun.shadow_enabled = quality > 0
-		sun.directional_shadow_max_distance = [40.0, 70.0, 130.0][quality]
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = [40.0, 75.0, 150.0][quality]
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality == 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.shadow_blur = 1.5
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.001)))
 

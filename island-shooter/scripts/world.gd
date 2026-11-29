@@ -270,11 +270,28 @@ func _terrain_color(h: float, nrm: Vector3, x: float, z: float) -> Color:
 	return c
 
 func _build_terrain() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 1.0
-	mat.metallic_specular = 0.1
+	terrain_mat = ShaderMaterial.new()
+	terrain_mat.shader = load("res://shaders/terrain.gdshader")
+	var dt := _noise_tex(0.02, false, 5)
+	dt.width = 512
+	dt.height = 512
+	dt.noise.seed = 31
+	terrain_mat.set_shader_parameter("detail_tex", dt)
+	var dn := _noise_tex(0.05, true, 3, 4.0)
+	dn.noise.seed = 32
+	terrain_mat.set_shader_parameter("detail_nrm", dn)
+	var cn := FastNoiseLite.new()
+	cn.noise_type = FastNoiseLite.TYPE_CELLULAR
+	cn.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	cn.frequency = 0.03
+	cn.fractal_type = FastNoiseLite.FRACTAL_NONE
+	var ct := NoiseTexture2D.new()
+	ct.noise = cn
+	ct.width = 256
+	ct.height = 256
+	ct.seamless = true
+	terrain_mat.set_shader_parameter("caustic_tex", ct)
+	var mat: Material = terrain_mat
 	var root := Node3D.new()
 	root.name = "Terrain"
 	add_child(root)
@@ -286,6 +303,7 @@ func _build_terrain() -> void:
 			var verts := PackedVector3Array()
 			var norms := PackedVector3Array()
 			var cols := PackedColorArray()
+			var tans := PackedFloat32Array()
 			for j in range(cz, z1 + 1):
 				for i in range(cx, x1 + 1):
 					var h := heights[j * N + i]
@@ -299,6 +317,9 @@ func _build_terrain() -> void:
 					verts.append(Vector3(x, h, z))
 					norms.append(nrm)
 					cols.append(_terrain_color(h, nrm, x, z))
+					var tg := Vector3(1, 0, 0) - nrm * nrm.x
+					tg = tg.normalized()
+					tans.append_array(PackedFloat32Array([tg.x, tg.y, tg.z, 1.0]))
 			var idx := PackedInt32Array()
 			for j in range(z1 - cz):
 				for i in range(x1 - cx):
@@ -312,6 +333,7 @@ func _build_terrain() -> void:
 			arrays[Mesh.ARRAY_VERTEX] = verts
 			arrays[Mesh.ARRAY_NORMAL] = norms
 			arrays[Mesh.ARRAY_COLOR] = cols
+			arrays[Mesh.ARRAY_TANGENT] = tans
 			arrays[Mesh.ARRAY_INDEX] = idx
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -350,7 +372,12 @@ func _noise_tex(freq: float, normal: bool, octaves: int = 3, bump: float = 7.0) 
 
 func _build_water() -> void:
 	water_mat = ShaderMaterial.new()
-	water_mat.shader = load("res://shaders/water.gdshader")
+	var wsh: Shader = load("res://shaders/water.gdshader")
+	if Game.quality == 2:
+		var refr := Shader.new()
+		refr.code = wsh.code.replace("// QUALITY_DEFINES", "#define REFRACT")
+		wsh = refr
+	water_mat.shader = wsh
 	water_mat.set_shader_parameter("normal_a", _noise_tex(0.012, true, 3, 6.0))
 	var nb := _noise_tex(0.03, true, 2, 5.0)
 	nb.noise.seed = 77
@@ -367,6 +394,8 @@ func _build_water() -> void:
 	add_child(water_node)
 
 var water_node: MeshInstance3D
+var terrain_mat: ShaderMaterial
+var grass_mat: ShaderMaterial
 
 ## Non-uniform grid: ~4 m spacing near the camera, ~70 m at the horizon (25k triangles).
 func _water_mesh() -> ArrayMesh:
@@ -415,16 +444,23 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
-	env.tonemap_white = 6.0
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.95
+	env.tonemap_white = 8.0
+	env.glow_enabled = Game.quality > 0
+	env.glow_intensity = 0.35
+	env.glow_strength = 0.8
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.6
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.fog_sun_scatter = 0.06
 	env.fog_enabled = true
 	env.fog_density = 0.0006
 	env.fog_sky_affect = 0.0
 	env.fog_light_color = Color(0.62, 0.80, 0.94)
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.05
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.06
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -474,6 +510,11 @@ func _apply_time_of_day(_force: bool = false) -> void:
 	sky_mat.set_shader_parameter("day", day)
 	sky_mat.set_shader_parameter("sunset", sunset)
 	env.ambient_light_energy = lerpf(0.9, 1.0, day) * (1.0 - 0.25 * rain)
+	water_mat.set_shader_parameter("day", lerpf(day, day * 0.75, rain))
+	var tint := Color(0.62, 0.82, 0.97).lerp(Color(1.0, 0.62, 0.42), sunset * 0.7).lerp(Color(0.5, 0.55, 0.6), rain * 0.6)
+	water_mat.set_shader_parameter("sky_tint", tint)
+	if terrain_mat:
+		terrain_mat.set_shader_parameter("sun_up", clampf(up * 3.0, 0.0, 1.0) * (1.0 - 0.6 * rain))
 	if not _underwater:
 		env.fog_density = lerpf(0.0006, 0.0028, rain)
 		var hor_day := Color(0.62, 0.82, 0.96).lerp(Color(1.0, 0.55, 0.3), sunset * 0.6)
@@ -485,6 +526,8 @@ func _process(delta: float) -> void:
 	if cam and water_node:
 		water_node.global_position = Vector3(snappedf(cam.global_position.x, 8.0), 0.0, snappedf(cam.global_position.z, 8.0))
 	water_mat.set_shader_parameter("wtime", wave_time)
+	if terrain_mat:
+		terrain_mat.set_shader_parameter("wtime", wave_time)
 	_env_timer -= delta
 	if _env_timer <= 0.0:
 		_env_timer = 0.2
@@ -540,8 +583,13 @@ func _build_vegetation() -> void:
 	rng.seed = SEED
 	# chunk -> {"palm": [Transform3D], ...}; transforms are stored in world space first.
 	var buckets: Dictionary = {}
-	var kinds := ["palm", "tree", "bush", "fern", "rock"]
-	var targets := {"palm": 1000, "tree": 1300, "bush": 1700, "fern": 1700, "rock": 140}
+	grass_mat = ShaderMaterial.new()
+	grass_mat.shader = veg_mat.shader
+	grass_mat.set_shader_parameter("height_ref", 0.6)
+	grass_mat.set_shader_parameter("sway", 0.5)
+	grass_mat.set_shader_parameter("speed", 2.0)
+	var kinds := ["palm", "tree", "bush", "fern", "rock", "grass"]
+	var targets := {"palm": 1000, "tree": 1300, "bush": 1700, "fern": 1700, "rock": 140, "grass": [0, 1800, 4200][Game.quality]}
 	var vs := Game.veg_scale()
 	for kind in kinds:
 		var want: int = int(targets[kind] * (0.75 + 0.25 * vs))
@@ -567,6 +615,8 @@ func _build_vegetation() -> void:
 					ok = nrm.y > 0.7 and h > 1.0 and h < 40.0 and not _in_site(x, z, 0.9)
 				"fern":
 					ok = nrm.y > 0.75 and t > 30.0 and h < 36.0 and not _in_site(x, z, 0.9)
+				"grass":
+					ok = nrm.y > 0.82 and h > 2.8 and h < 30.0 and t > 10.0 and not _in_site(x, z, 0.55)
 				"rock":
 					ok = h > -0.5 and (nrm.y < 0.85 or h > 30.0 or rng.randf() < 0.15) and not _in_site(x, z, 0.9)
 			if ok and road_dist_at(x, z) < (4.5 if kind == "bush" or kind == "fern" else 7.0):
@@ -576,7 +626,19 @@ func _build_vegetation() -> void:
 			got += 1
 			var key := _chunk_key(x, z)
 			if not buckets.has(key):
-				buckets[key] = {"palm": [], "tree": [], "bush": [], "fern": [], "rock": []}
+				buckets[key] = {"palm": [], "tree": [], "bush": [], "fern": [], "rock": [], "grass": []}
+			if kind == "grass":
+				for g in 7:
+					var gx := x + rng.randf_range(-2.6, 2.6)
+					var gz := z + rng.randf_range(-2.6, 2.6)
+					if road_dist_at(gx, gz) < 3.2:
+						continue
+					var gkey := _chunk_key(gx, gz)
+					if not buckets.has(gkey):
+						buckets[gkey] = {"palm": [], "tree": [], "bush": [], "fern": [], "rock": [], "grass": []}
+					var gs := rng.randf_range(0.8, 1.5)
+					buckets[gkey]["grass"].append(Transform3D(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)).scaled(Vector3(gs, gs, gs)), Vector3(gx, get_height(gx, gz) - 0.03, gz)))
+				continue
 			var yaw := rng.randf() * TAU
 			var s := 1.0
 			var basis := Basis()
@@ -606,6 +668,7 @@ func _build_vegetation() -> void:
 	var m_bush := Assets.try_mesh("bush") if Assets.has_model("bush") else MeshLib.bush()
 	var m_fern := Assets.try_mesh("fern") if Assets.has_model("fern") else MeshLib.fern()
 	var m_rock := Assets.try_mesh("rock") if Assets.has_model("rock") else MeshLib.rock()
+	var m_grass := MeshLib.grass_tuft()
 	var trunk_shape := CylinderShape3D.new()
 	trunk_shape.radius = 0.32
 	trunk_shape.height = 4.0
@@ -619,13 +682,15 @@ func _build_vegetation() -> void:
 		var b: Dictionary = buckets[key]
 		var center := Vector3(-HALF + (key.x + 0.5) * VEG_CHUNK, 0.0, -HALF + (key.y + 0.5) * VEG_CHUNK)
 		# rocks use the same material, but without sway (alpha 0 + tiny height ref)
-		_add_mmi(b["palm"], m_palm_hi, center, 0.0, 130.0 * vs, true)
-		_add_mmi(b["palm"], m_palm_lo, center, 90.0 * vs, 330.0 * vs, false)
+		_add_mmi(b["palm"], m_palm_hi, center, 0.0, 105.0 * vs, true)
+		_add_mmi(b["palm"], m_palm_lo, center, 75.0 * vs, 330.0 * vs, false)
 		_add_mmi(b["tree"], m_tree, center, 0.0, 120.0 * vs, true)
 		_add_mmi(b["tree"], m_tree_lo, center, 90.0 * vs, 270.0 * vs, false)
 		_add_mmi(b["bush"], m_bush, center, 0.0, 100.0 * vs, false)
 		_add_mmi(b["fern"], m_fern, center, 0.0, 80.0 * vs, false)
 		_add_mmi(b["rock"], m_rock, center, 0.0, 260.0 * vs, false)
+		if not b["grass"].is_empty():
+			_add_mmi(b["grass"], m_grass, center, 0.0, 42.0 * vs, false, grass_mat)
 		# trunk collision through the physics server (no nodes)
 		var body := PhysicsServer3D.body_create()
 		_veg_bodies.append(body)
@@ -645,7 +710,7 @@ func _build_vegetation() -> void:
 				_shapes.append(rs)
 				PhysicsServer3D.body_add_shape(body, rs.get_rid(), Transform3D(Basis(), xf.origin + Vector3(0, sc * 0.4, 0)))
 
-func _add_mmi(xforms: Array, mesh: Mesh, center: Vector3, vis_begin: float, vis_end: float, shadows: bool) -> void:
+func _add_mmi(xforms: Array, mesh: Mesh, center: Vector3, vis_begin: float, vis_end: float, shadows: bool, mat_override: Material = null) -> void:
 	if xforms.is_empty() or mesh == null:
 		return
 	var mm := MultiMesh.new()
@@ -658,7 +723,7 @@ func _add_mmi(xforms: Array, mesh: Mesh, center: Vector3, vis_begin: float, vis_
 		mm.set_instance_transform(i, xf)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	mmi.material_override = veg_mat
+	mmi.material_override = mat_override if mat_override else veg_mat
 	mmi.position = center
 	mmi.visibility_range_begin = vis_begin
 	mmi.visibility_range_end = vis_end
