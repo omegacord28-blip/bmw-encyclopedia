@@ -47,7 +47,14 @@ object ShotLauncher {
                     val p = rc.player
                     println("T=%.1f rank=%d lap=%d s=%.0f v=%.0f air=%s crash=%s trick=%d turbo=%.2f screen=%s".format(rc.clock, p.rank, p.lapCount, p.pos.s, p.speed * 3.6f, !p.onGround, p.crashed, p.trickScore, p.turboMeter, game.currentScreen))
                 }
-                if (game.currentScreen == Screen.MENU && !started && frame == 30) {
+                if (System.getenv("GARAGE") != null) {
+                    if (frame == 20) game.debugProgress()
+                    if (frame == 40) take(dir, "menu", w, h)
+                    if (frame == 41) game.debugOpenGarage()
+                    if (frame == 60) take(dir, "garage", w, h)
+                    if (frame == 61) game.debugOpenAchievements()
+                    if (frame == 80) { take(dir, "achievements", w, h); Gdx.app.exit() }
+                } else if (game.currentScreen == Screen.MENU && !started && frame == 30) {
                     take(dir, "menu", w, h)
                     game.debugOpenTracks()
                 } else if (game.currentScreen == Screen.TRACKS && !started && frame == 40) {
@@ -69,6 +76,9 @@ object ShotLauncher {
                     val angles = floatArrayOf(0.7f, 2.2f, -1.6f, 3.6f)
                     val k = frame / 40
                     if (k < angles.size) { game.debugCloseAngle = angles[k]; if (frame % 40 == 39) take(dir, "close_$k", w, h) } else Gdx.app.exit()
+                } else if (started && System.getenv("RESULTS") != null) {
+                    if (frame == 300) game.debugResults()
+                    if (frame == 330) { take(dir, "results", w, h); Gdx.app.exit() }
                 } else if (started && System.getenv("REPLAY") != null) {
                     if (frame == 400) game.debugReplay()
                     if (frame == 470 || frame == 560 || frame == 650) take(dir, "replay_$frame", w, h)

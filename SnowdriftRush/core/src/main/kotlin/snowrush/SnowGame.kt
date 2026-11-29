@@ -13,7 +13,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class Screen { LOADING, MENU, TRACKS, SETTINGS, RECORDS, RACE, RESULTS }
+enum class Screen { LOADING, MENU, TRACKS, SETTINGS, RECORDS, GARAGE, ACHIEVEMENTS, RACE, RESULTS }
 
 /** An on-screen rectangular touch button. */
 class Pad(val id: Int, val label: String) {
@@ -50,6 +50,7 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     // ---- services ----
     private lateinit var settings: Settings
+    private lateinit var progress: Progress
     private lateinit var recs: Array<Records>
     private val records get() = recs[if (screen == Screen.RECORDS) recordsIdx else trackIdx]
     private lateinit var track: Track
@@ -90,6 +91,9 @@ class SnowGame : ApplicationListener, RaceEvents {
     private val POINTS = intArrayOf(10, 8, 6, 4, 3, 2)
     private var afterLoad = Screen.MENU
     private var unlockMsg: String? = null
+    private val achMsgs = ArrayList<String>()
+    private var earned = 0
+    private var garageFlash = 0f
     // trick freeze-frame: time stops, the camera circles the machine once
     private var freezeT = -1f
     private val freezeDur = 2.6f
@@ -131,6 +135,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
     fun debugSetWeather(v: Int) { settings.weather = v; renderer.weather = Weather.values()[v] }
     fun debugSetCam(m: Int) { settings.camMode = m; renderer.chase.mode = m }
+    fun debugResults() { race?.let { it.player.trickScore = 1300; enterResults(it) } }
     fun debugReplay() { race?.let { enterResults(it); showTable = false } }
     fun debugSetVehicle(v: Int) { settings.vehicle = v }
     fun debugSetQuality(q: Int) { settings.quality = q }
@@ -163,11 +168,15 @@ class SnowGame : ApplicationListener, RaceEvents {
     fun debugOpenTracks() { buildTracks() }
     fun debugOpenSettings() { buildSettings() }
     fun debugOpenRecords() { buildRecords() }
+    fun debugOpenGarage() { buildGarage() }
+    fun debugOpenAchievements() { buildAchievements() }
+    fun debugProgress() { progress.earn(900); progress.buy(Part.ENGINE); progress.buy(Part.ENGINE); progress.buy(Part.GRIP); progress.unlock(Achievement.FIRST_WIN); progress.unlock(Achievement.DOUBLE) }
 
     // ================================================================================================
     override fun create() {
         val prefs = Records.open()
         settings = Settings(prefs)
+        progress = Progress(prefs)
         recs = Array(TrackDefs.ALL.size) { Records(prefs, TrackDefs.ALL[it].id) }
         settings.lastTrack.let { if (it in TrackDefs.ALL.indices) trackIdx = it }
         track = trackOf(trackIdx)
@@ -214,7 +223,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         time += dt
         when (screen) {
             Screen.LOADING -> drawLoading()
-            Screen.MENU, Screen.TRACKS, Screen.SETTINGS, Screen.RECORDS -> updateMenu(dt)
+            Screen.MENU, Screen.TRACKS, Screen.SETTINGS, Screen.RECORDS, Screen.GARAGE, Screen.ACHIEVEMENTS -> updateMenu(dt)
             Screen.RACE, Screen.RESULTS -> updateRace(dt)
         }
         lastTouched = Gdx.input.isTouched
@@ -276,6 +285,8 @@ class SnowGame : ApplicationListener, RaceEvents {
         menuButtons = arrayListOf(
             MenuButton({ "ГОНКА" }) { sound.click(); champ = null; buildTracks() },
             MenuButton({ "ЧЕМПІОНАТ" }) { sound.click(); champ = Champ(); chooseTrack(champTracks[0]) },
+            MenuButton({ "ГАРАЖ" }) { sound.click(); buildGarage() },
+            MenuButton({ "ДОСЯГНЕННЯ" }) { sound.click(); buildAchievements() },
             MenuButton({ "НАЛАШТУВАННЯ" }) { sound.click(); buildSettings() },
             MenuButton({ "РЕКОРДИ" }) { sound.click(); buildRecords() },
         )
@@ -337,6 +348,96 @@ class SnowGame : ApplicationListener, RaceEvents {
         )
     }
 
+    private fun buildGarage() {
+        screen = Screen.GARAGE
+        menuButtons = ArrayList()
+        for (part in Part.values()) menuButtons.add(MenuButton({ part.label }) {
+            if (progress.buy(part)) {
+                sound.lap(true); garageFlash = 0.6f
+                if (progress.fullyTuned && progress.unlock(Achievement.TUNED)) popup("ДОСЯГНЕННЯ: " + Achievement.TUNED.title, GOLD, 2.5f, 1.4f)
+            } else sound.back()
+        })
+        menuButtons.add(MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() })
+    }
+
+    private fun buildAchievements() {
+        screen = Screen.ACHIEVEMENTS
+        menuButtons = arrayListOf(MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() })
+    }
+
+    private fun drawCoins(x: Float, y: Float, sc: Float) {
+        val txt = progress.coins.toString()
+        val d = font.height(sc) * 1.25f
+        val w = font.width(txt, sc)
+        font.round(batch, x - w - d - sc * 4f - 2f, y - d * 0.12f - 2f, d + 4f, d + 4f, d / 2f + 2f, Color(0.55f, 0.35f, 0.05f, 1f))
+        font.round(batch, x - w - d - sc * 4f, y - d * 0.12f, d, d, d / 2f, GOLD)
+        font.drawShadow(batch, txt, x - w, y, sc, GOLD)
+    }
+
+    private fun drawGarage() {
+        val title = ts(2f)
+        font.drawShadow(batch, "ГАРАЖ", sw / 2f - font.width("ГАРАЖ", title) / 2f, sh * 0.88f, title, WHITE)
+        drawCoins(sw - sh * 0.06f, sh * 0.89f, ts(1.5f))
+        font.drawCentered(batch, "ТЮНІНГ ДІЄ НА ОБИДВІ МАШИНИ. МОНЕТИ - ЗА ГОНКИ Й ДОСЯГНЕННЯ", sw / 2f, sh * 0.80f, ts(0.85f), CYAN)
+        if (garageFlash > 0f) garageFlash -= Gdx.graphics.deltaTime
+    }
+
+    private fun drawPartCard(b: MenuButton, part: Part) {
+        val lvl = progress.level(part)
+        val price = progress.price(part)
+        val afford = lvl < Part.MAX && progress.coins >= price
+        val rad = sh * 0.025f
+        font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, if (afford) GOLD else Color(0.7f, 0.9f, 1f, 0.6f))
+        font.round(batch, b.x, b.y, b.w, b.h, rad, PANEL)
+        val s = ts(1.25f)
+        val pad = b.h * 0.12f
+        font.draw(batch, part.label, b.x + pad, b.y + b.h - pad - font.height(s), s, WHITE)
+        font.drawRight(batch, "РІВЕНЬ $lvl/${Part.MAX}", b.x + b.w - pad, b.y + b.h - pad - font.height(s * 0.8f), s * 0.8f, GREY)
+        font.draw(batch, part.desc, b.x + pad, b.y + b.h * 0.56f - font.height(s * 0.7f) / 2f, s * 0.7f, CYAN)
+        // level bar
+        val segW = (b.w * 0.55f - pad) / Part.MAX
+        val by = b.y + pad; val bh = b.h * 0.16f
+        for (i in 0 until Part.MAX) {
+            val c = if (i < lvl) ORANGE else Color(1f, 1f, 1f, 0.15f)
+            font.round(batch, b.x + pad + i * segW, by, segW - sh * 0.008f, bh, bh * 0.3f, c)
+        }
+        val label = if (lvl >= Part.MAX) "МАКС" else "КУПИТИ $price"
+        font.drawRight(batch, label, b.x + b.w - pad, by + (bh - font.height(s * 0.9f)) / 2f, s * 0.9f, if (lvl >= Part.MAX) GOLD else if (afford) WHITE else RED)
+    }
+
+    private fun drawAchievements() {
+        val title = ts(2f)
+        font.drawShadow(batch, "ДОСЯГНЕННЯ", sw / 2f - font.width("ДОСЯГНЕННЯ", title) / 2f, sh * 0.9f, title, WHITE)
+        drawCoins(sw - sh * 0.06f, sh * 0.91f, ts(1.5f))
+        val all = Achievement.values()
+        font.drawCentered(batch, "ОТРИМАНО: ${progress.unlockedCount} / ${all.size}", sw / 2f, sh * 0.82f, ts(1f), CYAN)
+        val rows = (all.size + 1) / 2
+        val gap = sh * 0.012f
+        val top = sh * 0.79f; val bottom = sh * 0.14f
+        val rh = (top - bottom - gap * (rows - 1)) / rows
+        val cw = min(sh * 0.95f, (sw - gap * 3f) / 2f)
+        val left = (sw - cw * 2f - gap) / 2f
+        val s = ts(0.95f)
+        for ((i, a) in all.withIndex()) {
+            val got = progress.has(a)
+            val x = left + (i % 2) * (cw + gap); val y = top - (i / 2 + 1) * rh - (i / 2) * gap
+            font.round(batch, x, y, cw, rh, rh * 0.25f, if (got) Color(0.16f, 0.32f, 0.12f, 0.85f) else PANEL)
+            val ic = rh * 0.62f
+            font.round(batch, x + rh * 0.19f, y + rh * 0.19f, ic, ic, ic / 2f, if (got) GOLD else Color(1f, 1f, 1f, 0.15f))
+            if (got) font.drawCentered(batch, "+", x + rh * 0.19f + ic / 2f, y + (rh - font.height(s)) / 2f, s, Color(0.3f, 0.2f, 0f, 1f))
+            val tx = x + rh * 0.19f * 2f + ic
+            font.draw(batch, a.title, tx, y + rh * 0.55f, s, if (got) GOLD else WHITE)
+            font.draw(batch, a.desc, tx, y + rh * 0.14f, s * 0.72f, GREY)
+            font.drawRight(batch, "+" + a.reward, x + cw - rh * 0.2f, y + rh * 0.55f, s, if (got) GREY else GOLD)
+        }
+    }
+
+    private fun achieve(a: Achievement) {
+        if (!progress.unlock(a)) return
+        val msg = "ДОСЯГНЕННЯ: " + a.title + "  +" + a.reward
+        if (screen == Screen.RESULTS) achMsgs.add(msg) else { popup(msg, GOLD, 2.6f, 1.3f); sound.lap(true) }
+    }
+
     private fun buildRecords() {
         screen = Screen.RECORDS
         menuButtons = arrayListOf(
@@ -387,7 +488,30 @@ class SnowGame : ApplicationListener, RaceEvents {
                 val ry = ty - font.height(title * 1.5f) - title * 3f
                 font.drawShadow(batch, "RUSH", sw / 2f - font.width("RUSH", title * 1.5f) / 2f, ry, title * 1.5f, ORANGE)
                 font.drawShadow(batch, "ГОНКИ НА СНІГОХОДАХ", sw / 2f - font.width("ГОНКИ НА СНІГОХОДАХ", s * 1.3f) / 2f, ry - s * 12f, s * 1.3f, CYAN)
-                layoutMenuButtons(sh * 0.52f, sh * 0.62f, sh * 0.095f, sh * 0.02f)
+                // two columns: race / championship, garage / achievements, settings / records
+                val bw = min(sh * 0.62f, sw * 0.42f); val bh = sh * 0.095f; val gap = sh * 0.02f
+                for ((i, b) in menuButtons.withIndex()) {
+                    b.w = bw; b.h = bh
+                    b.x = sw / 2f - bw - gap / 2f + (i % 2) * (bw + gap)
+                    b.y = sh * 0.52f - (i / 2 + 1) * bh - (i / 2) * gap
+                }
+                drawCoins(sw - sh * 0.06f, sh * 0.9f, ts(1.5f))
+            }
+            Screen.GARAGE -> {
+                drawGarage()
+                val gap = sh * 0.025f
+                val cw = min(sh * 0.95f, (sw - gap * 3f) / 2f); val ch = sh * 0.24f
+                val left = (sw - cw * 2f - gap) / 2f
+                for ((i, b) in menuButtons.withIndex()) {
+                    if (i == menuButtons.size - 1) { b.w = sh * 0.5f; b.h = sh * 0.09f; b.x = (sw - b.w) / 2f; b.y = sh * 0.04f; continue }
+                    b.w = cw; b.h = ch
+                    b.x = left + (i % 2) * (cw + gap)
+                    b.y = sh * 0.75f - (i / 2 + 1) * ch - (i / 2) * gap
+                }
+            }
+            Screen.ACHIEVEMENTS -> {
+                drawAchievements()
+                val b = menuButtons.last(); b.w = sh * 0.5f; b.h = sh * 0.09f; b.x = (sw - b.w) / 2f; b.y = sh * 0.025f
             }
             Screen.TRACKS -> {
                 font.drawShadow(batch, "ОБЕРІТЬ ТРАСУ", sw / 2f - font.width("ОБЕРІТЬ ТРАСУ", ts(1.7f)) / 2f, sh * 0.895f, ts(1.7f), WHITE)
@@ -439,12 +563,12 @@ class SnowGame : ApplicationListener, RaceEvents {
         for (b in menuButtons) {
             val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
             val ti = menuButtons.indexOf(b)
-            if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size) drawVehicleCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 1) drawColorCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 2) drawSuitCard(b) else drawMenuButton(b)
+            if (screen == Screen.GARAGE && ti < Part.values().size) drawPartCard(b, Part.values()[ti]) else if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size) drawVehicleCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 1) drawColorCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 2) drawSuitCard(b) else drawMenuButton(b)
             if (hot) { b.action(); break }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) && screen == Screen.MENU) { startRace() }
-        font.drawRight(batch, "V1.0", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
+        font.drawRight(batch, "V1.1", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
         endUi()
     }
 
@@ -548,6 +672,8 @@ class SnowGame : ApplicationListener, RaceEvents {
         val r = Race(track, track.def.laps, playerVehicle = Vehicle.values()[settings.vehicle.coerceIn(0, 1)], difficulty = settings.difficulty)
         renderer.tod = champ?.let { TimeOfDay.values()[it.round % 3] } ?: TimeOfDay.values()[settings.tod.coerceIn(0, 2)]
         r.events = this
+        r.player.up = progress.upgrades()
+        progress.markVisited(trackIdx)
         race = r
         bot = null
         r.ghost = if (settings.ghost && champ == null) records.loadGhost() else null
@@ -558,7 +684,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             if (vol > 0.05f) when (k) { 0 -> sound.howl(vol); 1 -> sound.bark(vol); 2 -> sound.squeak(vol); else -> sound.growl(vol) }
         }
         paused = false
-        results = null; outcome = null; resultSubmitted = false; unlockMsg = null
+        results = null; outcome = null; resultSubmitted = false; unlockMsg = null; achMsgs.clear(); earned = 0
         freezeT = -1f; freezeUsed = false; replay = null
         popups.clear()
         steerSmooth = 0f
@@ -647,6 +773,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             } else {
                 r.update(dt)
                 if (screen == Screen.RACE && settings.trickCam) checkFreeze(r.player)
+                if (screen == Screen.RACE && r.player.speed * 3.6f >= 180f) achieve(Achievement.SPEED)
             }
         }
         val p = r.player
@@ -796,6 +923,21 @@ class SnowGame : ApplicationListener, RaceEvents {
                 recs[0].podiums = recs[0].podiums + 1
                 if (unlockedColors > before) unlockMsg = "ВІДКРИТО КОЛІР: " + PALETTE_NAMES[unlockedColors - 1]
             }
+            screen = Screen.RESULTS
+            earned = progress.raceReward(me.place, r.player.trickScore, settings.difficulty)
+            progress.earn(earned)
+            progress.countRace()
+            val pl = r.player
+            if (me.place == 1) achieve(Achievement.FIRST_WIN)
+            if (me.place <= 3) achieve(Achievement.PODIUM)
+            if (pl.crashCount == 0) achieve(Achievement.CLEAN)
+            if (pl.trickScore >= 1000) achieve(Achievement.TRICKS_1K)
+            if (pl.trickScore >= 5000) achieve(Achievement.TRICKS_5K)
+            if (me.place == 1 && pl.type == Vehicle.BIKE) achieve(Achievement.BIKE_WIN)
+            if (me.place == 1 && settings.difficulty >= 2) achieve(Achievement.HARD_WIN)
+            if (TrackDefs.ALL.indices.all { progress.visited(it) }) achieve(Achievement.ALL_TRACKS)
+            if (progress.totalRaces >= 10) achieve(Achievement.RACES10)
+            if (progress.totalRaces >= 50) achieve(Achievement.RACES50)
         }
         screen = Screen.RESULTS
         standings = false
@@ -832,7 +974,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         val last = c.round >= champTracks.size - 1
         if (last) {
             val best = c.points.indices.maxByOrNull { c.points[it] } ?: 0
-            if (best == 0) { recs[0].champs = recs[0].champs + 1 }
+            if (best == 0) { recs[0].champs = recs[0].champs + 1; achieve(Achievement.CHAMPION) }
             menuButtons = arrayListOf(MenuButton({ "ГОЛОВНЕ МЕНЮ" }) { sound.back(); champ = null; goMenu() })
         } else {
             menuButtons = arrayListOf(
@@ -1092,7 +1234,10 @@ class SnowGame : ApplicationListener, RaceEvents {
             if (o.newBestRace) msgs.add("НОВИЙ РЕКОРД ГОНКИ!")
             if (o.newBestLap) msgs.add("НОВИЙ РЕКОРД КОЛА!")
             if (o.newBestTricks) msgs.add("НОВИЙ РЕКОРД ТРЮКІВ!")
+            if (earned > 0) msgs.add("МОНЕТИ +$earned")
             unlockMsg?.let { msgs.add(it) }
+            msgs.addAll(achMsgs)
+            if (msgs.size > 5) { val more = msgs.size - 4; while (msgs.size > 4) msgs.removeAt(msgs.size - 1); msgs.add("ЩЕ ДОСЯГНЕНЬ: $more") }
             for (m in msgs) { font.drawCentered(batch, m, sw / 2f, ny, s * 1.1f, if ((time * 4).toInt() % 2 == 0) GOLD else WHITE); ny -= line }
         }
         resultButtons(tp)
@@ -1141,10 +1286,13 @@ class SnowGame : ApplicationListener, RaceEvents {
         sound.trick()
         popup(s.lastTrickName + "  +" + points, GOLD)
         buzz(40)
+        if (flips >= 2 || rolls >= 2 || s.lastTrickName.contains("ПОДВІЙН")) achieve(Achievement.DOUBLE)
+        if (s.comboMult >= 5) achieve(Achievement.COMBO5)
     }
 
     override fun onFall(s: Sled) {
         if (!s.isPlayer) return
+        s.crashCount++
         sound.crash()
         popup("ПРІРВА! НАЗАД НА ДОРОГУ", RED, 2.2f, 1.6f)
         buzz(200)

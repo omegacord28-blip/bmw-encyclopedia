@@ -14,7 +14,9 @@ class GlyphTest {
             "КМ/Г ПЕРЕМОГ ВІДНОВЛЕННЯ НА ТРАСІ 0123456789 .,:+-/%!?'()<>=* ВОВК ЛИСА ЯСЕН КРИГА БУРАН ТИ ПОДВІЙНЕ КОМБО " +
             "ҐЄЇЙЖЦ абвгдеєжзиіїйклмнопрстуфхцчшщьюя"
         val d = data()
-        val missing = ui.filter { it != ' ' && d.glyphs[it] == null }.toSet()
+        val extra = Achievement.values().joinToString(" ") { it.title + " " + it.desc } + " " +
+            Part.values().joinToString(" ") { it.label + " " + it.desc } + " ГАРАЖ ДОСЯГНЕННЯ МОНЕТИ КУПИТИ МАКС РІВЕНЬ ОТРИМАНО"
+        val missing = (ui + extra).filter { it != ' ' && d.glyphs[it] == null }.toSet()
         assertTrue(missing.isEmpty(), "missing glyphs: $missing")
         for (n in listOf("white", "round", "arrowL", "arrowR", "pause")) assertTrue(d.icons.containsKey(n), "icon $n")
     }

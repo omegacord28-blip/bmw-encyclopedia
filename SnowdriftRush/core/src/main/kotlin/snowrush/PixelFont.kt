@@ -102,6 +102,7 @@ class PixelFont : Disposable {
     fun round(batch: SpriteBatch, x: Float, y: Float, w: Float, h: Float, r: Float, color: Color) {
         val rr = minOf(r, w / 2f, h / 2f)
         patch.setColor(color)
+        batch.setColor(1f, 1f, 1f, 1f)   // NinePatch multiplies by the batch colour
         patch.leftWidth = rr; patch.rightWidth = rr; patch.topHeight = rr; patch.bottomHeight = rr
         patch.draw(batch, x, y, w, h)
     }

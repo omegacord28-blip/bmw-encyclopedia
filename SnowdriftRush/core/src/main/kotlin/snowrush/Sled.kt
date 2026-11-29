@@ -78,6 +78,9 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     var trick2 = false
     var frozen = false
     var type = Vehicle.SLED
+    var up = Upgrades.STOCK     // garage tuning (player only)
+    var crashCount = 0
+    var topSpeed = 0f
     var finishedDriving = false   // autopilot after the flag: no reverse gear
 
     // ---- state ----
@@ -153,7 +156,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         val wasTurbo = turboActive
         turboActive = ctrl && turbo && turboMeter > 0.001f
         if (turboActive) {
-            turboMeter = max(0f, turboMeter - Tune.TURBO_USE * dt)
+            turboMeter = max(0f, turboMeter - Tune.TURBO_USE * up.turboUse * dt)
             if (!wasTurbo) ev?.onTurboStart(this)
         }
 
@@ -172,13 +175,13 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             }
             var vf = vx * c + vz * sn
             var vl = -vx * sn + vz * c
-            grip *= type.grip
+            grip *= type.grip * up.grip
             if (surface == Surface.ICE) grip *= type.iceGrip
             dragK *= type.deepDrag
-            val vmax = (if (turboActive) Tune.TURBO_MAX_SPEED else Tune.MAX_SPEED) * vmaxK * type.vmax
+            val vmax = (if (turboActive) Tune.TURBO_MAX_SPEED else Tune.MAX_SPEED) * vmaxK * type.vmax * up.vmax
             if (thr > 0f) {
                 val k = max(0f, 1f - max(0f, vf) / vmax)
-                vf += (Tune.ACCEL * accelK * type.accel + (if (turboActive) Tune.TURBO_ACCEL else 0f)) * thr * k * dt
+                vf += (Tune.ACCEL * accelK * type.accel * up.accel + (if (turboActive) Tune.TURBO_ACCEL else 0f)) * thr * k * dt
             } else if (turboActive) {
                 val k = max(0f, 1f - max(0f, vf) / vmax)
                 vf += Tune.TURBO_ACCEL * 0.8f * k * dt
@@ -236,20 +239,20 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             } else {
                 val both = trick1 && trick2 && ctrl
                 if (both) {
-                    spinVis += Tune.SPIN_RATE * type.trick * dt; spinAcc += Tune.SPIN_RATE * type.trick * dt
+                    spinVis += Tune.SPIN_RATE * type.trick * up.trick * dt; spinAcc += Tune.SPIN_RATE * type.trick * up.trick * dt
                 } else {
                     spinVis = approach(spinVis, Tune.TWO_PI * Math.round(spinVis / Tune.TWO_PI), 5f * dt)
                 }
                 if (isPlayer && ctrl && !both && brake > 0.5f) { superT += dt; superPose = approach(superPose, 1f, 5f * dt) }
                 else superPose = approach(superPose, 0f, 4f * dt)
                 if (trick1 && ctrl && !both) {
-                    pitch += Tune.FLIP_RATE * type.trick * dt; flipAcc += Tune.FLIP_RATE * type.trick * dt
+                    pitch += Tune.FLIP_RATE * type.trick * up.trick * dt; flipAcc += Tune.FLIP_RATE * type.trick * up.trick * dt
                 } else {
                     val tgt = base + Tune.TWO_PI * Math.round((pitch - base) / Tune.TWO_PI)
                     pitch = approach(pitch, tgt, 4.5f * dt)
                 }
                 if (trick2 && ctrl && !both) {
-                    roll += Tune.ROLL_RATE * type.trick * dt; rollAcc += Tune.ROLL_RATE * type.trick * dt
+                    roll += Tune.ROLL_RATE * type.trick * up.trick * dt; rollAcc += Tune.ROLL_RATE * type.trick * up.trick * dt
                 } else {
                     val tgt = Tune.TWO_PI * Math.round(roll / Tune.TWO_PI)
                     roll = approach(roll, tgt, 4.5f * dt)
@@ -300,6 +303,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
 
         val offRoad = abs(pos.d) > track.halfWidth(pos.s) + 0.5f
         standVis += ((if (!onGround && airTime > 0.15f && crashTimer <= 0f) 1f else 0f) - standVis) * min(1f, 6f * dt)
+        if (speed > topSpeed && onGround) topSpeed = speed
         stuckTime = if ((speed < 1.5f || (offRoad && speed < 8f)) && !frozen && crashTimer <= 0f) stuckTime + dt else 0f
     }
 
@@ -320,7 +324,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             val er = wrapPi(roll + slopeSide)
             pitch = slopeAlong + ep
             roll = -slopeSide + er
-            val tol = if (isPlayer) type.crashTol else 1f
+            val tol = if (isPlayer) type.crashTol * up.crashTol else 1f
             val es = wrapPi(spinVis)
             // landing still stretched out in a superman, or sideways from a spin, is a wipe-out
             val bad = (abs(ep) > 0.85f * tol || abs(er) > 0.95f * tol || abs(es) > 0.9f || superPose > 0.55f) && invuln <= 0f
@@ -360,6 +364,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
 
     private fun startCrash(ev: SledEvents?) {
         crashTimer = 1.1f
+        crashCount++
         vx *= 0.35f; vz *= 0.35f
         crashSpinP = 7f * (if (Math.random() < 0.5) 1f else -1f)
         crashSpinR = 5f * (if (Math.random() < 0.5) 1f else -1f)
