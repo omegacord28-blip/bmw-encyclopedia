@@ -19,6 +19,28 @@ enum class Quality(val label: String, val shadowSize: Int, val bloom: Boolean, v
     MEDIUM("СЕРЕДНЯ", 0, false, 0.7f, 160),
 }
 
+/** Lighting / sky presets. Colours are fed straight to the shaders (linear-ish). */
+enum class TimeOfDay(
+    val label: String,
+    val sun: FloatArray, val sunCol: FloatArray, val ambSky: FloatArray, val ambGnd: FloatArray,
+    val fog: FloatArray, val fogSun: FloatArray, val exposure: Float, val skyExposure: Float,
+    val zen: FloatArray, val mid: FloatArray, val hor: FloatArray, val glow: FloatArray, val disc: FloatArray,
+    val discLo: Float, val discHi: Float, val stars: Float, val cloudTint: FloatArray, val lamps: Boolean,
+) {
+    DAY("ДЕНЬ", floatArrayOf(-0.58f, 0.52f, 0.46f), floatArrayOf(2.9f, 2.35f, 1.75f), floatArrayOf(0.40f, 0.56f, 1.00f), floatArrayOf(0.30f, 0.36f, 0.48f),
+        floatArrayOf(0.66f, 0.80f, 0.95f), floatArrayOf(0.95f, 0.82f, 0.64f), 0.52f, 0.62f,
+        floatArrayOf(0.05f, 0.20f, 0.58f), floatArrayOf(0.20f, 0.42f, 0.80f), floatArrayOf(0.66f, 0.80f, 0.95f), floatArrayOf(1.0f, 0.72f, 0.42f), floatArrayOf(9f, 7.6f, 5.6f),
+        0.99955f, 0.99985f, 0f, floatArrayOf(1f, 1f, 1f), false),
+    SUNSET("ЗАХІД", floatArrayOf(-0.85f, 0.15f, 0.5f), floatArrayOf(3.4f, 1.6f, 0.65f), floatArrayOf(0.50f, 0.36f, 0.62f), floatArrayOf(0.34f, 0.26f, 0.34f),
+        floatArrayOf(0.88f, 0.55f, 0.45f), floatArrayOf(1.0f, 0.5f, 0.25f), 0.55f, 0.7f,
+        floatArrayOf(0.10f, 0.14f, 0.45f), floatArrayOf(0.50f, 0.30f, 0.55f), floatArrayOf(1.0f, 0.55f, 0.30f), floatArrayOf(1.0f, 0.45f, 0.2f), floatArrayOf(9f, 4.5f, 2f),
+        0.9990f, 0.9996f, 0.15f, floatArrayOf(1.0f, 0.62f, 0.5f), false),
+    NIGHT("НІЧ", floatArrayOf(0.45f, 0.62f, -0.45f), floatArrayOf(0.26f, 0.36f, 0.78f), floatArrayOf(0.05f, 0.075f, 0.18f), floatArrayOf(0.04f, 0.05f, 0.1f),
+        floatArrayOf(0.04f, 0.06f, 0.13f), floatArrayOf(0.06f, 0.08f, 0.16f), 0.95f, 0.9f,
+        floatArrayOf(0.0f, 0.005f, 0.03f), floatArrayOf(0.01f, 0.03f, 0.09f), floatArrayOf(0.06f, 0.10f, 0.22f), floatArrayOf(0.3f, 0.4f, 0.7f), floatArrayOf(2.0f, 2.2f, 2.8f),
+        0.9992f, 0.9998f, 1f, floatArrayOf(0.12f, 0.16f, 0.3f), true),
+}
+
 object Shaders {
     // ------------------------------------------------------------------------------------------------
     // Main lit shader: per-pixel lighting, snow glitter, reflective ice, PCF sun shadows, scattering fog
@@ -68,6 +90,11 @@ uniform float u_world;
 uniform float u_shadowOn;
 uniform float u_shadowTexel;
 uniform float u_exposure;
+uniform vec3 u_skyZen;
+uniform vec3 u_skyHor;
+uniform vec3 u_lampPos;
+uniform vec3 u_lampDir;
+uniform float u_lampOn;
 
 vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -95,12 +122,21 @@ float shadowAt(vec3 N) {
 
 vec3 skyCol(vec3 d) {
     float h = clamp(d.y, 0.0, 1.0);
-    vec3 zen = vec3(0.07, 0.24, 0.62);
-    vec3 hor = vec3(0.62, 0.76, 0.92);
-    vec3 c = mix(hor, zen, pow(h, 0.5));
+    vec3 c = mix(u_skyHor, u_skyZen, pow(h, 0.5));
     float sd = max(dot(d, u_sunDir), 0.0);
     c += vec3(1.0, 0.75, 0.45) * pow(sd, 8.0) * 0.35 + vec3(1.0, 0.9, 0.7) * pow(sd, 300.0) * 6.0;
     return c;
+}
+
+vec3 lampLight(vec3 N) {
+    if (u_lampOn < 0.5) return vec3(0.0);
+    vec3 Lp = u_lampPos - v_wpos;
+    float d = length(Lp);
+    vec3 L = Lp / max(d, 0.001);
+    float c = dot(-L, u_lampDir);
+    float cone = smoothstep(0.80, 0.93, c);
+    float att = 1.0 / (1.0 + 0.05 * d + 0.004 * d * d);
+    return vec3(1.0, 0.92, 0.75) * (max(dot(N, L), 0.0) * 0.8 + 0.2) * cone * att * 24.0;
 }
 
 void main() {
@@ -125,6 +161,7 @@ void main() {
     if (u_world > 0.5) { mat = v_color.a; } else { alpha = v_color.a; }
     vec3 albedo = toLin(v_color.rgb);
     float sh = shadowAt(N);
+    vec3 lamp = lampLight(N);
     vec3 amb = mix(u_ambGnd, u_ambSky, N.y * 0.5 + 0.5);
     vec2 uv = v_wpos.xz;
     float near = 1.0 - smoothstep(30.0, 140.0, dist);
@@ -145,7 +182,7 @@ void main() {
         vec3 refl = skyCol(vec3(R.x, abs(R.y), R.z));
         col = mix(base, refl, clamp(fres + 0.16, 0.0, 0.92));
         float sp = pow(max(dot(R, L), 0.0), 260.0) * 7.0 + pow(max(dot(R, L), 0.0), 40.0) * 0.5;
-        col += u_sunCol * sp * sh;
+        col += u_sunCol * sp * sh + albedo * lamp * 0.6;
     } else if (mat < 0.8) {
         // ---------- snow (and deep snow): drifts, sub-surface glow, glitter ----------
         vec4 t1 = texture2D(u_snowTex, uv * 0.21);
@@ -169,6 +206,7 @@ void main() {
         col += u_sunCol * (glit * 14.0 * near + glit2 * near) * sh;
         // soft sheen at grazing angles
         col += amb * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.18;
+        col += albedo * lamp;
     } else {
         // ---------- solid objects: trees, rocks, sleds, poles ----------
         float ndl = dot(N, L);
@@ -177,6 +215,7 @@ void main() {
         vec3 H = normalize(L + V);
         col += u_sunCol * pow(max(dot(N, H), 0.0), 48.0) * 0.22 * sh;
         col += skyCol(N) * pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.12 * albedo;
+        col += albedo * lamp;
     }
 
     col = mix(col, fogc, f);
@@ -228,7 +267,16 @@ varying vec3 v_dir;
 uniform vec3 u_sunDir;
 uniform float u_time;
 uniform float u_exposure;
+uniform vec3 u_zen;
+uniform vec3 u_mid;
+uniform vec3 u_hor;
+uniform vec3 u_glow;
+uniform vec3 u_disc;
+uniform vec2 u_discCut;
+uniform float u_stars;
+uniform vec3 u_cloud;
 
+float hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
     vec2 i = floor(p); vec2 f = fract(p);
@@ -245,15 +293,20 @@ vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59
 void main() {
     vec3 d = normalize(v_dir);
     float h = d.y;
-    vec3 zen = vec3(0.05, 0.20, 0.58);
-    vec3 mid = vec3(0.20, 0.42, 0.80);
-    vec3 hor = vec3(0.66, 0.80, 0.95);
-    vec3 c = mix(hor, mid, smoothstep(0.0, 0.25, h));
-    c = mix(c, zen, smoothstep(0.2, 0.9, h));
-    if (h < 0.0) c = hor * 0.95;
+    vec3 c = mix(u_hor, u_mid, smoothstep(0.0, 0.25, h));
+    c = mix(c, u_zen, smoothstep(0.2, 0.9, h));
+    if (h < 0.0) c = u_hor * 0.95;
     float sd = max(dot(d, u_sunDir), 0.0);
-    c += vec3(1.0, 0.72, 0.42) * pow(sd, 6.0) * 0.30;
-    c += vec3(1.0, 0.85, 0.6) * pow(sd, 48.0) * 0.55;
+    c += u_glow * pow(sd, 6.0) * 0.30;
+    c += u_glow * 1.1 * pow(sd, 48.0) * 0.55;
+    if (u_stars > 0.0 && h > 0.0) {
+        vec3 q = d * 170.0;
+        vec3 cell = floor(q);
+        float r = hash3(cell);
+        vec3 f = fract(q) - 0.5;
+        float star = step(0.9965, r) * smoothstep(0.35, 0.0, length(f));
+        c += vec3(0.9, 0.95, 1.0) * star * (0.6 + 0.4 * sin(u_time * 2.0 + r * 60.0)) * u_stars * smoothstep(0.0, 0.15, h) * 2.0;
+    }
     // clouds on a projected plane, lit from the sun side
     if (h > 0.01) {
         vec2 p = d.xz / (h + 0.28) * 1.4 + vec2(u_time * 0.006, u_time * 0.002);
@@ -261,14 +314,14 @@ void main() {
         float cl = smoothstep(0.50, 0.78, n) * smoothstep(0.01, 0.22, h);
         float n2 = fbm(p + u_sunDir.xz * 0.12);
         float lit = clamp(0.55 + (n - n2) * 3.0, 0.0, 1.0);
-        vec3 shade = vec3(0.50, 0.58, 0.74);
-        vec3 bright = vec3(1.05, 0.98, 0.90);
+        vec3 shade = vec3(0.50, 0.58, 0.74) * u_cloud;
+        vec3 bright = vec3(1.05, 0.98, 0.90) * u_cloud;
         vec3 cc = mix(shade, bright, lit);
-        cc += vec3(1.0, 0.8, 0.5) * pow(sd, 10.0) * 0.5;
+        cc += u_glow * pow(sd, 10.0) * 0.5 * u_cloud;
         c = mix(c, cc, cl * 0.9);
     }
-    float disc = smoothstep(0.99955, 0.99985, sd);
-    c = mix(c, vec3(9.0, 7.6, 5.6), disc);
+    float disc = smoothstep(u_discCut.x, u_discCut.y, sd);
+    c = mix(c, u_disc, disc);
     c = aces(c * u_exposure);
     c = pow(c, vec3(1.0 / 2.2));
     gl_FragColor = vec4(c, 1.0);

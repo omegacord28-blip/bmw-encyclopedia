@@ -95,7 +95,11 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     private val focus = Vector3()
     private val quality get() = Quality.values()[settings.quality.coerceIn(0, Quality.values().size - 1)]
     // low winter sun: long shadows, warm light
-    private val sun = floatArrayOf(-0.58f, 0.52f, 0.46f).let { v -> val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); floatArrayOf(v[0] / l, v[1] / l, v[2] / l) }
+    var tod = TimeOfDay.DAY
+    private val sun = FloatArray(3)
+    private var lampSled: Sled? = null
+    private var lampMesh: Mesh? = null
+    private val lampData = FloatArray(12 * 6 * Geo.STRIDE)
     private val SHADOW_R = 95f
     private var stage = 0
     var ready = false
@@ -168,6 +172,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         pMesh = Mesh(false, particles.size * 6, 0, Geo.ATTRS)
         snowMesh = Mesh(false, SNOW_COUNT * 6, 0, Geo.ATTRS)
         trailMesh = Mesh(false, 1400 * 6, 0, Geo.ATTRS)
+        lampMesh = Mesh(false, 12 * 6, 0, Geo.ATTRS)
     }
 
     fun setTrack(t: Track) { track = t; rebuildWorld() }
@@ -647,6 +652,40 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
+    /** Glowing headlights and red tail lights on every machine at night. */
+    private fun drawLamps(race: Race) {
+        val right = tmpV.set(cam.direction).crs(cam.up).nor()
+        val rx = right.x; val ry = right.y; val rz = right.z
+        val ux = cam.up.x; val uy = cam.up.y; val uz = cam.up.z
+        var n = 0
+        for (s in race.sleds) {
+            val dx = s.x - cam.position.x; val dz = s.z - cam.position.z
+            if (dx * dx + dz * dz > 200f * 200f) continue
+            val c = cos(s.heading); val sn = sin(s.heading)
+            for (k in 0..1) {
+                val front = k == 0
+                val fwd = if (front) (if (s.type == Vehicle.BIKE) 1.1f else 1.35f) else -1.5f
+                val h = if (front) (if (s.type == Vehicle.BIKE) 0.9f else 0.65f) else 0.55f
+                val x = s.x + c * fwd; val y = s.y + h - 0.3f * s.powder; val z = s.z + sn * fwd
+                val sz = if (front) 0.28f else 0.16f
+                val bits = if (front) Color.toFloatBits(1f, 0.95f, 0.78f, 0.95f) else Color.toFloatBits(1f, 0.1f, 0.08f, 0.95f)
+                var o = n * 6 * Geo.STRIDE
+                fun v(px: Float, py: Float, pz: Float) { lampData[o] = px; lampData[o + 1] = py; lampData[o + 2] = pz; lampData[o + 3] = 0f; lampData[o + 4] = 0f; lampData[o + 5] = 0f; lampData[o + 6] = bits; o += Geo.STRIDE }
+                v(x - rx * sz - ux * sz, y - ry * sz - uy * sz, z - rz * sz - uz * sz); v(x + rx * sz - ux * sz, y + ry * sz - uy * sz, z + rz * sz - uz * sz); v(x + rx * sz + ux * sz, y + ry * sz + uy * sz, z + rz * sz + uz * sz)
+                v(x - rx * sz - ux * sz, y - ry * sz - uy * sz, z - rz * sz - uz * sz); v(x + rx * sz + ux * sz, y + ry * sz + uy * sz, z + rz * sz + uz * sz); v(x - rx * sz + ux * sz, y - ry * sz + uy * sz, z - rz * sz + uz * sz)
+                n++
+            }
+        }
+        if (n == 0) return
+        lampMesh!!.setVertices(lampData, 0, n * 6 * Geo.STRIDE)
+        setModel(ident)
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        Gdx.gl.glDepthMask(false)
+        lampMesh!!.render(shader, GL20.GL_TRIANGLES, 0, n * 6)
+        Gdx.gl.glDepthMask(true)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+    }
+
     private fun drawSnow(time: Float, q: Quality) {
         val right = tmpV.set(cam.direction).crs(cam.up).nor()
         val rx = right.x; val ry = right.y; val rz = right.z
@@ -695,16 +734,27 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         sh.bind()
         sh.setUniformf("u_cam", camPos.x, camPos.y, camPos.z)
         sh.setUniformf("u_sunDir", sun[0], sun[1], sun[2])
-        sh.setUniformf("u_sunCol", 2.9f, 2.35f, 1.75f)
-        sh.setUniformf("u_ambSky", 0.40f, 0.56f, 1.00f)
-        sh.setUniformf("u_ambGnd", 0.30f, 0.36f, 0.48f)
-        sh.setUniformf("u_fogColor", lin(0.66f), lin(0.80f), lin(0.95f))
-        sh.setUniformf("u_fogSun", lin(0.95f), lin(0.82f), lin(0.64f))
+        sh.setUniformf("u_sunCol", tod.sunCol[0], tod.sunCol[1], tod.sunCol[2])
+        sh.setUniformf("u_ambSky", tod.ambSky[0], tod.ambSky[1], tod.ambSky[2])
+        sh.setUniformf("u_ambGnd", tod.ambGnd[0], tod.ambGnd[1], tod.ambGnd[2])
+        sh.setUniformf("u_fogColor", lin(tod.fog[0]), lin(tod.fog[1]), lin(tod.fog[2]))
+        sh.setUniformf("u_fogSun", lin(tod.fogSun[0]), lin(tod.fogSun[1]), lin(tod.fogSun[2]))
+        sh.setUniformf("u_skyZen", tod.zen[0], tod.zen[1], tod.zen[2])
+        sh.setUniformf("u_skyHor", tod.hor[0], tod.hor[1], tod.hor[2])
+        val ls = lampSled
+        if (tod.lamps && ls != null && world) {
+            val c = cos(ls.heading); val sn = sin(ls.heading)
+            sh.setUniformf("u_lampPos", ls.x + c * 1.4f, ls.y + 1.0f, ls.z + sn * 1.4f)
+            sh.setUniformf("u_lampDir", c * 0.97f, -0.22f, sn * 0.97f)
+            sh.setUniformf("u_lampOn", 1f)
+        } else {
+            sh.setUniformf("u_lampOn", 0f)
+        }
         sh.setUniformf("u_fog", fogNear, fogDensity)
         sh.setUniformf("u_world", if (world) 1f else 0f)
         sh.setUniformf("u_shadowOn", if (shadowOn) 1f else 0f)
         sh.setUniformf("u_shadowTexel", 1f / max(1, shadowMap?.size ?: 1024))
-        sh.setUniformf("u_exposure", 0.52f)
+        sh.setUniformf("u_exposure", tod.exposure)
         sh.setUniformMatrix("u_lightVP", lightVP)
         texSnow.bind(0); sh.setUniformi("u_snowTex", 0)
         texIce.bind(1); sh.setUniformi("u_iceTex", 1)
@@ -766,6 +816,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     fun render(race: Race, sw: Int, sh: Int, time: Float) {
         val q = quality
         val pf = post!!
+        run { val v = tod.sun; val l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); sun[0] = v[0] / l; sun[1] = v[1] / l; sun[2] = v[2] / l }
+        lampSled = race.player
         cam.fieldOfView = chase.fov
         cam.near = 1.2f; cam.far = 420f
         cam.position.set(chase.pos)
@@ -786,7 +838,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         if (useShadow) renderShadows(race)
 
         pf.begin(sw, sh, q)
-        Gdx.gl.glClearColor(0.66f, 0.80f, 0.95f, 1f)
+        Gdx.gl.glClearColor(tod.hor[0], tod.hor[1], tod.hor[2], 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
 
         // ---- sky: procedural gradient, sun and clouds, then distant mountains ----
@@ -795,8 +847,16 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         shSky.bind()
         shSky.setUniformMatrix("u_proj", skyCam.combined)
         shSky.setUniformf("u_sunDir", sun[0], sun[1], sun[2])
+        shSky.setUniformf("u_zen", tod.zen[0], tod.zen[1], tod.zen[2])
+        shSky.setUniformf("u_mid", tod.mid[0], tod.mid[1], tod.mid[2])
+        shSky.setUniformf("u_hor", tod.hor[0], tod.hor[1], tod.hor[2])
+        shSky.setUniformf("u_glow", tod.glow[0], tod.glow[1], tod.glow[2])
+        shSky.setUniformf("u_disc", tod.disc[0], tod.disc[1], tod.disc[2])
+        shSky.setUniformf("u_discCut", tod.discLo, tod.discHi)
+        shSky.setUniformf("u_stars", tod.stars)
+        shSky.setUniformf("u_cloud", tod.cloudTint[0], tod.cloudTint[1], tod.cloudTint[2])
         shSky.setUniformf("u_time", time)
-        shSky.setUniformf("u_exposure", 0.62f)
+        shSky.setUniformf("u_exposure", tod.skyExposure)
         sky?.render(shSky, GL20.GL_TRIANGLES)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         Gdx.gl.glCullFace(GL20.GL_BACK)
@@ -858,6 +918,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
 
         drawAnimals(shader, race.fauna, cam.position.x, cam.position.z, 190f)
         Gdx.gl.glEnable(GL20.GL_BLEND)
+        if (tod.lamps) drawLamps(race)
         drawParticles()
         drawSnow(time, q)
         Gdx.gl.glDisable(GL20.GL_BLEND)
@@ -874,7 +935,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         for (mm in sledMeshes) mm?.dispose()
         for (mm in bikeMeshes) mm?.dispose()
         flame?.dispose(); shadow?.dispose(); sky?.dispose(); mountains?.dispose(); pMesh?.dispose()
-        snowMesh?.dispose(); trailMesh?.dispose()
+        snowMesh?.dispose(); trailMesh?.dispose(); lampMesh?.dispose()
         post?.dispose(); shadowMap?.dispose(); shDepth.dispose(); shSky.dispose()
         texSnow.dispose(); texIce.dispose(); texGlint.dispose()
     }

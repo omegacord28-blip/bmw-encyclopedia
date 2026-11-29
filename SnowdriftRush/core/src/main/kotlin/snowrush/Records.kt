@@ -16,6 +16,12 @@ class Settings(private val prefs: Preferences) {
     var quality: Int
         get() = prefs.getInteger("quality", 0)
         set(v) { prefs.putInteger("quality", v); prefs.flush() }
+    var tod: Int
+        get() = prefs.getInteger("tod", 0)
+        set(v) { prefs.putInteger("tod", v); prefs.flush() }
+    var difficulty: Int
+        get() = prefs.getInteger("difficulty", 1)
+        set(v) { prefs.putInteger("difficulty", v); prefs.flush() }
     var vehicle: Int
         get() = prefs.getInteger("vehicle", 0)
         set(v) { prefs.putInteger("vehicle", v); prefs.flush() }

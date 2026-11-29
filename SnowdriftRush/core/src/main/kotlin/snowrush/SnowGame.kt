@@ -98,6 +98,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         val pts = intArrayOf(24, 26, 18, 14, 9, 6); for (i in 0 until 6) { c.points[i] = pts[i]; c.gain[i] = intArrayOf(6, 10, 8, 4, 3, 2)[i] }
         champ = c; screen = Screen.RESULTS; showStandings()
     }
+    fun debugSetTod(v: Int) { settings.tod = v; renderer.tod = TimeOfDay.values()[v] }
     fun debugSetVehicle(v: Int) { settings.vehicle = v }
     fun debugSetQuality(q: Int) { settings.quality = q }
     fun debugTeleport(s: Float, d: Float, speed: Float) {
@@ -138,6 +139,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         track = trackOf(trackIdx)
         renderer = Renderer(track, settings)
         renderer.create()
+        renderer.tod = TimeOfDay.values()[settings.tod.coerceIn(0, 2)]
         font = PixelFont().also { it.build() }
         batch = SpriteBatch()
         sound = SoundEngine().also { it.start() }
@@ -258,6 +260,12 @@ class SnowGame : ApplicationListener, RaceEvents {
             MenuButton({ "ЯКІСТЬ: " + Quality.values()[settings.quality.coerceIn(0, 2)].label }) {
                 settings.quality = (settings.quality + 1) % Quality.values().size; sound.click()
             },
+            MenuButton({ "ЧАС ДОБИ: " + TimeOfDay.values()[settings.tod.coerceIn(0, 2)].label }) {
+                settings.tod = (settings.tod + 1) % 3; renderer.tod = TimeOfDay.values()[settings.tod]; sound.click()
+            },
+            MenuButton({ "СКЛАДНІСТЬ: " + arrayOf("ЛЕГКО", "ЗВИЧАЙНО", "СКЛАДНО")[settings.difficulty.coerceIn(0, 2)] }) {
+                settings.difficulty = (settings.difficulty + 1) % 3; sound.click()
+            },
             MenuButton({ "ВІБРАЦІЯ: " + if (settings.vibration) "УВІМК." else "ВИМК." }) { settings.vibration = !settings.vibration; sound.click() },
             MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() },
         )
@@ -330,7 +338,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             }
             Screen.SETTINGS -> {
                 font.drawShadow(batch, "НАЛАШТУВАННЯ", sw / 2f - font.width("НАЛАШТУВАННЯ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
-                layoutMenuButtons(sh * 0.78f, sh * 0.70f, sh * 0.095f, sh * 0.025f)
+                layoutMenuButtons(sh * 0.80f, sh * 0.70f, sh * 0.078f, sh * 0.017f)
             }
             Screen.RECORDS -> {
                 drawRecords()
@@ -417,7 +425,8 @@ class SnowGame : ApplicationListener, RaceEvents {
     // Race
     // ================================================================================================
     private fun startRace() {
-        val r = Race(track, track.def.laps, playerVehicle = Vehicle.values()[settings.vehicle.coerceIn(0, 1)])
+        val r = Race(track, track.def.laps, playerVehicle = Vehicle.values()[settings.vehicle.coerceIn(0, 1)], difficulty = settings.difficulty)
+        renderer.tod = champ?.let { TimeOfDay.values()[it.round % 3] } ?: TimeOfDay.values()[settings.tod.coerceIn(0, 2)]
         r.events = this
         race = r
         bot = null
@@ -566,6 +575,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
 
     private fun goMenu() {
+        renderer.tod = TimeOfDay.values()[settings.tod.coerceIn(0, 2)]
         race = null
         paused = false
         sound.engineActive = false

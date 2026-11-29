@@ -125,7 +125,12 @@ interface RaceEvents : SledEvents {
 class Race(
     val track: Track, val laps: Int = track.def.laps, val seed: Long = System.nanoTime(), var events: RaceEvents? = null,
     val playerVehicle: Vehicle = Vehicle.SLED,
+    val difficulty: Int = 1,
 ) {
+    private val skillMul = floatArrayOf(0.93f, 1.0f, 1.045f)[difficulty.coerceIn(0, 2)]
+    private val bandLo = floatArrayOf(-0.09f, -0.05f, -0.03f)[difficulty.coerceIn(0, 2)]
+    private val bandHi = floatArrayOf(0.04f, 0.06f, 0.08f)[difficulty.coerceIn(0, 2)]
+    private val mistakeMul = floatArrayOf(1.5f, 1.0f, 0.6f)[difficulty.coerceIn(0, 2)]
     companion object {
         val NAMES = arrayOf("ТИ", "ВОВК", "ЛИСА", "ЯСЕН", "КРИГА", "БУРАН")
         val BODY = intArrayOf(0xE8401C, 0x2C6BE0, 0x2FA84F, 0xE8C21C, 0x8A3FD0, 0xE8E8F0)
@@ -186,7 +191,7 @@ class Race(
             sl.prevS = sl.pos.s
             sl.lapCount = -1
             if (i == 0) drivers.add(null)
-            else drivers.add(AiDriver(track, sl, skills[order[i - 1]], 0.5f + rng.nextFloat() * 1.2f, seed + i * 97L))
+            else drivers.add(AiDriver(track, sl, skills[order[i - 1]] * skillMul, (0.5f + rng.nextFloat() * 1.2f) * mistakeMul, seed + i * 97L))
         }
         for (sl in sleds) { sl.frozen = true }
     }
@@ -232,7 +237,7 @@ class Race(
             for (i in 1 until sleds.size) {
                 val sl = sleds[i]
                 val gap = (p.progress - sl.progress)
-                val rubber = if (sl.finished) 0.85f else 1f + (gap / 400f).coerceIn(-0.05f, 0.06f)
+                val rubber = if (sl.finished) 0.85f else 1f + (gap / 400f).coerceIn(bandLo, bandHi)
                 drivers[i]?.update(dt, rubber)
             }
         }
