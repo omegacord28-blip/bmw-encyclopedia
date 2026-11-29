@@ -68,5 +68,62 @@ class TestPipeline(unittest.TestCase):
             self.assertTrue(any(s["n"] == "Sample Boulevard" for s in streets))
 
 
+def _to_overpass_xml(elements):
+    """Overpass-style XML (as `out geom;` writes it) for the elements of a JSON download."""
+    from xml.sax.saxutils import quoteattr
+    fake = [-1]
+
+    def nds(geom, refs):
+        out = []
+        for i, g in enumerate(geom):
+            if refs:
+                ref = refs[i]
+            else:
+                fake[0] -= 1
+                ref = fake[0]
+            out.append(f'<nd ref="{ref}" lat="{g["lat"]}" lon="{g["lon"]}"/>')
+        return "".join(out)
+
+    def tags(el):
+        return "".join(f"<tag k={quoteattr(k)} v={quoteattr(str(v))}/>" for k, v in el.get("tags", {}).items())
+
+    parts = ['<?xml version="1.0" encoding="UTF-8"?><osm version="0.6">']
+    for el in elements:
+        if el["type"] == "node":
+            parts.append(f'<node id="{el["id"]}" lat="{el["lat"]}" lon="{el["lon"]}">{tags(el)}</node>')
+        elif el["type"] == "way":
+            parts.append(f'<way id="{el["id"]}">{nds(el["geometry"], el.get("nodes"))}{tags(el)}</way>')
+        else:
+            mem = "".join(f'<member type="{m["type"]}" ref="{m["ref"]}" role="{m["role"]}">'
+                          f'{nds(m.get("geometry", []), None)}</member>' for m in el["members"])
+            parts.append(f'<relation id="{el["id"]}">{mem}{tags(el)}</relation>')
+    parts.append("</osm>")
+    return "".join(parts)
+
+
+class TestMerge(unittest.TestCase):
+    def test_xml_tiles_convert_like_the_json(self):
+        import merge_osm
+        with tempfile.TemporaryDirectory() as td:
+            raw = os.path.join(td, "s.json")
+            subprocess.check_call([sys.executable, "-I", os.path.join(HERE, "make_sample.py"), "--out", raw],
+                                  stdout=subprocess.DEVNULL)
+            data = json.load(open(raw))
+            els = data["elements"]
+            half = len(els) // 2
+            tiles = []
+            for i, part in enumerate([els[: half + 40], els[half - 40:]]):   # overlapping tiles
+                path = os.path.join(td, f"tile{i}")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(_to_overpass_xml(part))
+                tiles.append(path)
+            merged, _ = merge_osm.merge(tiles)
+            self.assertEqual(len(merged), len(els))
+            ref_meta = convert.convert(data)[0]
+            new_meta = convert.convert({"_bbox": data["_bbox"], "elements": merged})[0]
+            self.assertEqual(ref_meta["stats"], new_meta["stats"])
+            self.assertEqual(ref_meta["chunks"], new_meta["chunks"])
+
+
 if __name__ == "__main__":
     unittest.main()

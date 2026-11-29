@@ -23,7 +23,7 @@ ENDPOINTS = [
 ]
 USER_AGENT = "osm-city-game/0.1 (hobby project; offline map converter)"
 
-AMENITIES = ("fuel|restaurant|fast_food|cafe|bank|pharmacy|school|hospital|"
+AMENITIES = ("fuel|restaurant|fast_food|cafe|bank|pharmacy|school|hospital|clinic|"
              "police|fire_station|place_of_worship")
 
 
@@ -37,11 +37,11 @@ def parse_bbox(text):
     return s, w, n, e
 
 
-def build_query(bbox, timeout):
+def build_query(bbox, timeout, fmt="json"):
     s, w, n, e = bbox
     b = f"({s},{w},{n},{e})"
     # `out geom` returns node coordinates inline for ways/relations, plus the node-id list.
-    return f"""[out:json][timeout:{timeout}];
+    return f"""[out:{fmt}][timeout:{timeout}];
 (
   way["building"]{b};
   relation["building"]["type"="multipolygon"]{b};
@@ -84,12 +84,23 @@ def main():
     ap.add_argument("--out", default="raw/osm.json")
     ap.add_argument("--timeout", type=int, default=180, help="server-side query timeout, s")
     ap.add_argument("--dry-run", action="store_true", help="print the Overpass query and exit")
+    ap.add_argument("--print-urls", type=int, metavar="N",
+                    help="split the box into N strips (south to north) and print one download URL each "
+                         "(XML, for a browser); merge the files with tools/merge_osm.py")
     args = ap.parse_args()
     bbox = parse_bbox(args.bbox) if isinstance(args.bbox, str) else args.bbox
 
     query = build_query(bbox, args.timeout)
     if args.dry_run:
         print(query)
+        return
+    if args.print_urls:
+        s, w, n, e = bbox
+        for i in range(args.print_urls):
+            lo = round(s + (n - s) * i / args.print_urls, 5)
+            hi = round(s + (n - s) * (i + 1) / args.print_urls, 5)
+            q = " ".join(build_query((lo, w, hi, e), args.timeout, "xml").split())
+            print(ENDPOINTS[0] + "?" + urllib.parse.urlencode({"data": q}, quote_via=urllib.parse.quote))
         return
     data = fetch(query)
     data["_bbox"] = list(bbox)  # convert.py uses it as the projection centre
