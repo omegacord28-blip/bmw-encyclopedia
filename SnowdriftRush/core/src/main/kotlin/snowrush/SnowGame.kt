@@ -105,8 +105,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         val a = FloatArray(n * Ghost.F)
         for (i in 0 until n) {
             val t = i * Ghost.STEP
-            val sp = 25f + 18f * minOf(1f, t / 3f)
-            val s0 = 18f + t * sp
+            val s0 = 22f + if (t < 4f) 4.5f * t * t else 72f + 36f * (t - 4f)
             val o = i * Ghost.F
             a[o] = track.xAt(s0, 2.5f); a[o + 2] = track.zAt(s0, 2.5f); a[o + 1] = track.heightAt(a[o], a[o + 2]); a[o + 3] = track.headingAt(s0)
         }
