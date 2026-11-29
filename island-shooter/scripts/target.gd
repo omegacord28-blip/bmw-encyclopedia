@@ -25,5 +25,5 @@ func take_hit(dmg: float, hit_pos: Vector3, _dir: Vector3, headshot: bool, _src:
 	Fx.damage_number(hit_pos + Vector3(0, 0.3, 0), str(int(dmg)), Color(1, 0.4, 0.3) if headshot else Color(1, 1, 1))
 	_flash = 0.15
 	_board.material_override = MeshLib.mat(Color(1.0, 0.5, 0.4))
-	get_tree().create_timer(0.15).timeout.connect(func(): if is_instance_valid(_board): _board.material_override = MeshLib.mat(Color(0.92, 0.9, 0.85)))
+	get_tree().create_timer(0.15).timeout.connect(_board.set.bind("material_override", MeshLib.mat(Color(0.92, 0.9, 0.85))))
 	return 1

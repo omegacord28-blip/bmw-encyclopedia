@@ -69,10 +69,12 @@ func _crate(pos: Vector3, yaw: float = 0.0, s: float = 1.0) -> void:
 	MeshLib.box_node(n, Vector3(0, 0.5 * s, 0), Vector3(1.14, 0.12, 1.14) * s, Color(0.35, 0.25, 0.14), false)
 	_cover(pos + Vector3(0, 0.5, 0), Vector3(1.1, 1.0, 1.1) * s)
 
-func _barrel(pos: Vector3) -> void:
+func _barrel(pos: Vector3, depot: bool = false) -> void:
 	var b := ExplosiveBarrel.new()
 	add_child(b)
 	b.global_position = pos
+	if depot:
+		b.add_to_group("fuel_depot")
 
 func _lamp(pos: Vector3, energy: float = 1.2) -> void:
 	MeshLib.cyl_node(geo, pos + Vector3(0, 2.2, 0), 0.07, 4.4, METAL, false)
@@ -283,8 +285,9 @@ func _base() -> void:
 	# yard props
 	for p in [Vector2(-12, 6), Vector2(-10, 7), Vector2(14, 10), Vector2(16, 9), Vector2(0, 14), Vector2(-24, 16), Vector2(24, 18), Vector2(-4, -2), Vector2(6, -2)]:
 		_crate(Vector3(c.x + p.x, c.y, c.z + p.y), randf() * 3.0, 1.0 + randf() * 0.3)
+	Game.poi["depot"] = Vector3(c.x + 29.0, c.y, c.z + 22.5)
 	for i in 6:
-		_barrel(Vector3(c.x + 28.0 + (i % 3) * 1.0, c.y, c.z + 22.0 + (i / 3) * 1.0))
+		_barrel(Vector3(c.x + 28.0 + (i % 3) * 1.0, c.y, c.z + 22.0 + (i / 3) * 1.0), true)
 	for p in [Vector2(-30, 24), Vector2(30, 28)]:
 		_barrel(Vector3(c.x + p.x, c.y, c.z + p.y))
 	for p in [Vector2(-18, 0), Vector2(18, 0), Vector2(-18, 26), Vector2(18, 26)]:

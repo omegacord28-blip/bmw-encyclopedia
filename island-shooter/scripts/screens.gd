@@ -87,13 +87,14 @@ func show_death() -> void:
 func show_victory(seconds: float) -> void:
 	_locked = true
 	var v := _make("МІСІЮ ВИКОНАНО", Color(0.0, 0.2, 0.25, 0.7))
+	var is_record := Game.record_time(Game.mission_id, seconds)
 	var l := Label.new()
 	var acc := int(100.0 * Game.hits / maxf(Game.shots, 1.0))
 	var masts := 0
 	for k in Game.collected:
 		if str(k).begins_with("mast_"):
 			masts += 1
-	l.text = "Ви відплили з острова.\nЛіквідовано найманців: %d\nВлучність: %d%%  |  Постріли в голову: %d\nРадіомачт знищено: %d з 3\nЧас: %d хв %02d с" % [Game.kills, acc, Game.heads, masts, int(seconds) / 60, int(seconds) % 60]
+	l.text = ("НОВИЙ РЕКОРД ЧАСУ!\n" if is_record else "") + ("Ви відплили з острова.\n" if Game.mission_id == 1 else "Полонену врятовано, паливний склад знищено.\n") + "Ліквідовано найманців: %d\nВлучність: %d%%  |  Постріли в голову: %d\nРадіомачт знищено: %d з 3\nЧас: %d хв %02d с" % [Game.kills, acc, Game.heads, masts, int(seconds) / 60, int(seconds) % 60]
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	Game.delete_save()
@@ -102,6 +103,7 @@ func show_victory(seconds: float) -> void:
 
 func _reload_save() -> void:
 	Game.pending_load = Game.read_save()
+	Game.mission_id = int(Game.pending_load.get("mission", 1))
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 

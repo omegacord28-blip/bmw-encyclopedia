@@ -11,7 +11,16 @@ const OBJECTIVES := [
 	"Відплий на човні до сигнального буя в морі",
 ]
 
+const OBJECTIVES_2 := [
+	"Нічний рейд: озбройся на пристані й знайди полонену в клітці (західний табір)",
+	"Відведи полонену до села — вона йде за вами і може їхати в джипі чи човні",
+	"Підірви паливний склад бази (червоні бочки біля південно-східної вежі)",
+	"Повертайся з полоненою на пристань",
+]
+
 var stage: int = 0
+var hostage: Hostage = null
+var cage: PrisonCage = null
 var elapsed: float = 0.0
 var finished: bool = false
 var extract_pos := Vector3.ZERO
@@ -34,7 +43,12 @@ func start(from_stage: int) -> void:
 func _apply_stage(silent: bool = false) -> void:
 	var hud: HUD = main.hud
 	_update_side()
-	hud.set_objective(OBJECTIVES[stage], _marker())
+	hud.set_objective(_objs()[stage], _marker())
+	if Game.mission_id != 1:
+		if not silent:
+			hud.banner("НОВА ЦІЛЬ", 2.5)
+			Sfx.play("pickup")
+		return
 	if stage == 4 and _beacon == null:
 		_make_beacon()
 	if stage == 4 and not _interceptors:
@@ -43,7 +57,17 @@ func _apply_stage(silent: bool = false) -> void:
 		hud.banner("НОВА ЦІЛЬ", 2.5)
 		Sfx.play("pickup")
 
+func _objs() -> Array:
+	return OBJECTIVES if Game.mission_id == 1 else OBJECTIVES_2
+
 func _marker() -> Variant:
+	if Game.mission_id == 2:
+		match stage:
+			0: return Game.poi.get("cage")
+			1: return Game.poi["village"]
+			2: return Game.poi["depot"]
+			3: return Game.poi["jetty"]
+		return null
 	match stage:
 		0: return Game.poi["landing"] + Vector3(10, 0, -8)
 		1: return Game.poi["village"]
@@ -73,7 +97,7 @@ func _advance(to: int) -> void:
 	_apply_stage()
 
 func _on_checkpoint(id: String, pos: Vector3) -> void:
-	if id == "beach":
+	if id == "beach" and Game.mission_id == 1:
 		_advance(1)
 	save_game(id)
 
@@ -91,6 +115,10 @@ func _update_side() -> void:
 		main.structures.director.waves_left = 0
 
 func _on_event(id: String) -> void:
+	if id == "cage_opened":
+		_advance(1)
+		save_game("cage")
+		return
 	if id == "mast_destroyed":
 		_update_side()
 		var n := masts_destroyed()
@@ -125,6 +153,33 @@ func _process(delta: float) -> void:
 	var p := Game.player as Player
 	if p == null or p.dead:
 		return
+	if Game.mission_id == 2:
+		_process_m2(p)
+	else:
+		_process_m1(p)
+	main.hud.has_marker = _marker() != null
+	var mk2: Variant = _marker()
+	if mk2 != null:
+		main.hud.objective_pos = mk2
+
+func _process_m2(p: Player) -> void:
+	match stage:
+		1:
+			if hostage and hostage.global_position.distance_to(Game.poi["village"]) < 30.0 and hostage.following:
+				main.hud.message("Полонена в безпеці в селі. Тепер — склад пального.", 4.0)
+				_advance(2)
+		2:
+			if get_tree().get_nodes_in_group("fuel_depot").is_empty():
+				main.hud.banner("СКЛАД ЗНИЩЕНО", 3.0)
+				Game.alarm.emit(p.global_position)
+				_advance(3)
+		3:
+			if p.global_position.distance_to(Game.poi["jetty"]) < 28.0 and (hostage == null or hostage.near_player(25.0)):
+				_victory()
+			elif p.global_position.distance_to(Game.poi["jetty"]) < 28.0 and Engine.get_process_frames() % 240 == 0:
+				main.hud.message("Зачекайте на полонену!", 2.0)
+
+func _process_m1(p: Player) -> void:
 	match stage:
 		1:
 			if p.global_position.distance_to(Game.poi["village"]) < 45.0:
@@ -136,14 +191,10 @@ func _process(delta: float) -> void:
 		4:
 			if p.in_vehicle is Boat and Vector2(p.global_position.x - extract_pos.x, p.global_position.z - extract_pos.z).length() < 28.0:
 				_victory()
-	main.hud.has_marker = _marker() != null
-	var mk: Variant = _marker()
-	if mk != null:
-		main.hud.objective_pos = mk
 
 func _victory() -> void:
 	finished = true
-	main.hud.banner("ВДАЛОСЯ ВТЕКТИ!", 3.0)
+	main.hud.banner("ВДАЛОСЯ ВТЕКТИ!" if Game.mission_id == 1 else "РЕЙД УСПІШНИЙ!", 3.0)
 	Sfx.play("pickup")
 	await get_tree().create_timer(2.5).timeout
 	main.screens.show_victory(elapsed)
@@ -156,6 +207,7 @@ func save_game(cp_id: String) -> void:
 	var pos := p.global_position
 	var d := {
 		"cp": cp_id,
+		"mission": Game.mission_id,
 		"pos": [pos.x, pos.y, pos.z],
 		"yaw": p.rotation.y,
 		"health": p.health,
@@ -181,7 +233,11 @@ func restore(d: Dictionary) -> void:
 	p.weapons.from_dict(d["weapons"])
 	elapsed = float(d.get("time", 0.0))
 	main.world.tod = float(d.get("tod", 9.0))
-	if int(d["stage"]) >= 3:
+	if Game.mission_id == 2 and int(d["stage"]) >= 1 and cage:
+		cage.open(true)
+		if hostage:
+			hostage.global_position = p.global_position + p.global_transform.basis.x * 1.6
+	if Game.mission_id == 1 and int(d["stage"]) >= 3:
 		set_flag_captured()
 		for n in get_tree().get_nodes_in_group("interactable"):
 			if n is RadioTerminal:
@@ -198,3 +254,17 @@ func _spawn_interceptors() -> void:
 		pb.rotation.y = PI * 0.5 * side
 		pb.alerted = true
 	main.hud.message("Катери найманців перехоплюють! Відстрілюйтесь із кулемета на носі.", 4.5)
+
+func setup_mission2() -> void:
+	var w: IslandWorld = main.world
+	var cx: float = w.sites["camp_c"]["x"]
+	var cz: float = w.sites["camp_c"]["z"]
+	var pos := Vector3(cx, w.get_height(cx, cz - 11.0), cz - 11.0)
+	cage = PrisonCage.new()
+	main.add_child(cage)
+	cage.global_position = pos
+	hostage = Hostage.new()
+	main.add_child(hostage)
+	hostage.global_position = pos + Vector3(0, 0.3, 0)
+	cage.hostage = hostage
+	Game.poi["cage"] = pos

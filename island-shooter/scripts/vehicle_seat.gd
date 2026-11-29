@@ -111,7 +111,7 @@ func blow_up() -> void:
 		veh.on_destroyed()
 	if d and Game.hud:
 		Game.hud.message("Транспорт знищено!", 3.0)
-	veh.get_tree().create_timer(25.0).timeout.connect(func(): if is_instance_valid(veh): veh.queue_free())
+	veh.get_tree().create_timer(25.0).timeout.connect(veh.queue_free)
 
 func aim_point() -> Vector3:
 	var from := cam.global_position

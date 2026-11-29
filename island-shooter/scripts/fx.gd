@@ -3,7 +3,7 @@ extends RefCounted
 ## Short-lived visual effects. Everything frees itself.
 
 static func _later(node: Node, t: float) -> void:
-	Game.main.get_tree().create_timer(t).timeout.connect(func(): if is_instance_valid(node): node.queue_free())
+	Game.main.get_tree().create_timer(t).timeout.connect(node.queue_free)
 
 static func tracer(a: Vector3, b: Vector3) -> void:
 	var length := a.distance_to(b)

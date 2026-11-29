@@ -18,6 +18,37 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_M2TEST") != "":
+		var mi: Mission = m.mission
+		var hs: Hostage = mi.hostage
+		var reloaded := Game.has_meta("m2reloaded")
+		if _f == 5:
+			print("M2 start: mission=", Game.mission_id, " stage=", mi.stage, " tod=", snappedf(world.tod, 0.1), " pos=", player.global_position.snapped(Vector3.ONE), " reloaded=", reloaded, " cage_open=", mi.cage.opened, " hostage_follow=", hs.following)
+			if reloaded:
+				player.global_position = Game.poi["jetty"] + Vector3(8, 1.4, 0)
+		if reloaded:
+			if _f == 60:
+				print("M2 after reload: hostage dist=", int(hs.global_position.distance_to(player.global_position)), " finished=", mi.finished)
+				get_tree().quit()
+			return
+		if _f == 10:
+			player.global_position = mi.cage.global_position + Vector3(0, 0.5, 4)
+			mi.cage.interact(player)
+		if _f == 20:
+			print("M2 cage opened: stage=", mi.stage, " follow=", hs.following)
+			player.global_position = Game.poi["village"] + Vector3(0, 1.0, 10)
+		if _f == 120:
+			print("M2 at village: hostage d_village=", int(hs.global_position.distance_to(Game.poi["village"])), " stage=", mi.stage)
+			for b in get_tree().get_nodes_in_group("fuel_depot"):
+				b.take_hit(999.0, Vector3.ZERO, Vector3.ZERO, false, "test")
+		if _f == 200:
+			print("M2 depot: left=", get_tree().get_nodes_in_group("fuel_depot").size(), " stage=", mi.stage)
+			mi.save_game("test")
+			Game.set_meta("m2reloaded", true)
+			Game.pending_load = Game.read_save()
+			print("M2 save mission=", Game.pending_load.get("mission"), " stage=", Game.pending_load.get("stage"))
+			get_tree().reload_current_scene()
+		return
 	if OS.get_environment("ISLAND_JTEST") != "":
 		var pj: PatrolJeep = m.get_node("PatrolJeep")
 		if _f == 2 and OS.get_environment("ISLAND_ENGAGE") != "":

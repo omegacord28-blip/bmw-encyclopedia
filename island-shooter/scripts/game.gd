@@ -35,6 +35,8 @@ var collected: Dictionary = {}     # persistent ids of picked-up items
 var killed: Dictionary = {}        # persistent ids of dead enemies
 var kills: int = 0
 var pending_load: Dictionary = {}
+var mission_id: int = 1
+var records: Dictionary = {}       # mission id (string) -> best time in seconds
 var play_time: float = 0.0
 var cover_points: Array[Vector3] = []
 var poi: Dictionary = {}           # points of interest filled by Structures
@@ -60,6 +62,7 @@ func load_settings() -> void:
 	auto_res = cf.get_value("video", "auto_res", true)
 	show_fps = cf.get_value("video", "show_fps", false)
 	weather = cf.get_value("video", "weather", true)
+	records = cf.get_value("progress", "records", {})
 
 func save_settings() -> void:
 	var cf := ConfigFile.new()
@@ -73,6 +76,7 @@ func save_settings() -> void:
 	cf.set_value("video", "auto_res", auto_res)
 	cf.set_value("video", "show_fps", show_fps)
 	cf.set_value("video", "weather", weather)
+	cf.set_value("progress", "records", records)
 	cf.save(SETTINGS_PATH)
 	settings_changed.emit()
 
@@ -140,3 +144,18 @@ func enemy_sight_mult() -> float:
 
 func enemy_health_mult() -> float:
 	return [0.8, 1.0, 1.25][difficulty]
+
+func record_time(mission: int, seconds: float) -> bool:
+	var key := str(mission)
+	if not records.has(key) or seconds < float(records[key]):
+		records[key] = seconds
+		save_settings()
+		return true
+	return false
+
+func record_text(mission: int) -> String:
+	var key := str(mission)
+	if not records.has(key):
+		return "ще не пройдено"
+	var s := float(records[key])
+	return "рекорд %d:%02d" % [int(s) / 60, int(s) % 60]

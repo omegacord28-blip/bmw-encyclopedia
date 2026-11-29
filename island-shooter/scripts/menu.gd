@@ -36,7 +36,7 @@ func _ready() -> void:
 	cont.pressed.connect(func(): _start(true))
 	_root.add_child(cont)
 	var new_btn := UiTheme.button("Нова гра")
-	new_btn.pressed.connect(func(): _start(false))
+	new_btn.pressed.connect(_choose_mission)
 	_root.add_child(new_btn)
 	var set_btn := UiTheme.button("Налаштування")
 	set_btn.pressed.connect(_open_settings)
@@ -71,8 +71,37 @@ func _open_settings() -> void:
 		c.queue_free()
 		_root.visible = true)
 
+func _choose_mission() -> void:
+	_root.visible = false
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	c.add_child(v)
+	var t := Label.new()
+	t.text = "ОБЕРІТЬ МІСІЮ"
+	t.add_theme_font_size_override("font_size", 44)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var missions := [[1, "Місія 1: Втеча з острова"], [2, "Місія 2: Нічний рейд"]]
+	for mdef in missions:
+		var b := UiTheme.button("%s  (%s)" % [mdef[1], Game.record_text(mdef[0])], 680)
+		var id: int = mdef[0]
+		b.pressed.connect(func():
+			Game.mission_id = id
+			_start(false))
+		v.add_child(b)
+	var back := UiTheme.button("Назад", 680)
+	back.pressed.connect(func():
+		c.queue_free()
+		_root.visible = true)
+	v.add_child(back)
+	add_child(c)
+
 func _start(load_save: bool) -> void:
 	Game.pending_load = Game.read_save() if load_save else {}
+	if load_save:
+		Game.mission_id = int(Game.pending_load.get("mission", 1))
 	if not load_save:
 		Game.delete_save()
 	_root.visible = false

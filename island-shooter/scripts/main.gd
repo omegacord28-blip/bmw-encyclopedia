@@ -20,8 +20,12 @@ func _ready() -> void:
 	Game.heads = 0
 	Game.killed = {}
 	Game.collected = {}
+	if OS.get_environment("ISLAND_MISSION") != "":
+		Game.mission_id = int(OS.get_environment("ISLAND_MISSION"))
 	var save: Dictionary = Game.pending_load
 	Game.pending_load = {}
+	if not save.is_empty():
+		Game.mission_id = int(save.get("mission", 1))
 	if not save.is_empty():
 		for k in save["killed"]:
 			Game.killed[str(k)] = true
@@ -59,10 +63,15 @@ func _ready() -> void:
 	mission.name = "Mission"
 	add_child(mission)
 	mission.setup(self)
+	if Game.mission_id == 2:
+		mission.setup_mission2()
 	screens = Screens.new()
 	screens.name = "Screens"
 	add_child(screens)
-	if save.is_empty():
+	if save.is_empty() and Game.mission_id == 2:
+		_start_mission2()
+		mission.start(0)
+	elif save.is_empty():
 		mission.start(0)
 		hud.message("Острів Ілха-Верде. Озбройтесь на пляжі — мішені для тренування тут же.", 6.0)
 	else:
@@ -76,12 +85,23 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "" or OS.get_environment("ISLAND_M2TEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)
 
 var _hints: Dictionary = {}
+
+func _start_mission2() -> void:
+	var j: Vector3 = Game.poi["jetty"]
+	player.global_position = Vector3(j.x + 8.0, 1.4, j.z)
+	player.rotation.y = -PI * 0.5
+	world.tod = 21.5
+	for s in [["weapon", "rifle", 90, Vector3(11, 0, 1.0)], ["grenade", "", 2, Vector3(13, 0, -1.0)], ["armor", "", 50, Vector3(15, 0, 1.0)]]:
+		var at: Vector3 = j + s[3]
+		at.y = 1.0
+		Pickup.spawn(at, s[0], s[1], s[2], "m2_" + str(s[0]))
+	hud.message("Нічний рейд. Ліхтар — кнопка «ЛІХТАР» (або F), але він вас видає.", 6.0)
 
 func _on_alarm_hint(_p: Vector3) -> void:
 	_hint("stealth", "Порада: присядьте (ПРИСІСТИ) і тримайтесь у тіні — вас помічатимуть пізніше.")

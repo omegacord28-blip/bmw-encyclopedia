@@ -297,6 +297,8 @@ func _perceive(dt: float) -> void:
 		if p.noise_level > 15.0:
 			vis *= 1.25
 		vis *= lerpf(0.55, 1.0, _w.day_factor)
+		if p.light and p.light.visible and _w.day_factor < 0.5:
+			vis *= 1.8
 		var gain := pow(1.0 - dist / view, 1.5) * vis * 1.1 * Game.enemy_sight_mult()
 		if dist < 12.0:
 			gain *= 2.0
@@ -781,7 +783,7 @@ func _die(headshot: bool, _source: String) -> void:
 		Pickup.spawn(pos + Vector3(0.8, 0, 0), "armor", "", 25, "dropx_" + uid)
 	elif roll < 0.4:
 		Pickup.spawn(pos + Vector3(0.8, 0, 0), "grenade", "", 1, "dropx_" + uid)
-	get_tree().create_timer(60.0).timeout.connect(func(): if is_instance_valid(self): queue_free())
+	get_tree().create_timer(60.0).timeout.connect(queue_free)
 	set_collision_layer_value(3, false)
 
 var reported: bool = false
@@ -810,7 +812,7 @@ func _flash() -> void:
 			_flash_mesh.position = Vector3(0.2, 1.3, -0.9)
 			add_child(_flash_mesh)
 	_flash_mesh.visible = true
-	get_tree().create_timer(0.05).timeout.connect(func(): if is_instance_valid(_flash_mesh): _flash_mesh.visible = false)
+	get_tree().create_timer(0.05).timeout.connect(_flash_mesh.hide)
 
 # ------------------------------------------------------------------ officers / grenades
 var _nade_cd: float = 6.0
