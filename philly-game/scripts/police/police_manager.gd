@@ -20,6 +20,8 @@ const SPAWN_MAX := 190.0
 const DESPAWN := 380.0
 const BUST_TIME := 2.5
 const FIELD_CUTOFF := 1600.0
+const HELI_STARS := 4                     # a helicopter joins at this wanted level
+const MAX_ROADBLOCKS := [0, 0, 0, 1, 2, 2]     # per wanted level; only against a driver
 
 var graph: RoadGraph
 var traffic: TrafficManager
@@ -36,6 +38,10 @@ var last_seen := Vector2.ZERO    # centre of the search area
 var since_seen := 0.0            # seconds since a cruiser last had you in sight
 var bust_time := 0.0
 
+var heli: PoliceHeli
+var roadblocks: Array[Roadblock] = []
+
+var _rb_timer := 0.0
 var _field_timer := 0.0
 var _spawn_timer := 0.0
 var _dispatch_fail := 0          # consecutive dispatches that found no spot with a short road to the target
@@ -110,6 +116,7 @@ func clear() -> void:
 	cops.clear()
 	set_stars(0)
 	bust_time = 0.0
+	_stand_down(true)
 
 
 func blips() -> Array[Dictionary]:
@@ -118,6 +125,10 @@ func blips() -> Array[Dictionary]:
 	for c in cops:
 		if c.chasing and not c.wrecked:
 			out.append({"pos": c.pos2(), "color": Color(1, 0.15, 0.1) if blink else Color(0.2, 0.4, 1.0)})
+	if heli != null and not heli.leaving:
+		out.append({"pos": heli.pos2(), "color": Color(1, 1, 1) if blink else Color(0.3, 0.6, 1.0)})
+	for rb in roadblocks:
+		out.append({"pos": rb.center, "color": Color(1, 0.15, 0.1) if blink else Color(0.2, 0.4, 1.0)})
 	return out
 
 
@@ -139,6 +150,7 @@ func _physics_process(delta: float) -> void:
 		c.chasing = stars > 0
 	if stars == 0:
 		bust_time = 0.0
+		_stand_down(false)
 		return
 
 	_field_timer -= delta
@@ -163,6 +175,10 @@ func _physics_process(delta: float) -> void:
 			close = true
 		elif d < 45.0 and c.stuck_for > 5.0:      # cannot get closer: the officers run the rest of the way
 			close = true
+	_update_heli(tp)
+	if heli != null and heli.sees and not heli.leaving:
+		seen = true                  # the helicopter has you in its searchlight
+	_update_roadblocks(delta, tp)
 	since_seen = 0.0 if seen else since_seen + delta
 	if seen:
 		unseen = 0.0
@@ -181,6 +197,95 @@ func _physics_process(delta: float) -> void:
 	if bust_time > BUST_TIME:
 		bust_time = 0.0
 		busted.emit()
+
+
+## The helicopter comes at HELI_STARS and goes when the wanted level drops below it.
+func _update_heli(tp: Vector2) -> void:
+	if heli != null and heli.done:
+		heli.queue_free()
+		heli = null
+	if stars >= HELI_STARS:
+		if heli == null:
+			heli = PoliceHeli.new()
+			heli.target = target
+			add_child(heli)
+			var ang := _rng.randf() * TAU
+			var p := tp + Vector2(cos(ang), sin(ang)) * 450.0
+			heli.global_position = Vector3(p.x, Terrain.height(p.x, p.y) + PoliceHeli.ALTITUDE + 30.0, p.y)
+		elif heli.leaving:
+			heli.leaving = false
+	elif heli != null and not heli.leaving:
+		heli.leave()
+
+
+## Roadblocks at 3+ stars against a driver: one or two, 150-280 m ahead along the direction of travel.
+func _update_roadblocks(delta: float, tp: Vector2) -> void:
+	var v := target_vel2()
+	for i in range(roadblocks.size() - 1, -1, -1):
+		var rb := roadblocks[i]
+		var rel := rb.center - tp
+		var behind := v.length() > 3.0 and rel.dot(v.normalized()) < -50.0
+		if stars < 3 or target_on_foot or rel.length() > 520.0 or behind:
+			rb.queue_free()
+			roadblocks.remove_at(i)
+	if stars < 3 or target_on_foot or v.length() < 6.0:
+		return
+	_rb_timer -= delta
+	if _rb_timer > 0.0 or roadblocks.size() >= int(MAX_ROADBLOCKS[stars]):
+		return
+	_rb_timer = 6.0
+	_place_roadblock(tp, v.normalized())
+
+
+func _place_roadblock(tp: Vector2, dir: Vector2) -> void:
+	var ahead := tp + dir * 215.0
+	var best: Roadblock = null
+	var best_score := -INF
+	var found := {}
+	for ei in graph.edges_near(ahead, 100.0):
+		var e := graph.edges[ei]
+		if not e.z.is_empty() or e.width < 5.0:          # not on a bridge or in a tunnel
+			continue
+		var s := 8.0
+		while s < e.length - 8.0:
+			var p := e.point_at(s)
+			var rel := p - tp
+			var d := rel.length()
+			if d >= 150.0 and d <= 280.0 and rel.normalized().dot(dir) > 0.8 \
+					and absf(e.y_at(s) - target.global_position.y) < 5.0 \
+					and (loader == null or loader.has_ground(Vector3(p.x, 0.0, p.y))):
+				var clear := true
+				for rb in roadblocks:
+					if rb.center.distance_to(p) < 90.0:
+						clear = false
+				if clear:
+					var score := rel.normalized().dot(dir) * 100.0 - absf(d - 215.0) * 0.2
+					if score > best_score:
+						best_score = score
+						found = {"p": p, "y": e.y_at(s), "t": e.tangent_at(s), "w": e.width}
+			s += 12.0
+	if found.is_empty():
+		return
+	best = Roadblock.new()
+	add_child(best)
+	best.setup(found["p"], found["y"], found["t"], found["w"])
+	roadblocks.append(best)
+
+
+## No wanted level (or an arrest): roadblocks vanish and the helicopter flies away (`now`: gone at once).
+func _stand_down(now: bool) -> void:
+	for rb in roadblocks:
+		rb.queue_free()
+	roadblocks.clear()
+	if heli != null:
+		if now:
+			heli.queue_free()
+			heli = null
+		else:
+			heli.leave()
+			if heli.done:
+				heli.queue_free()
+				heli = null
 
 
 ## The road the target is on is the nearest road *segment* (not the nearest junction, which can be on a

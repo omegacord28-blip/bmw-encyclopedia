@@ -90,6 +90,23 @@ static func synth_rain() -> AudioStreamWAV:
 	return _to_wav(s)
 
 
+## Helicopter rotor: 14 thumps a second (whole cycles, so a 1 s loop is seamless) over a low turbine hiss.
+static func synth_rotor() -> AudioStreamWAV:
+	var n := RATE
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var ph := fmod(t * 14.0, 1.0)
+		var env := exp(-ph * 8.0)
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.12)
+		s[i] = sin(TAU * 62.0 * t) * env * 0.55 + lp * env * 0.5 + lp * 0.06
+	return _to_wav(s)
+
+
 static var _siren: AudioStreamWAV
 
 ## US-style "wail" siren, 3 s per sweep. Mean pitch 1000 Hz over a symmetric sweep keeps

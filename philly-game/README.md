@@ -22,7 +22,8 @@ No third-party game names, logos or assets.
 | 12 | **Real map**: the OSM extract of Northeast Philadelphia (ZIP 19115 / 19116 / Southampton), textured 3D world, curbs, trees, water, night lighting, threaded streaming, quality presets | done |
 | 13 | City life: full-screen map + GPS (route line, turn instructions, rerouting), real named places (tags, missions), parked cars in lots | done |
 | 14 | **Real terrain**: USGS 3DEP 1 m elevation (hills, valleys, slopes), everything draped on it, bridges / tunnels / lake beds, terrain chunks with LOD and heightmap collision | done |
-| 15 | **Parked cars you can take** (15 000 in lots) and **weather**: clear / cloudy / rain / fog, wet roads, rain sound, grip and traffic react | **done (this commit)** |
+| 15 | **Parked cars you can take** (15 000 in lots) and **weather**: clear / cloudy / rain / fog, wet roads, rain sound, grip and traffic react | done |
+| 16 | **Wanted level 2.0**: police helicopter with a searchlight (4+ stars, blocked by tunnels / bridges / buildings), roadblocks ahead of a fleeing driver (3+ stars) | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -83,6 +84,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage16.gd   # helicopter (flies in, circles, sight blocked in the tunnel, leaves), roadblocks (ahead, solid, removed)
 godot --headless -s tests/smoke_stage15.gd   # take a parked car (box off, stays gone after reload, crime only near police), weather states, wet grip / braking
 godot --headless -s tests/smoke_terrain.gd   # real elevation: DEM values, collision == surface, bridges, tunnel, lake bed, graph heights, car on a 14 % hill
 ```
@@ -318,6 +320,22 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
   (`Car.grip_scale`: tyre slip 0.72 on a soaked road and the brakes bite 40 % less; `NpcCar.weather_speed`: traffic
   x0.82 in rain, x0.7 in fog), headlights on in rain and fog. Headless runs never change weather on their own.
 - Not done: steal parked cars from the street (only lots have them), car alarms, lightning / thunder, snow.
+
+## Wanted level 2.0 (stage 16)
+
+- **Helicopter** (`PoliceHeli`, 4+ stars): spawns 450 m away, flies in at up to 38 m/s and circles the target at 30 m
+  radius, 36 m above the ground near it (hill-aware). It has a searchlight (spot light + a faint visible cone,
+  only while it sees you), strobes and nav lights, and a synthesised rotor loop (14 thumps/s). `sees` is a ray
+  from the helicopter to you against the world layer every 0.2 s (range 340 m): buildings, hills, bridge decks
+  and tunnel slabs hide you, cars and people do not. While it sees you `PoliceManager` treats you as seen (the
+  stars cannot fade); to lose it, get under cover and leave the search area. It is on the minimap (white /
+  blue). At 3 stars or fewer it climbs away and frees itself after 9 s.
+- **Roadblocks** (`Roadblock`, 3+ stars, only against a driver moving > 6 m/s): one at 3 stars, up to two at 4-5,
+  placed 150-280 m ahead along your direction of travel on a road on your level (never on a bridge or in a tunnel,
+  >= 90 m apart, re-placed every 6 s). Two cruisers in a V with flashing light bars, a striped barrier and a red /
+  blue glow on the road; solid static bodies (you crash into them). Removed once you are 50 m past, > 520 m away,
+  on foot, or when the chase ends. They show on the minimap.
+- Not done: spike strips, SWAT / army, officers on foot at roadblocks, shooting.
 
 ## Physics notes
 
