@@ -99,6 +99,19 @@ class SnowGame : ApplicationListener, RaceEvents {
         champ = c; screen = Screen.RESULTS; showStandings()
     }
     fun debugSetTod(v: Int) { settings.tod = v; renderer.tod = TimeOfDay.values()[v] }
+    fun debugFakeGhost() {
+        val r = race ?: return
+        val n = 700
+        val a = FloatArray(n * Ghost.F)
+        for (i in 0 until n) {
+            val t = i * Ghost.STEP
+            val sp = 25f + 18f * minOf(1f, t / 3f)
+            val s0 = 18f + t * sp
+            val o = i * Ghost.F
+            a[o] = track.xAt(s0, 2.5f); a[o + 2] = track.zAt(s0, 2.5f); a[o + 1] = track.heightAt(a[o], a[o + 2]); a[o + 3] = track.headingAt(s0)
+        }
+        r.ghost = Ghost(1, a)
+    }
     fun debugSetVehicle(v: Int) { settings.vehicle = v }
     fun debugSetQuality(q: Int) { settings.quality = q }
     fun debugTeleport(s: Float, d: Float, speed: Float) {

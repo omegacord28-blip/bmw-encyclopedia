@@ -61,6 +61,7 @@ object ShotLauncher {
                     if (tourFrame == st.wait) { take(dir, "tour_%02d".format(tourIdx), w, h); tourIdx++; tourFrame = 0 }
                     if (tourIdx >= tour.size) Gdx.app.exit()
                 } else if (started) {
+                    if (frame == 5 && System.getenv("FAKEGHOST") != null) game.debugFakeGhost()
                     for ((i, s) in shots.withIndex()) if (s.second == frame) take(dir, "race_${i}_f${frame}", w, h)
                     if (frame > shots.maxOf { it.second } + 5) Gdx.app.exit()
                 }
