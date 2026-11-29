@@ -19,6 +19,7 @@ var difficulty: int = 1           # 0 easy, 1 normal, 2 hard
 var btn_scale: float = 1.0
 var auto_res: bool = true
 var show_fps: bool = false
+var quality_auto_done: bool = false   # one-time auto upgrade to High on strong phones
 var weather: bool = true
 var shots: int = 0
 var hits: int = 0
@@ -59,6 +60,7 @@ func load_settings() -> void:
 	sensitivity = cf.get_value("input", "sensitivity", 1.0)
 	invert_y = cf.get_value("input", "invert_y", false)
 	quality = cf.get_value("video", "quality", 1)
+	quality_auto_done = cf.get_value("video", "quality_auto_done", false)
 	day_night = cf.get_value("video", "day_night", true)
 	volume = cf.get_value("audio", "volume", 1.0)
 	difficulty = cf.get_value("game", "difficulty", 1)
@@ -75,6 +77,7 @@ func save_settings() -> void:
 	cf.set_value("input", "sensitivity", sensitivity)
 	cf.set_value("input", "invert_y", invert_y)
 	cf.set_value("video", "quality", quality)
+	cf.set_value("video", "quality_auto_done", quality_auto_done)
 	cf.set_value("video", "day_night", day_night)
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("game", "difficulty", difficulty)

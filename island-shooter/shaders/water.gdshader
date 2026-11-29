@@ -3,7 +3,7 @@ render_mode blend_mix, cull_disabled, depth_draw_never, specular_schlick_ggx;
 // QUALITY_DEFINES
 
 uniform float wtime = 0.0;
-uniform vec4 shallow_color : source_color = vec4(0.08, 0.82, 0.78, 1.0);
+uniform vec4 shallow_color : source_color = vec4(0.04, 0.76, 0.74, 1.0);
 uniform vec4 mid_color : source_color = vec4(0.0, 0.56, 0.72, 1.0);
 uniform vec4 deep_color : source_color = vec4(0.0, 0.17, 0.42, 1.0);
 uniform vec4 sky_tint : source_color = vec4(0.62, 0.82, 0.97, 1.0);
@@ -65,7 +65,7 @@ void fragment() {
 	vec3 col = mix(shallow_color.rgb, mid_color.rgb, t1);
 	col = mix(col, deep_color.rgb, t2);
 	col *= mix(0.25, 1.0, day);
-	float alpha = mix(0.38, 0.97, pow(t1, 0.7));
+	float alpha = mix(0.5, 0.97, pow(t1, 0.7));
 
 	// foam: thin shoreline lace + rolling bands + a touch on wave crests
 	float fn = texture(foam_tex, wpos.xz * 0.08 + vec2(wtime * 0.02, 0.0)).r;
@@ -74,7 +74,7 @@ void fragment() {
 	float roll = 0.5 + 0.5 * sin(depth * 2.4 - wtime * 1.7 + fn * 4.0);
 	float band = smoothstep(0.3, 1.2, depth) * (1.0 - smoothstep(1.4, 3.2, depth));
 	float lace = smoothstep(0.6, 0.7, fn * 0.6 + fn2 * 0.5);
-	float foam = clamp(edge * (0.45 + lace * 0.6) + band * roll * lace * 0.5, 0.0, 1.0);
+	float foam = clamp(edge * (0.4 + lace * 0.5) + band * roll * lace * 0.3, 0.0, 1.0);
 	foam += smoothstep(0.75, 1.0, crest) * smoothstep(0.6, 0.75, fn2) * 0.35 * (1.0 - smoothstep(60.0, 200.0, dist));
 	foam = clamp(foam, 0.0, 1.0);
 

@@ -35,6 +35,7 @@ func _ready() -> void:
 	_quality_btn = UiTheme.button("", 560)
 	_quality_btn.pressed.connect(func():
 		Game.quality = (Game.quality + 1) % 3
+		Game.quality_auto_done = true
 		_refresh()
 		Game.save_settings()
 		Game.apply_graphics(get_viewport(), (Game.world as IslandWorld).sun if Game.world else null))

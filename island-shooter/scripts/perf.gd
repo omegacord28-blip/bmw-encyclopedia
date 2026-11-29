@@ -8,7 +8,33 @@ var _t: float = 0.0
 var _low: int = 0
 var _high: int = 0
 
+var _probe_t: float = 0.0
+var _probe_sum: float = 0.0
+var _probe_n: int = 0
+
+func _probe(delta: float) -> void:
+	# One-time check on the first play session: phones that hold a high frame rate on
+	# Medium get High quality (fully applied from the next mission load).
+	if Game.quality_auto_done or Game.quality != 1:
+		return
+	_probe_t += delta
+	if _probe_t < 8.0:
+		return
+	_probe_sum += Engine.get_frames_per_second()
+	_probe_n += 1
+	if _probe_t < 40.0:
+		return
+	Game.quality_auto_done = true
+	var avg := _probe_sum / maxf(_probe_n, 1.0)
+	if avg >= 75.0:
+		Game.quality = 2
+		Game.apply_graphics(get_viewport(), (Game.world as IslandWorld).sun if Game.world else null)
+		if Game.hud:
+			Game.hud.message("Ваш телефон потужний (%d FPS) — увімкнено «Високу» графіку. Повністю — з наступного запуску місії." % int(avg), 6.0)
+	Game.save_settings()
+
 func _process(delta: float) -> void:
+	_probe(delta)
 	if not Game.auto_res:
 		return
 	_t += delta

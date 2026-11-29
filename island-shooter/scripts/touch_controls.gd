@@ -180,4 +180,7 @@ func _draw() -> void:
 			label = interact_label
 		var fs := int((15 if r < 60 * Game.btn_scale else 20) * (0.9 + 0.1 * Game.btn_scale))
 		var ts := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		while ts.x > r * 1.75 and fs > 9:
+			fs -= 1
+			ts = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		draw_string(font, c + Vector2(-ts.x * 0.5, fs * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.92))
