@@ -16,7 +16,8 @@ No third-party game names, logos or assets.
 | 6 | Navigation: turn-by-turn routing with Dijkstra, minimap click to set destination | done |
 | 7 | Sound: engine (pitch-modulated), music, ambient hum (all synth) | done |
 | 8 | Extended missions: taxi service, multi-point delivery | done |
-| 9 | Police chase mode: escape pursuit by distance or evasion | **done (this commit)** |
+| 9 | Police chase mission | done |
+| 10 | Carjacking, wanted level with AI police, animated pedestrians, car types, Ukrainian UI | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -136,22 +137,26 @@ Minimap: each mission type shows its color. When active, markers update to show 
 
 - Not done: passenger dialogues, re-routing on missed turns, interior vehicle views.
 
-## Police chase (stage 9)
+## Carjacking, police, pedestrians (stage 10)
 
-**Red – Police Chase**: Car only. Escape pursuit by one of two methods:
-
-1. **Distance**: Get 400+ m away from the police vehicle. Visual feedback shows "Escape: X m" in the status (counts down to 0, then activates).
-2. **Evasion**: Stay 30+ seconds without line of sight (more than 400 m away). Cooldown counter tracks seconds.
-
-Time limit: 2 minutes. Fail if caught (<30 m) or time expires. Pay $500 + $3/s left on success.
-
-Police behaviour:
-- Spawns 100 m away (northeast bias).
-- Pursues by lerping toward player position (8% per frame).
-- Position shown on minimap during chase.
-- Smooth, non-pathfinding pursuit (direct chase).
-
-Not done: pathfinding pursuit, roadblock setup, visual siren/lights, radio chatter, wanted levels/crimes.
+- **Any car**: walk up to a car in traffic moving under 7 m/s and press *Викрасти*: the driver is pulled out
+  and runs away, you drive off in that car (same model and colour). Up to 4 cars you used stay parked where
+  you left them and can be re-entered.
+- **Car types** (`CarModel`): sedan, hatchback, SUV, pickup, van, taxi, police; each with its own size, mass and
+  collision box. Engine force and brakes scale with mass.
+- **Wanted level** (`PoliceManager`, 0-5 stars): carjacking +1 (+2 for a police car), running over a pedestrian +1
+  (past 2 stars only if police are near), ramming a police car +1. Cruisers: 2/3/4/5/6 for 1-5 stars. Patrol cars
+  in normal traffic (8 %) join the chase; the rest are dispatched 90-190 m away on loaded ground.
+- **Police AI** (`PoliceCar`, a physics car): follows a distance field on the road graph (one-way streets ignored),
+  drives straight at you within 38 m, stops beside you to box you in, overtakes traffic on the left, reverses
+  when stuck. Light bar + siren (synthesised wail). Traffic pulls over to the right for sirens.
+- **Busted**: a stopped cruiser within 9 m (8 m on foot) while you are on foot or below 2 m/s, for 2.5 s.
+  Fine $100 + $150 per star, respawn.
+- **Escape**: leave the search area (120 m + 40 m per star around where you were last seen) and stay unseen
+  (no cruiser within 110 m) for 8 + 4 s per star. Stars blink while this is running.
+- **Red mission (escape)**: gives 3 stars; lose them within 3 min. Pay $500 + $3/s left.
+- **Pedestrians**: torso, head, swinging arms and legs (4 MultiMeshes), varied skin tones and clothes. They jump
+  away from speeding cars in their path, flee from carjackings and crashes, and fall when hit.
 
 ## Physics notes
 

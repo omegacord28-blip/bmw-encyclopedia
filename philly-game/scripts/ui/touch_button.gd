@@ -52,5 +52,5 @@ func _draw() -> void:
 	draw_circle(c, radius, Color(1, 1, 1, 0.38 if held else 0.16))
 	draw_arc(c, radius, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 3.0)
 	var font := ThemeDB.fallback_font
-	var fs := 24
+	var fs := 24 if label.length() <= 6 else 19
 	draw_string(font, Vector2(0, c.y + fs * 0.35), label, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs)

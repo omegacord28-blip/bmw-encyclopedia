@@ -17,20 +17,9 @@ func _init(g: RoadGraph) -> void:
 
 ## Plan route from nearest node to `dest_pos`. Returns true if path found.
 func plan_to(start_pos: Vector3, dest_pos: Vector3) -> bool:
-	var start_node := nearest_node(Vector2(start_pos.x, start_pos.z))
-	var dest_node_cand := nearest_node(Vector2(dest_pos.x, dest_pos.z))
+	var start_node := graph.nearest_node(Vector2(start_pos.x, start_pos.z))
+	var dest_node_cand := graph.nearest_node(Vector2(dest_pos.x, dest_pos.z))
 	return plan_between_nodes(start_node, dest_node_cand)
-
-
-func nearest_node(p: Vector2) -> int:
-	var best := -1
-	var best_d := INF
-	for id: int in graph.nodes:
-		var d: float = (graph.nodes[id] as RoadGraph.GNode).pos.distance_squared_to(p)
-		if d < best_d:
-			best_d = d
-			best = id
-	return best
 
 
 ## Plan route between two nodes. Returns true if path found.
@@ -111,7 +100,7 @@ func guidance() -> Dictionary:
 
 	var ei := route[current_edge_idx].x
 	var edge := graph.edges[ei]
-	var street := edge.street if edge.street else "[unnamed]"
+	var street := edge.street if edge.street else "[без назви]"
 
 	var next_turn := ""
 	var dist_to_turn := edge.length - route_progress
@@ -129,15 +118,15 @@ func guidance() -> Dictionary:
 		var angle := atan2(cross, dot)
 
 		if abs(angle) < 0.3:
-			next_turn = "straight"
+			next_turn = "прямо"
 		elif angle > 0.3:
-			next_turn = "turn right"   # +z is south, so a positive cross product is clockwise
+			next_turn = "праворуч"   # +z is south, so a positive cross product is clockwise
 		else:
-			next_turn = "turn left"
+			next_turn = "ліворуч"
 
-		next_turn += " to " + (next_edge.street if next_edge.street else "[unnamed]")
+		next_turn += " на " + (next_edge.street if next_edge.street else "вулицю без назви")
 	else:
-		next_turn = "destination ahead"
+		next_turn = "ціль попереду"
 
 	return {
 		"street": street,

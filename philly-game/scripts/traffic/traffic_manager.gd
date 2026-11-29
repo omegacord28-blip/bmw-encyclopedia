@@ -8,6 +8,8 @@ const SPAWN_MAX := 260.0
 const DESPAWN := 340.0
 const STUCK_LIMIT := 25.0
 
+const POLICE_SHARE := 0.08
+
 var max_npcs := 14
 var graph: RoadGraph
 var lights: TrafficLights
@@ -15,6 +17,8 @@ var reference: Node3D                 # whoever the world streams around
 var player_car: Node3D
 var player_foot: Node3D
 var player_on_foot := true
+var obstacles: Array[Node3D] = []     # parked player cars, police cars: NPCs keep distance to them
+var allow_police := true              # patrol cars in normal traffic
 var npcs: Array[NpcCar] = []
 
 var _rng := RandomNumberGenerator.new()
@@ -42,11 +46,19 @@ func _physics_process(delta: float) -> void:
 	var all := PackedVector2Array()
 	for n in npcs:
 		all.append(n.pos2())
-	var player_idx := all.size()
 	all.append(Vector2(player_car.global_position.x, player_car.global_position.z))
+	var sirens := PackedVector2Array()
+	for i in obstacles.size():
+		var o: Variant = obstacles[i]
+		if is_instance_valid(o) and o != player_car:
+			var p3: Vector3 = (o as Node3D).global_position
+			all.append(Vector2(p3.x, p3.z))
+			if o is PoliceCar and (o as PoliceCar).chasing:
+				sirens.append(Vector2(p3.x, p3.z))
 	if player_on_foot:
 		all.append(Vector2(player_foot.global_position.x, player_foot.global_position.z))
 	for i in npcs.size():
+		npcs[i].yield_to = sirens
 		npcs[i].step(delta, graph, lights, all, i)
 
 	for i in range(npcs.size() - 1, -1, -1):
@@ -84,8 +96,25 @@ func _try_spawn(ref: Vector2, occupied: PackedVector2Array) -> void:
 				break
 		if not free:
 			continue
-		var npc := NpcCar.new()
+		var npc := NpcCar.new(allow_police and _rng.randf() < POLICE_SHARE)
 		npc.place(graph, ei, dir, dist)   # position first: a body added at the origin would shove the player's car
 		add_child(npc)
 		npcs.append(npc)
 		return
+
+
+## Takes a car out of traffic (it is being carjacked or replaced by a chasing police car).
+func remove_npc(npc: NpcCar) -> void:
+	npcs.erase(npc)
+	npc.queue_free()
+
+
+func nearest_npc(p: Vector3, radius: float) -> NpcCar:
+	var best: NpcCar = null
+	var best_d := radius
+	for n in npcs:
+		var d := n.global_position.distance_to(p)
+		if d < best_d:
+			best_d = d
+			best = n
+	return best

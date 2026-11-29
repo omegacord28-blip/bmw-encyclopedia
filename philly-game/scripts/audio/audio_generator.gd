@@ -61,3 +61,24 @@ static func synth_city_ambience() -> AudioStreamWAV:
 		var k := float(i) / fade
 		s[i] = raw[n + i] * (1.0 - k) + raw[i] * k
 	return _to_wav(s)
+
+
+static var _siren: AudioStreamWAV
+
+## US-style "wail" siren, 3 s per sweep. Mean pitch 1000 Hz over a symmetric sweep keeps
+## the phase whole at the loop point, so it loops without a click. Generated once, shared.
+static func siren() -> AudioStreamWAV:
+	if _siren != null:
+		return _siren
+	var n := RATE * 3
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var ph := 0.0
+	for i in n:
+		var t := float(i) / n
+		var tri := 1.0 - 4.0 * absf(t - 0.5)           # -1 .. 1 .. -1
+		var f := 1000.0 + 350.0 * tri
+		ph += TAU * f / RATE
+		s[i] = (sin(ph) * 0.6 + sin(ph * 2.0) * 0.18 + sin(ph * 3.0) * 0.08) * 0.8
+	_siren = _to_wav(s)
+	return _siren

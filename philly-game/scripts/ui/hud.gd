@@ -11,12 +11,13 @@ signal set_destination(world_pos: Vector2)
 
 var move_stick := VirtualJoystick.new()
 var look_stick := VirtualJoystick.new()
-var gas_btn := TouchButton.new("GAS", 75.0)
-var brake_btn := TouchButton.new("BRAKE", 60.0)
-var interact_btn := TouchButton.new("Enter", 58.0)
-var cam_btn := TouchButton.new("Cam", 46.0)
-var time_btn := TouchButton.new("+3h", 40.0)
+var gas_btn := TouchButton.new("ГАЗ", 75.0)
+var brake_btn := TouchButton.new("ГАЛЬМО", 60.0)
+var interact_btn := TouchButton.new("Сісти", 58.0)
+var cam_btn := TouchButton.new("Камера", 46.0)
+var time_btn := TouchButton.new("+3 год", 40.0)
 var minimap := Minimap.new()
+var stars := StarsDisplay.new()
 
 var _info := Label.new()
 var _street := Label.new()
@@ -28,6 +29,8 @@ var _money := Label.new()
 var _navigation := Label.new()
 var _toast := Label.new()
 var _toast_time := 0.0
+var _big := Label.new()
+var _big_time := 0.0
 var _credits := Credits.new()
 var _credits_btn := Button.new()
 var _in_car := false
@@ -35,7 +38,7 @@ var _in_car := false
 
 func _ready() -> void:
 	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn,
-			minimap, _clock, _mission, _money, _navigation, _toast, _info, _street, _notice, _speed, _credits_btn, _credits]:
+			minimap, stars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits]:
 		add_child(c)
 	_style(_info, 22, 6)
 	_style(_street, 34, 8)
@@ -45,6 +48,8 @@ func _ready() -> void:
 	_style(_money, 30, 6)
 	_style(_navigation, 20, 5)
 	_style(_toast, 40, 8)
+	_style(_big, 84, 14)
+	_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_money.add_theme_color_override("font_color", Color(0.5, 1.0, 0.5))
 	_mission.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
 	_navigation.add_theme_color_override("font_color", Color(0.6, 0.9, 1.0))
@@ -55,7 +60,7 @@ func _ready() -> void:
 	_style(_notice, 24, 6)
 	_notice.add_theme_color_override("font_color", Color(1, 0.8, 0.2))
 
-	_credits_btn.text = "Credits"
+	_credits_btn.text = "Автори"
 	_credits_btn.custom_minimum_size = Vector2(150, 56)
 	_credits_btn.pressed.connect(func() -> void: _credits.visible = not _credits.visible)
 	interact_btn.tapped.connect(func() -> void: interact_pressed.emit())
@@ -96,6 +101,9 @@ func _layout() -> void:
 	_navigation.position = Vector2(s.x * 0.2, 136)
 	_toast.size = Vector2(s.x * 0.8, 50)
 	_toast.position = Vector2(s.x * 0.1, 150)
+	_big.size = Vector2(s.x, 120)
+	_big.position = Vector2(0, s.y * 0.32)
+	stars.position = Vector2(s.x - 170 - stars.size.x - 16, 18)
 	_credits_btn.position = Vector2(s.x - 170, 14)
 	_info.position = Vector2(14, 10)
 	_street.position = Vector2(s.x * 0.5 - 200, 14)
@@ -105,14 +113,14 @@ func _layout() -> void:
 
 
 ## Shows the controls that make sense right now.
-func set_context(in_car: bool, can_interact: bool) -> void:
+func set_context(in_car: bool, can_interact: bool, jack := false) -> void:
 	_in_car = in_car
 	look_stick.visible = not in_car
 	gas_btn.visible = in_car
 	brake_btn.visible = in_car
 	_speed.visible = in_car
 	interact_btn.visible = can_interact
-	interact_btn.set_label("Exit" if in_car else "Enter")
+	interact_btn.set_label("Вийти" if in_car else ("Викрасти" if jack else "Сісти"))
 
 
 func set_mission(text: String) -> void:
@@ -128,7 +136,18 @@ func toast(text: String, seconds := 3.5) -> void:
 	_toast_time = seconds
 
 
+## Big centred message (BUSTED, ESCAPED...).
+func big_message(text: String, col: Color, seconds := 3.0) -> void:
+	_big.text = text
+	_big.add_theme_color_override("font_color", col)
+	_big_time = seconds
+
+
 func _process(delta: float) -> void:
+	if _big_time > 0.0:
+		_big_time -= delta
+		if _big_time <= 0.0:
+			_big.text = ""
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		if _toast_time <= 0.0:
@@ -146,7 +165,7 @@ func set_notice(text: String) -> void:
 func update_info(text: String, street: String, speed_kmh: float) -> void:
 	_info.text = text
 	_street.text = street
-	_speed.text = "%d km/h" % int(round(speed_kmh))
+	_speed.text = "%d км/год" % int(round(speed_kmh))
 
 
 func get_move() -> Vector2:
@@ -167,7 +186,7 @@ func get_brake() -> float:
 
 
 func set_navigation(turn_text: String, distance: int) -> void:
-	_navigation.text = "%s\n%d m" % [turn_text, distance]
+	_navigation.text = "%s\n%d м" % [turn_text, distance]
 
 
 func _on_minimap_click(world_pos: Vector2) -> void:

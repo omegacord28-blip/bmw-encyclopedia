@@ -5,14 +5,14 @@ extends PanelContainer
 
 const TEXT := """[center][b]Philly Sandbox[/b][/center]
 
-Map data © OpenStreetMap contributors.
-Available under the Open Database License (ODbL).
+Дані карти: © OpenStreetMap contributors.
+Ліцензія Open Database License (ODbL).
 https://www.openstreetmap.org/copyright
 
-Rendered with Godot Engine (MIT licence).
+Рушій Godot Engine (ліцензія MIT).
 https://godotengine.org/license
 
-This is an independent project and is not affiliated with any commercial game."""
+Незалежний проєкт, не пов'язаний з жодною комерційною грою."""
 
 
 func _init() -> void:
@@ -27,7 +27,7 @@ func _init() -> void:
 	label.text = TEXT
 	box.add_child(label)
 	var close := Button.new()
-	close.text = "Close"
+	close.text = "Закрити"
 	close.custom_minimum_size = Vector2(0, 60)
 	close.pressed.connect(func() -> void: visible = false)
 	box.add_child(close)

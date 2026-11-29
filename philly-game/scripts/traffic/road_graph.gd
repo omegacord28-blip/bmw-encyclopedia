@@ -140,8 +140,9 @@ func walk_exits(node_id: int, from_edge: int) -> Array[Vector2i]:
 	return out
 
 
-## Shortest driving distance (m) from `src` to every reachable node (respects one-way roads).
-func dijkstra(src: int) -> Dictionary:
+## Shortest driving distance (m) from `src` to every reachable node (respects one-way roads
+## unless `undirected`). Nodes farther than `cutoff` are not expanded.
+func dijkstra(src: int, undirected := false, cutoff := INF) -> Dictionary:
 	var dist := {src: 0.0}
 	var done := {}
 	var hd := PackedFloat64Array([0.0])      # binary min-heap: distances ...
@@ -174,12 +175,14 @@ func dijkstra(src: int) -> Dictionary:
 		if done.has(u):
 			continue
 		done[u] = true
+		if d > cutoff:
+			continue
 		for ei in nodes[u].edges:
 			var e := edges[ei]
 			var v := -1
 			if e.a == u:
 				v = e.b
-			elif e.b == u and not e.oneway:
+			elif e.b == u and (undirected or not e.oneway):
 				v = e.a
 			if e.a == u and e.b == u:
 				continue
@@ -201,3 +204,15 @@ func dijkstra(src: int) -> Dictionary:
 					hn[c] = sn
 					c = p
 	return dist
+
+
+## Id of the graph node closest to `p` (linear scan; call sparingly).
+func nearest_node(p: Vector2) -> int:
+	var best := -1
+	var best_d := INF
+	for id: int in nodes:
+		var d: float = (nodes[id] as GNode).pos.distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = id
+	return best

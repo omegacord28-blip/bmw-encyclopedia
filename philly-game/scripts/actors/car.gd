@@ -9,34 +9,43 @@ const MAX_SPEED := 30.0          # m/s (~108 km/h)
 const MAX_REVERSE := 8.0
 const MAX_STEER := 0.5           # rad
 
+## Emitted when the car hits another body hard (relative speed in m/s).
+signal crashed(other: Node, speed: float)
+
 var throttle := 0.0
 var brake_in := 0.0
 var steer_in := 0.0
 var driven := false
+var car_type := CarModel.SEDAN
+var color := Color.WHITE
 
 var _flip_time := 0.0
 var _lights: Array[SpotLight3D] = []
+var _power_scale := 1.0
+var _prev_vel := Vector3.ZERO
+var light_bar: Node3D
 
 
-func _init() -> void:
+func _init(type := CarModel.SEDAN, col: Color = CarModel.PALETTE[0]) -> void:
 	name = "Car"
-	mass = 1000.0
+	car_type = type
+	color = col
+	mass = CarModel.mass(type)
+	_power_scale = mass / 1000.0
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, -0.35, 0.0)
 	linear_damp = 0.03
 	angular_damp = 0.6
+	contact_monitor = true
+	max_contacts_reported = 4
+	body_entered.connect(_on_body_entered)
 
-	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(1.9, 0.8, 4.2)
-	cs.shape = box
-	cs.position = Vector3(0.0, 0.55, 0.0)
-	add_child(cs)
-
-	CarModel.add_body(self, CarModel.PALETTE[0])
+	CarModel.add_collision(self, type)
+	light_bar = CarModel.add_body(self, col, type)
+	var front := -CarModel.length(type) * 0.5
 	for x in [-0.65, 0.65]:
 		var l := SpotLight3D.new()
-		l.position = Vector3(x, 0.7, -2.2)
+		l.position = Vector3(x, 0.7, front)
 		l.rotation_degrees.x = -4.0
 		l.spot_range = 40.0
 		l.spot_angle = 30.0
@@ -45,8 +54,10 @@ func _init() -> void:
 		add_child(l)
 		_lights.append(l)
 
-	for x in [-0.95, 0.95]:
-		for z in [-1.3, 1.3]:
+	var wx := CarModel.width(type) * 0.5
+	var wz := CarModel.wheel_z(type)
+	for x in [-wx, wx]:
+		for z in [-wz, wz]:
 			_add_wheel(Vector3(x, 0.35, z), z < 0.0)
 
 
@@ -56,8 +67,8 @@ func _add_wheel(pos: Vector3, front: bool) -> void:
 	w.wheel_radius = 0.35
 	w.wheel_rest_length = 0.15
 	w.suspension_travel = 0.25
-	w.suspension_stiffness = 45.0
-	w.suspension_max_force = 9000.0
+	w.suspension_stiffness = 45.0 * clampf(_power_scale, 1.0, 1.6)
+	w.suspension_max_force = 9000.0 * _power_scale
 	w.damping_compression = 2.0
 	w.damping_relaxation = 2.4
 	w.wheel_friction_slip = 4.0
@@ -67,6 +78,14 @@ func _add_wheel(pos: Vector3, front: bool) -> void:
 	var mi := CarModel.wheel_mesh()
 	w.add_child(mi)
 	add_child(w)
+
+
+func _on_body_entered(other: Node) -> void:
+	var rel := _prev_vel
+	if other is RigidBody3D:
+		rel -= (other as RigidBody3D).linear_velocity
+	if rel.length() > 4.0:
+		crashed.emit(other, rel.length())
 
 
 func set_headlights(on: bool) -> void:
@@ -100,16 +119,17 @@ func _physics_process(delta: float) -> void:
 			if fwd > 1.5:
 				brk = 25.0 * brake_in
 			elif fwd > -MAX_REVERSE:
-				eng = -REVERSE_POWER * brake_in
+				eng = -REVERSE_POWER * brake_in * _power_scale
 		elif throttle > 0.05:
 			if fwd < MAX_SPEED:
-				eng = ENGINE_POWER * throttle
+				eng = ENGINE_POWER * throttle * _power_scale
 		else:
 			brk = 1.5   # engine braking
 	else:
 		brk = 20.0 if linear_velocity.length() < 3.0 else 2.0   # parked: handbrake
+	_prev_vel = linear_velocity
 	engine_force = -eng   # VehicleBody3D drives toward +Z for positive force; our nose is -Z
-	brake = brk
+	brake = brk * _power_scale
 	steering = move_toward(steering, steer_target, 3.0 * delta)
 
 	# Flip recovery: turned over for 2.5 s -> set upright.

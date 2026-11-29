@@ -1,33 +1,161 @@
 class_name CarModel
 extends RefCounted
-## Shared car visuals (player car and NPC cars).
+## Shared car visuals and dimensions (player cars, NPC traffic, police). Nose is -Z.
+
+enum { SEDAN, HATCH, SUV, PICKUP, VAN, TAXI, POLICE }
 
 const PALETTE := [
 	Color(0.12, 0.28, 0.65), Color(0.75, 0.12, 0.12), Color(0.85, 0.85, 0.85),
-	Color(0.12, 0.12, 0.14), Color(0.88, 0.75, 0.15), Color(0.2, 0.5, 0.3),
-	Color(0.55, 0.55, 0.6), Color(0.9, 0.45, 0.1),
+	Color(0.12, 0.12, 0.14), Color(0.55, 0.55, 0.6), Color(0.2, 0.42, 0.3),
+	Color(0.45, 0.08, 0.1), Color(0.75, 0.72, 0.65), Color(0.25, 0.3, 0.38),
+	Color(0.9, 0.45, 0.1),
 ]
+const TAXI_YELLOW := Color(0.95, 0.75, 0.1)
+const GLASS := Color(0.32, 0.42, 0.52)
+const TYPE_NAMES := ["Седан", "Хетчбек", "Позашляховик", "Пікап", "Фургон", "Таксі", "Поліція"]
+
+## [width, body height, length, wheel z, mass]
+const DIMS := {
+	SEDAN: [1.85, 0.62, 4.6, 1.42, 1350.0],
+	HATCH: [1.75, 0.62, 3.95, 1.25, 1150.0],
+	SUV: [1.95, 0.85, 4.75, 1.48, 1900.0],
+	PICKUP: [2.0, 0.8, 5.4, 1.75, 2000.0],
+	VAN: [1.98, 1.85, 5.1, 1.6, 2200.0],
+	TAXI: [1.85, 0.62, 4.6, 1.42, 1350.0],
+	POLICE: [1.9, 0.64, 4.85, 1.5, 1600.0],
+}
 
 
-static func add_box(parent: Node3D, size: Vector3, pos: Vector3, col: Color) -> void:
-	var m := BoxMesh.new()
-	m.size = size
+static func random_type(rng: RandomNumberGenerator) -> int:
+	var r := rng.randf()
+	if r < 0.34: return SEDAN
+	if r < 0.52: return HATCH
+	if r < 0.74: return SUV
+	if r < 0.85: return PICKUP
+	if r < 0.93: return VAN
+	return TAXI
+
+
+static func random_color(rng: RandomNumberGenerator, type: int) -> Color:
+	if type == TAXI:
+		return TAXI_YELLOW
+	if type == POLICE:
+		return Color(0.06, 0.07, 0.1)
+	return PALETTE[rng.randi() % PALETTE.size()]
+
+
+static func width(type: int) -> float: return DIMS[type][0]
+static func length(type: int) -> float: return DIMS[type][2]
+static func wheel_z(type: int) -> float: return DIMS[type][3]
+static func mass(type: int) -> float: return DIMS[type][4]
+
+
+## Collision box covering body + cabin.
+static func add_collision(parent: CollisionObject3D, type: int) -> void:
+	var d: Array = DIMS[type]
+	var top := 1.95 if type == VAN else (1.75 if type in [SUV, PICKUP] else 1.42)
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(d[0], top - 0.25, d[2])
+	cs.shape = box
+	cs.position = Vector3(0.0, 0.25 + (top - 0.25) * 0.5, 0.0)
+	parent.add_child(cs)
+
+
+static func _mat(col: Color, rough := 0.5, emit := false) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
-	mat.roughness = 0.6
-	m.material = mat
+	mat.roughness = rough
+	if col.r + col.g + col.b > 0.6 and not emit:
+		mat.metallic = 0.25
+	if emit:
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = 1.5
+	return mat
+
+
+static func add_box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, emit := false) -> MeshInstance3D:
+	var m := BoxMesh.new()
+	m.size = size
+	m.material = _mat(col, 0.35 if col == GLASS else 0.55, emit)
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.position = pos
 	parent.add_child(mi)
+	return mi
 
 
-## Body, cabin and lights (nose is -Z). Wheels are added separately.
-static func add_body(parent: Node3D, col: Color) -> void:
-	add_box(parent, Vector3(1.9, 0.6, 4.2), Vector3(0.0, 0.5, 0.0), col)
-	add_box(parent, Vector3(1.6, 0.55, 2.1), Vector3(0.0, 1.05, 0.25), Color(0.65, 0.78, 0.9))
-	add_box(parent, Vector3(1.5, 0.08, 0.1), Vector3(0.0, 0.62, -2.1), Color(1.0, 0.95, 0.7))
-	add_box(parent, Vector3(1.5, 0.08, 0.1), Vector3(0.0, 0.62, 2.1), Color(0.8, 0.1, 0.1))
+## Builds the body. Returns the police light bar node ([red, blue] meshes in its
+## meta "lamps"), or null for other types.
+static func add_body(parent: Node3D, col: Color, type := SEDAN) -> Node3D:
+	var d: Array = DIMS[type]
+	var w: float = d[0]
+	var h: float = d[1]
+	var l: float = d[2]
+	var dark := Color(0.08, 0.08, 0.09)
+	match type:
+		VAN:
+			add_box(parent, Vector3(w, h, l - 0.6), Vector3(0, 0.3 + h * 0.5, 0.3), col)
+			add_box(parent, Vector3(w, 0.75, 0.75), Vector3(0, 0.68, -l * 0.5 + 0.38), col)
+			add_box(parent, Vector3(w - 0.12, 0.7, 0.08), Vector3(0, 1.45, -l * 0.5 + 0.62), GLASS)
+			add_box(parent, Vector3(w + 0.02, 0.45, 1.0), Vector3(0, 1.55, -l * 0.5 + 1.25), GLASS)
+		PICKUP:
+			add_box(parent, Vector3(w, h, l), Vector3(0, 0.3 + h * 0.5, 0), col)
+			add_box(parent, Vector3(w - 0.1, 0.7, 1.9), Vector3(0, 0.3 + h + 0.35, -0.55), col)
+			add_box(parent, Vector3(w - 0.06, 0.48, 1.7), Vector3(0, 0.3 + h + 0.38, -0.55), GLASS)
+			add_box(parent, Vector3(w - 0.3, 0.05, 2.1), Vector3(0, 0.3 + h + 0.01, 1.45), dark)
+			for sx in [-1.0, 1.0]:
+				add_box(parent, Vector3(0.08, 0.38, 2.2), Vector3(sx * (w * 0.5 - 0.04), 0.3 + h + 0.19, 1.45), col)
+			add_box(parent, Vector3(w, 0.38, 0.08), Vector3(0, 0.3 + h + 0.19, l * 0.5 - 0.04), col)
+		_:
+			var cab_l := l * 0.47
+			var cab_z := 0.15
+			var cab_h := 0.55
+			if type == HATCH:
+				cab_l = l * 0.55
+				cab_z = 0.45
+			elif type == SUV:
+				cab_l = l * 0.62
+				cab_z = 0.4
+				cab_h = 0.68
+			add_box(parent, Vector3(w, h, l), Vector3(0, 0.3 + h * 0.5, 0), col)
+			var roof_col := col
+			if type == POLICE:
+				add_box(parent, Vector3(w + 0.02, h * 0.62, l * 0.42), Vector3(0, 0.3 + h * 0.55, 0.1), Color(0.95, 0.95, 0.95))
+				roof_col = Color(0.95, 0.95, 0.95)
+			add_box(parent, Vector3(w - 0.2, cab_h, cab_l), Vector3(0, 0.3 + h + cab_h * 0.5, cab_z), roof_col)
+			add_box(parent, Vector3(w - 0.16, cab_h - 0.14, cab_l - 0.2), Vector3(0, 0.3 + h + cab_h * 0.5, cab_z), GLASS)
+			if type == TAXI:
+				add_box(parent, Vector3(0.75, 0.22, 0.3), Vector3(0, 0.3 + h + cab_h + 0.11, cab_z), Color(1, 1, 0.85), true)
+	# lights, bumpers
+	add_box(parent, Vector3(0.38, 0.12, 0.06), Vector3(-w * 0.5 + 0.3, 0.3 + h * 0.6, -l * 0.5 - 0.01), Color(1.0, 0.97, 0.8), true)
+	add_box(parent, Vector3(0.38, 0.12, 0.06), Vector3(w * 0.5 - 0.3, 0.3 + h * 0.6, -l * 0.5 - 0.01), Color(1.0, 0.97, 0.8), true)
+	add_box(parent, Vector3(0.34, 0.12, 0.06), Vector3(-w * 0.5 + 0.28, 0.3 + h * 0.6, l * 0.5 + 0.01), Color(0.75, 0.05, 0.05), true)
+	add_box(parent, Vector3(0.34, 0.12, 0.06), Vector3(w * 0.5 - 0.28, 0.3 + h * 0.6, l * 0.5 + 0.01), Color(0.75, 0.05, 0.05), true)
+	add_box(parent, Vector3(w + 0.04, 0.16, 0.12), Vector3(0, 0.36, -l * 0.5), dark)
+	add_box(parent, Vector3(w + 0.04, 0.16, 0.12), Vector3(0, 0.36, l * 0.5), dark)
+	if type != POLICE:
+		return null
+	var bar := Node3D.new()
+	bar.position = Vector3(0, 0.3 + h + 0.55 + 0.08, 0.15)
+	parent.add_child(bar)
+	add_box(bar, Vector3(1.2, 0.1, 0.26), Vector3.ZERO, dark)
+	var red := add_box(bar, Vector3(0.52, 0.12, 0.24), Vector3(-0.32, 0.08, 0), Color(0.35, 0.02, 0.02))
+	var blue := add_box(bar, Vector3(0.52, 0.12, 0.24), Vector3(0.32, 0.08, 0), Color(0.02, 0.05, 0.35))
+	bar.set_meta("lamps", [red, blue, _mat(Color(1.0, 0.08, 0.05), 0.5, true), _mat(Color(0.1, 0.3, 1.0), 0.5, true)])
+	return bar
+
+
+## Flash a police light bar (phase 0..1 alternates red / blue). `on` false = dark.
+static func flash_bar(bar: Node3D, phase: float, on: bool) -> void:
+	if bar == null:
+		return
+	var lamps: Array = bar.get_meta("lamps")
+	var red_on := on and fmod(phase, 1.0) < 0.5
+	var blue_on := on and not red_on
+	(lamps[0] as MeshInstance3D).material_override = lamps[2] if red_on else null
+	(lamps[1] as MeshInstance3D).material_override = lamps[3] if blue_on else null
 
 
 static func wheel_mesh() -> MeshInstance3D:
@@ -44,9 +172,10 @@ static func wheel_mesh() -> MeshInstance3D:
 	return mi
 
 
-static func add_static_wheels(parent: Node3D) -> void:
-	for x in [-0.95, 0.95]:
-		for z in [-1.3, 1.3]:
+static func add_static_wheels(parent: Node3D, type := SEDAN) -> void:
+	var wx := width(type) * 0.5 - 0.02
+	for x in [-wx, wx]:
+		for z in [-wheel_z(type), wheel_z(type)]:
 			var w := wheel_mesh()
 			w.position = Vector3(x, 0.2, z)
 			parent.add_child(w)

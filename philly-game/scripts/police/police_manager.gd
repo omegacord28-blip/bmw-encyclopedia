@@ -1,0 +1,260 @@
+class_name PoliceManager
+extends Node3D
+## Wanted level (0-5 stars) and the police response.
+## Crimes raise the level; more stars = more cruisers. Patrol cars already in
+## traffic join the chase, the rest are dispatched 90-190 m away on the road graph.
+## Escape: get out of the search area around where you were last seen (120 + 40 m
+## per star) and stay out of sight for 8 + 4*stars seconds -> stars cleared.
+## Busted: a stopped cruiser next to you while you are on foot or nearly stopped.
+
+signal stars_changed(stars: int)
+signal busted
+signal evaded
+
+const MAX_STARS := 5
+const COPS_FOR := [0, 2, 3, 4, 5, 6]
+const SIGHT := 110.0
+const SPAWN_MIN := 90.0
+const SPAWN_MAX := 190.0
+const DESPAWN := 380.0
+const BUST_TIME := 2.5
+const FIELD_CUTOFF := 1600.0
+
+var graph: RoadGraph
+var traffic: TrafficManager
+var loader: ChunkLoader            # cruisers only appear where the ground is loaded
+var target: Node3D
+var target_on_foot := true
+var stars := 0
+var cops: Array[PoliceCar] = []
+var field := {}            # node id -> metres to the target's nearest node
+var target_edge := -1      # road the target is on
+var unseen := 0.0
+var last_seen := Vector2.ZERO    # centre of the search area
+var bust_time := 0.0
+
+var _field_timer := 0.0
+var _spawn_timer := 0.0
+var _crime_cd := {}
+var _rng := RandomNumberGenerator.new()
+
+
+func setup(g: RoadGraph, t: TrafficManager) -> void:
+	graph = g
+	traffic = t
+	_rng.randomize()
+
+
+func target_pos2() -> Vector2:
+	return Vector2(target.global_position.x, target.global_position.z)
+
+
+func target_vel2() -> Vector2:
+	var v := Vector3.ZERO
+	if target is RigidBody3D:
+		v = (target as RigidBody3D).linear_velocity
+	elif target is CharacterBody3D:
+		v = (target as CharacterBody3D).velocity
+	return Vector2(v.x, v.z)
+
+
+func evasion_needed() -> float:
+	return 8.0 + 4.0 * stars
+
+
+func search_radius() -> float:
+	return 120.0 + 40.0 * stars
+
+
+## Out of sight and outside the search area: the stars are about to go.
+func escaping() -> bool:
+	return stars > 0 and unseen > 1.5 and target != null and target_pos2().distance_to(last_seen) > search_radius()
+
+
+## kind: "carjack", "ped", "ram_police", ... Same kind counts once per 3 s.
+## Hitting pedestrians only escalates past 2 stars when police are nearby.
+func report_crime(kind: String, at: Vector2, severity := 1) -> void:
+	if _crime_cd.get(kind, 0.0) > 0.0:
+		return
+	_crime_cd[kind] = 3.0
+	if kind == "ped" and stars >= 2 and not _cop_near(at, 120.0):
+		return
+	last_seen = at
+	set_stars(stars + severity)
+
+
+func set_stars(n: int) -> void:
+	n = clampi(n, 0, MAX_STARS)
+	if n == stars:
+		unseen = 0.0
+		return
+	var was := stars
+	stars = n
+	unseen = 0.0
+	if was == 0 and n > 0:
+		_field_timer = 0.0
+		if target != null:
+			last_seen = target_pos2()
+		_join_patrols()
+	stars_changed.emit(stars)
+
+
+## Removes every cruiser (after an arrest or a respawn).
+func clear() -> void:
+	for c in cops:
+		c.queue_free()
+	cops.clear()
+	set_stars(0)
+	bust_time = 0.0
+
+
+func blips() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var blink := int(Time.get_ticks_msec() / 250) % 2 == 0
+	for c in cops:
+		if c.chasing:
+			out.append({"pos": c.pos2(), "color": Color(1, 0.15, 0.1) if blink else Color(0.2, 0.4, 1.0)})
+	return out
+
+
+func _physics_process(delta: float) -> void:
+	for k: String in _crime_cd.keys():
+		_crime_cd[k] -= delta
+	if graph == null or target == null:
+		return
+	var tp := target_pos2()
+
+	for i in range(cops.size() - 1, -1, -1):
+		var c := cops[i]
+		var d := c.pos2().distance_to(tp)
+		if d > DESPAWN or c.global_position.y < -5.0 or (c.stuck_for > 8.0 and d > 50.0) or (stars == 0 and (c.idle_time > 25.0 or (c.idle_time > 4.0 and d > 70.0))):
+			c.queue_free()
+			cops.remove_at(i)
+	for c in cops:
+		c.chasing = stars > 0
+	if stars == 0:
+		bust_time = 0.0
+		return
+
+	_field_timer -= delta
+	if _field_timer <= 0.0:
+		_field_timer = 1.0
+		var n := graph.nearest_node(tp)
+		field = graph.dijkstra(n, true, FIELD_CUTOFF)
+		target_edge = _edge_near(n, tp)
+
+	_spawn_timer -= delta
+	if cops.size() < COPS_FOR[stars] and _spawn_timer <= 0.0:
+		_spawn_timer = 2.0
+		_dispatch(tp)
+
+	var seen := false
+	var close := false
+	for c in cops:
+		var d := c.pos2().distance_to(tp)
+		if d < SIGHT:
+			seen = true
+		if d < (8.0 if target_on_foot else 9.0) and c.linear_velocity.length() < 4.0:
+			close = true
+	if seen:
+		unseen = 0.0
+		last_seen = tp
+	elif tp.distance_to(last_seen) > search_radius():
+		unseen += delta
+	else:
+		unseen = 0.0
+	if unseen > evasion_needed():
+		set_stars(0)
+		evaded.emit()
+		return
+
+	var slow := target_on_foot or target_vel2().length() < 2.0
+	bust_time = bust_time + delta if (slow and close) else maxf(bust_time - delta * 0.5, 0.0)
+	if bust_time > BUST_TIME:
+		bust_time = 0.0
+		busted.emit()
+
+
+## Of the roads meeting at node `n`, the one closest to `p`.
+func _edge_near(n: int, p: Vector2) -> int:
+	var best := -1
+	var best_d := INF
+	for ei in (graph.nodes[n] as RoadGraph.GNode).edges:
+		var pts := graph.edges[ei].pts
+		for i in pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
+			var d := q.distance_to(p)
+			if d < best_d:
+				best_d = d
+				best = ei
+	return best
+
+
+func _cop_near(at: Vector2, r: float) -> bool:
+	for c in cops:
+		if c.pos2().distance_to(at) < r:
+			return true
+	if traffic != null:
+		for n in traffic.npcs:
+			if n.is_police() and n.pos2().distance_to(at) < r:
+				return true
+	return false
+
+
+## Patrol cars in traffic within 220 m switch on lights and siren.
+func _join_patrols() -> void:
+	if traffic == null:
+		return
+	var tp := target_pos2()
+	for n: NpcCar in traffic.npcs.duplicate():
+		if n.is_police() and n.pos2().distance_to(tp) < 220.0 and cops.size() < COPS_FOR[stars]:
+			var f := n.forward2()
+			_add_cop(n.global_transform, Vector3(f.x, 0.0, f.y) * n.speed)
+			traffic.remove_npc(n)
+
+
+func _dispatch(tp: Vector2) -> void:
+	var occupied := PackedVector2Array()
+	for c in cops:
+		occupied.append(c.pos2())
+	if traffic != null:
+		for n in traffic.npcs:
+			occupied.append(n.pos2())
+	for attempt in 40:
+		var ei := _rng.randi() % graph.edges.size()
+		var e := graph.edges[ei]
+		if e.length < 20.0:
+			continue
+		var s := _rng.randf_range(6.0, e.length - 6.0)
+		var p := e.point_at(s)
+		var d := p.distance_to(tp)
+		if d < SPAWN_MIN or d > SPAWN_MAX:
+			continue
+		if loader != null and not loader.has_ground(Vector3(p.x, 0.0, p.y)):
+			continue
+		var free := true
+		for o in occupied:
+			if o.distance_to(p) < 14.0:
+				free = false
+				break
+		if not free:
+			continue
+		var t := e.tangent_at(s)
+		if t.dot(tp - p) < 0.0:
+			t = -t
+		var lane := 0.0 if e.oneway else e.width * 0.25
+		var q := p + Vector2(-t.y, t.x) * lane
+		var yaw := atan2(-t.x, -t.y)
+		_add_cop(Transform3D(Basis(Vector3.UP, yaw), Vector3(q.x, 0.7, q.y)), Vector3(t.x, 0.0, t.y) * 8.0)
+		return
+
+
+func _add_cop(xf: Transform3D, vel: Vector3) -> void:
+	var cop := PoliceCar.new()
+	cop.manager = self
+	xf.origin.y = maxf(xf.origin.y, 0.7)
+	xf.basis = Basis(Vector3.UP, xf.basis.get_euler().y)
+	cop.transform = xf
+	add_child(cop)
+	cop.linear_velocity = vel
+	cops.append(cop)

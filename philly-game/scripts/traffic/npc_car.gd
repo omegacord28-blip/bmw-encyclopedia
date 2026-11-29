@@ -6,7 +6,6 @@ extends AnimatableBody3D
 
 const ACCEL := 3.0
 const BRAKE := 4.5
-const CAR_LEN := 4.6
 const Y := 0.22
 
 var edge_idx := 0
@@ -15,6 +14,10 @@ var s := 0.0
 var speed := 0.0
 var dead := false
 var stuck_time := 0.0
+var car_type := CarModel.SEDAN
+var color := Color.WHITE
+var light_bar: Node3D
+var yield_to := PackedVector2Array()   # chasing police cars: pull over to the right and slow down
 
 var _edge: RoadGraph.Edge
 var _fwd := Vector2(0, -1)
@@ -25,17 +28,22 @@ var _stop_wait := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
-func _init() -> void:
+func _init(police := false) -> void:
 	name = "NpcCar"
 	_rng.randomize()
-	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(1.9, 0.8, 4.2)
-	cs.shape = box
-	cs.position = Vector3(0.0, 0.55, 0.0)
-	add_child(cs)
-	CarModel.add_body(self, CarModel.PALETTE[_rng.randi() % CarModel.PALETTE.size()])
-	CarModel.add_static_wheels(self)
+	car_type = CarModel.POLICE if police else CarModel.random_type(_rng)
+	color = CarModel.random_color(_rng, car_type)
+	CarModel.add_collision(self, car_type)
+	light_bar = CarModel.add_body(self, color, car_type)
+	CarModel.add_static_wheels(self, car_type)
+
+
+func is_police() -> bool:
+	return car_type == CarModel.POLICE
+
+
+func forward2() -> Vector2:
+	return _fwd
 
 
 func place(graph: RoadGraph, edge: int, direction: int, dist: float) -> void:
@@ -89,8 +97,14 @@ func step(delta: float, graph: RoadGraph, lights: TrafficLights, others: PackedV
 		var d := others[i] - me
 		var fd := d.dot(_fwd)
 		if fd > 0.5 and fd < 35.0 and absf(d.dot(right)) < 2.2:
-			target = minf(target, sqrt(2.0 * BRAKE * maxf(fd - CAR_LEN - 1.0, 0.0)))
+			target = minf(target, sqrt(2.0 * BRAKE * maxf(fd - CarModel.length(car_type) - 1.0, 0.0)))
 
+	var pull_over := 0.0
+	for sp in yield_to:
+		var d := sp - me
+		if d.length() < 35.0 and d.dot(_fwd) < 4.0:
+			pull_over = 2.2
+			target = minf(target, 2.5)
 	speed = move_toward(speed, target, (ACCEL if target > speed else BRAKE * 1.6) * delta)
 	stuck_time = stuck_time + delta if speed < 0.2 else 0.0
 
@@ -105,7 +119,7 @@ func step(delta: float, graph: RoadGraph, lights: TrafficLights, others: PackedV
 	_fwd = _safe_norm(_fwd.lerp(t, k), t)
 	var nt := Vector2(-t.y, t.x)
 	_nrm = _safe_norm(_nrm.lerp(nt, k), nt)
-	_lat = move_toward(_lat, _edge.lane_offset(), 3.0 * delta)
+	_lat = move_toward(_lat, _edge.lane_offset() + pull_over, 3.0 * delta)
 	_apply()
 
 

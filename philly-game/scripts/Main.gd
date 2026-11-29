@@ -1,22 +1,28 @@
 extends Node3D
-## Stage 9: police chase mode.
+## Game root: world streaming, player on foot / in any car, traffic, pedestrians,
+## police and wanted level, missions, navigation, day/night, sound.
 
 enum State { ON_FOOT, IN_CAR }
 
 const ENTER_DISTANCE := 4.5
+const JACK_DISTANCE := 5.0
+const JACK_MAX_SPEED := 7.0   # m/s: you can pull a driver out of a slow-moving car
 const MAX_EXIT_SPEED := 8.0   # m/s
+const MAX_PARKED := 4
 
 var _state := State.ON_FOOT
 var _cam: ChaseCamera
 var _loader: ChunkLoader
 var _hud: Hud
 var _player: Player
-var _car: Car
+var _car: Car                     # current (or last driven) car
+var _cars: Array[Car] = []        # every car the player owns or left parked
 var _graph: RoadGraph
 var _lights: TrafficLights
 var _traffic: TrafficManager
 var _peds: PedestrianManager
 var _mission: MissionManager
+var _police: PoliceManager
 var _daynight: DayNight
 var _navigator: Navigator
 var _sound: SoundManager
@@ -31,10 +37,8 @@ var _last_car_pos := Vector3.ZERO
 
 
 func _ready() -> void:
-	print("[Main] Starting initialization...")
 	_setup_inputs()
 	_setup_environment()
-	print("[Main] Environment setup done")
 	_daynight = DayNight.new()
 	_daynight.name = "DayNight"
 	add_child(_daynight)
@@ -45,26 +49,23 @@ func _ready() -> void:
 
 	_hud = Hud.new()
 	add_child(_hud)
-	print("[Main] HUD created")
 	_cam = ChaseCamera.new()
 	add_child(_cam)
 	_cam.current = true
 
 	_meta = WorldData.load_meta()
-	print("[Main] Meta loaded: %s" % ("empty" if _meta.is_empty() else "has data"))
 	if _meta.is_empty():
-		_hud.set_notice("No map data. Run tools/fetch_osm.py and tools/convert.py (see README).")
+		_hud.set_notice("Немає даних карти. Запустіть tools/fetch_osm.py і tools/convert.py (див. README).")
 		_cam.position = Vector3(0, 30, 0)
-		print("[Main] ERROR: No map data!")
 		return
 	if _meta.get("synthetic", false):
-		_hud.set_notice("SYNTHETIC SAMPLE DATA — not a real map")
-		print("[Main] Using synthetic data")
+		_hud.set_notice("ТЕСТОВА КАРТА — не справжні вулиці")
 
 	_player = Player.new()
-	_car = Car.new()
 	add_child(_player)
+	_car = Car.new()
 	add_child(_car)
+	_register_car(_car)
 	_sound.setup(_car)
 	_loader = ChunkLoader.new()
 	_loader.name = "ChunkLoader"
@@ -86,9 +87,19 @@ func _ready() -> void:
 		_peds.name = "Pedestrians"
 		add_child(_peds)
 		_peds.setup(_graph, _player)
+		_peds.hit.connect(_on_ped_hit)
+		_police = PoliceManager.new()
+		_police.name = "Police"
+		add_child(_police)
+		_police.setup(_graph, _traffic)
+		_police.loader = _loader
+		_police.target = _player
+		_police.busted.connect(_on_busted)
+		_police.evaded.connect(func() -> void: _hud.big_message("ВИ ВІДІРВАЛИСЯ", Color(0.5, 1.0, 0.5), 2.5))
 		_mission = MissionManager.new()
 		_mission.name = "Missions"
 		add_child(_mission)
+		_mission.police = _police
 		_mission.status_changed.connect(_hud.set_mission)
 		_mission.toast.connect(_hud.toast)
 		_mission.money_changed.connect(_hud.set_money)
@@ -102,7 +113,6 @@ func _ready() -> void:
 	_hud.set_destination.connect(set_navigation_destination)
 	_find_spawn()
 	_reset_actors()
-	_cam.exclude = [_player.get_rid(), _car.get_rid()]
 	_hud.interact_pressed.connect(_on_interact)
 	_hud.camera_pressed.connect(_cam.cycle_mode)
 
@@ -147,17 +157,63 @@ func _reset_actors() -> void:
 	_cam.yaw = _spawn_car.basis.get_euler().y
 
 
+# ------------------------------------------------------------------ cars
+func _register_car(car: Car) -> void:
+	_cars.append(car)
+	car.crashed.connect(_on_car_crash.bind(car))
+	if _cars.size() > MAX_PARKED:
+		var far: Car = null
+		var far_d := -1.0
+		for c in _cars:
+			var d := c.global_position.distance_to(car.global_position)
+			if c != car and c != _car and d > far_d:
+				far_d = d
+				far = c
+		if far != null:
+			_cars.erase(far)
+			far.queue_free()
+	_cam.exclude.clear()
+	_cam.exclude.append(_player.get_rid())
+	for c in _cars:
+		_cam.exclude.append(c.get_rid())
+
+
+func _set_current_car(car: Car) -> void:
+	if _car != null and _car != car and is_instance_valid(_car):
+		_car.set_headlights(false)
+	_car = car
+	_daynight.car = car
+	_sound.setup(car)
+	if _traffic != null:
+		_traffic.player_car = car
+
+
+## What the interact button would act on right now: a Car (enter), an NpcCar (carjack) or null.
+func _interact_target() -> Object:
+	var p := _player.global_position
+	var best: Object = null
+	var best_d := ENTER_DISTANCE
+	for c in _cars:
+		var d := c.global_position.distance_to(p)
+		if d < best_d:
+			best_d = d
+			best = c
+	if best == null and _traffic != null:
+		var n := _traffic.nearest_npc(p, JACK_DISTANCE)
+		if n != null and n.speed < JACK_MAX_SPEED:
+			best = n
+	return best
+
+
 func _on_interact() -> void:
 	if _player == null:
 		return
 	if _state == State.ON_FOOT:
-		if _player.global_position.distance_to(_car.global_position) > ENTER_DISTANCE:
-			return
-		_state = State.IN_CAR
-		_player.set_active(false)
-		_car.driven = true
-		_loader.target = _car
-		_cam.set_context(false)
+		var t := _interact_target()
+		if t is Car:
+			_enter(t)
+		elif t is NpcCar:
+			_carjack(t)
 	else:
 		if _car.linear_velocity.length() > MAX_EXIT_SPEED:
 			return
@@ -166,13 +222,70 @@ func _on_interact() -> void:
 		_car.throttle = 0.0
 		_car.brake_in = 0.0
 		_car.steer_in = 0.0
-		_player.global_position = _car.global_position - _car.global_transform.basis.x * 2.4 + Vector3(0, 0.3, 0)
+		_player.global_position = _car.global_position - _car.global_transform.basis.x * (CarModel.width(_car.car_type) * 0.5 + 1.3) + Vector3(0, 0.3, 0)
 		_player.velocity = Vector3.ZERO
 		_player.set_active(true)
 		_loader.target = _player
 		_cam.set_context(true)
 
 
+func _enter(car: Car) -> void:
+	_set_current_car(car)
+	_state = State.IN_CAR
+	_player.set_active(false)
+	car.driven = true
+	_loader.target = car
+	_cam.set_context(false)
+
+
+## Pull the driver out of a traffic car and take it. A crime: +1 star (+2 for a police car).
+func _carjack(npc: NpcCar) -> void:
+	var xf := npc.global_transform
+	xf.origin.y = 0.6
+	var f := npc.forward2()
+	var car := Car.new(npc.car_type, npc.color)
+	car.transform = xf
+	add_child(car)
+	car.linear_velocity = Vector3(f.x, 0.0, f.y) * npc.speed
+	var at := Vector2(xf.origin.x, xf.origin.z)
+	var door := xf.origin - xf.basis.x * (CarModel.width(npc.car_type) * 0.5 + 0.6)
+	var police := npc.is_police()
+	_traffic.remove_npc(npc)
+	_register_car(car)
+	_peds.spawn_fleeing(Vector2(door.x, door.z), Vector2(_player.global_position.x, _player.global_position.z))
+	_peds.scare(at, 16.0)
+	_police.report_crime("carjack", at, 2 if police else 1)
+	_hud.toast("Викрадено: %s" % CarModel.TYPE_NAMES[npc.car_type], 2.0)
+	_enter(car)
+
+
+func _on_car_crash(other: Node, speed: float, car: Car) -> void:
+	if _police == null or car != _car or _state != State.IN_CAR:
+		return
+	if other is PoliceCar or (other is NpcCar and (other as NpcCar).is_police()):
+		_police.report_crime("ram_police", Vector2(car.global_position.x, car.global_position.z))
+
+
+func _on_ped_hit(pos: Vector2, by_player: bool) -> void:
+	_peds.scare(pos, 18.0)
+	if by_player:
+		_police.report_crime("ped", pos)
+
+
+func _on_busted() -> void:
+	var fine := 100 + 150 * _police.stars
+	var taken := _mission.charge(fine) if _mission != null else 0
+	if _mission != null and _mission.state == MissionManager.State.POLICE_CHASE:
+		_mission.busted_flag = true
+	_police.clear()
+	if _state == State.IN_CAR:
+		_car.driven = false
+	_reset_actors()
+	_hud.big_message("ЗААРЕШТОВАНО", Color(1.0, 0.25, 0.2), 3.0)
+	_hud.toast("Штраф: $%d" % taken, 3.5)
+
+
+# ------------------------------------------------------------------ frame
 func _process(delta: float) -> void:
 	if _player == null:
 		return
@@ -186,6 +299,8 @@ func _process(delta: float) -> void:
 		_traffic.player_on_foot = _state == State.ON_FOOT
 	if _peds != null:
 		_peds.reference = _loader.target
+	if _police != null:
+		_hud.stars.set_state(_police.stars, _police.escaping())
 	if Input.is_action_just_pressed("time_skip"):
 		_daynight.advance(3.0)
 	_map_timer -= delta
@@ -194,8 +309,10 @@ func _process(delta: float) -> void:
 		var act: Node3D = _player if _state == State.ON_FOOT else _car
 		var heading := _player.facing() if _state == State.ON_FOOT else _car.heading()
 		var radius := 120.0 + 100.0 * clampf(_car.speed_kmh() / 90.0, 0.0, 1.0) * (1.0 if _state == State.IN_CAR else 0.0)
-		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius,
-			_mission.blips() if _mission != null else [])
+		var blips: Array[Dictionary] = _mission.blips() if _mission != null else []
+		if _police != null:
+			blips.append_array(_police.blips())
+		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius, blips)
 		_hud.set_clock(_daynight.clock_text())
 
 	_hud_timer -= delta
@@ -203,14 +320,14 @@ func _process(delta: float) -> void:
 		return
 	_hud_timer = 0.2
 	var active: Node3D = _player if _state == State.ON_FOOT else _car
-	var near_car := _player.global_position.distance_to(_car.global_position) <= ENTER_DISTANCE
+	var target := _interact_target() if _state == State.ON_FOOT else null
 	var can_exit := _car.linear_velocity.length() <= MAX_EXIT_SPEED
 	_hud.set_context(_state == State.IN_CAR,
-		(_state == State.ON_FOOT and near_car) or (_state == State.IN_CAR and can_exit))
+		(_state == State.ON_FOOT and target != null) or (_state == State.IN_CAR and can_exit),
+		target is NpcCar)
 	var npc_n := _traffic.npc_count() if _traffic != null else 0
-	_hud.update_info("%d FPS  |  chunks %d (+%d)  |  cars %d  |  x %.0f z %.0f" % [
-		Engine.get_frames_per_second(), _loader.loaded_count(), _loader.pending_count(), npc_n,
-		active.global_position.x, active.global_position.z],
+	_hud.update_info("%d FPS  |  машин %d  |  x %.0f z %.0f" % [
+		Engine.get_frames_per_second(), npc_n, active.global_position.x, active.global_position.z],
 		_loader.street_at(active.global_position), _car.speed_kmh())
 
 	if _navigator != null and _state == State.IN_CAR:
@@ -223,10 +340,23 @@ func _physics_process(delta: float) -> void:
 	if _player == null:
 		return
 	var move := _hud.get_move()
+	var a: Node3D = _player if _state == State.ON_FOOT else _car
 	if _mission != null:
-		var a: Node3D = _player if _state == State.ON_FOOT else _car
 		_mission.actor_pos = Vector2(a.global_position.x, a.global_position.z)
 		_mission.in_car = _state == State.IN_CAR
+	if _police != null:
+		_police.target = a
+		_police.target_on_foot = _state == State.ON_FOOT
+		var obstacles: Array[Node3D] = []
+		obstacles.append_array(_cars)
+		obstacles.append_array(_police.cops)
+		_traffic.obstacles = obstacles
+		var danger: Array[Dictionary] = []
+		if _state == State.IN_CAR:
+			danger.append({"node": _car, "by_player": true})
+		for c in _police.cops:
+			danger.append({"node": c, "by_player": false})
+		_peds.danger = danger
 	if _state == State.ON_FOOT:
 		_player.move_input = move
 		_player.cam_yaw = _cam.yaw
@@ -246,7 +376,7 @@ func _physics_process(delta: float) -> void:
 		if _navigator != null:
 			var dist := _last_car_pos.distance_to(_car.global_position)
 			if _navigator.advance(dist):
-				_hud.toast("Destination reached!", 2.0)
+				_hud.toast("Ви на місці!", 2.0)
 				_navigator = Navigator.new(_graph)
 			_last_car_pos = _car.global_position
 
@@ -276,10 +406,10 @@ func set_navigation_destination(world_pos: Vector2) -> void:
 		return
 	var dest := Vector3(world_pos.x, _car.global_position.y, world_pos.y)
 	if _navigator.plan_to(_car.global_position, dest):
-		_hud.toast("Route set: %.0f m" % _navigator.distance_remaining(), 2.0)
+		_hud.toast("Маршрут: %.0f м" % _navigator.distance_remaining(), 2.0)
 		_last_car_pos = _car.global_position
 	else:
-		_hud.toast("No route found", 2.0)
+		_hud.toast("Маршрут не знайдено", 2.0)
 
 
 func _setup_inputs() -> void:

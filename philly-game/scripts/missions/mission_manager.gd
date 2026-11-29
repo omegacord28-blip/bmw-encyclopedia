@@ -1,10 +1,8 @@
 class_name MissionManager
 extends Node3D
-## Two mission types, both generated on the road graph:
-##  * Delivery (yellow): enter the marker to pick up the package, bring it to the
-##    green marker before the timer runs out. Works on foot or by car.
-##  * Race (blue): needs the car. Pass 5 checkpoints in order before time runs out.
-## Time limits come from real driving distances (Dijkstra over one-way roads).
+## Missions generated on the road graph: delivery (yellow), race (blue), taxi
+## (orange), multi-stop delivery (brown) and escape (red: you get 3 stars and must
+## lose the police). Time limits come from real driving distances (Dijkstra).
 
 signal status_changed(text: String)
 signal toast(text: String)
@@ -41,8 +39,8 @@ var cp_index := 0
 var multi_stops: Array[int] = []
 var multi_visited: Array[bool] = []
 var passenger_in_car := false
-var police_pos := Vector2.ZERO
-var police_cooldown := 0.0
+var police: PoliceManager
+var busted_flag := false
 var time_left := 0.0
 var elapsed := 0.0
 var status := ""
@@ -93,8 +91,6 @@ func blips() -> Array[Dictionary]:
 		for i in multi_stops.size():
 			var col := Color(0.5, 1.0, 0.5) if multi_visited[i] else COL_MULTI
 			out.append({"pos": pos_of(multi_stops[i]), "color": col})
-	elif state == State.POLICE_CHASE:
-		out.append({"pos": police_pos, "color": COL_POLICE})
 	return out
 
 
@@ -114,83 +110,73 @@ func _physics_process(delta: float) -> void:
 					_start_race()
 				elif _hint_cd <= 0.0:
 					_hint_cd = 4.0
-					toast.emit("Get in a car to start the race")
+					toast.emit("Сядьте в машину, щоб почати гонку")
 			elif offer_taxi >= 0 and actor_pos.distance_to(pos_of(offer_taxi)) < OFFER_RADIUS:
 				if in_car:
 					_start_taxi()
 				elif _hint_cd <= 0.0:
 					_hint_cd = 4.0
-					toast.emit("Get in a car to pick up the passenger")
+					toast.emit("Сядьте в машину, щоб забрати пасажира")
 			elif offer_multi >= 0 and actor_pos.distance_to(pos_of(offer_multi)) < OFFER_RADIUS:
 				if in_car:
 					_start_multi_delivery()
 				elif _hint_cd <= 0.0:
 					_hint_cd = 4.0
-					toast.emit("Get in a car for multi-stop delivery")
+					toast.emit("Сядьте в машину для доставки")
 			elif offer_police >= 0 and actor_pos.distance_to(pos_of(offer_police)) < OFFER_RADIUS:
 				if in_car:
 					_start_police_chase()
 				elif _hint_cd <= 0.0:
 					_hint_cd = 4.0
-					toast.emit("Get in a car to start the chase")
+					toast.emit("Сядьте в машину, щоб почати втечу")
 		State.DELIVERY:
 			time_left -= delta
 			if actor_pos.distance_to(pos_of(drop_node)) < DROP_RADIUS:
-				_finish(true, 150 + int(time_left * 2.0), "Delivered!")
+				_finish(true, 150 + int(time_left * 2.0), "Доставлено!")
 			elif time_left <= 0.0:
-				_finish(false, 0, "Too late - delivery failed")
+				_finish(false, 0, "Запізно — доставку провалено")
 		State.RACE:
 			time_left -= delta
 			elapsed += delta
 			if not in_car:
-				_finish(false, 0, "You left the car - race over")
+				_finish(false, 0, "Ви вийшли з машини — гонку завершено")
 			elif actor_pos.distance_to(pos_of(checkpoints[cp_index])) < CHECKPOINT_RADIUS:
 				cp_index += 1
 				if cp_index >= checkpoints.size():
-					_finish(true, 300 + int(time_left * 5.0), "Race finished in %s!" % _fmt(elapsed))
+					_finish(true, 300 + int(time_left * 5.0), "Гонку пройдено за %s!" % _fmt(elapsed))
 				else:
-					toast.emit("Checkpoint %d/%d" % [cp_index, checkpoints.size()])
+					toast.emit("Контрольна точка %d/%d" % [cp_index, checkpoints.size()])
 			elif time_left <= 0.0:
-				_finish(false, 0, "Out of time - race failed")
+				_finish(false, 0, "Час вийшов — гонку провалено")
 		State.TAXI:
 			time_left -= delta
 			if not in_car:
-				_finish(false, 0, "You left the car with the passenger!")
+				_finish(false, 0, "Ви покинули пасажира!")
 			elif passenger_in_car and actor_pos.distance_to(pos_of(drop_node)) < DROP_RADIUS:
-				_finish(true, 200 + int(time_left * 2.0), "Passenger delivered!")
+				_finish(true, 200 + int(time_left * 2.0), "Пасажира доставлено!")
 			elif time_left <= 0.0:
-				_finish(false, 0, "Too late - taxi failed")
+				_finish(false, 0, "Запізно — пасажир пішов")
 		State.MULTI_DELIVERY:
 			time_left -= delta
 			if not in_car:
-				_finish(false, 0, "You left the car with cargo!")
+				_finish(false, 0, "Ви покинули машину з вантажем!")
 			else:
 				for i in multi_stops.size():
 					if not multi_visited[i] and actor_pos.distance_to(pos_of(multi_stops[i])) < DROP_RADIUS:
 						multi_visited[i] = true
-						toast.emit("Delivered to stop %d/%d" % [i + 1, multi_stops.size()])
+						toast.emit("Доставлено на точку %d/%d" % [i + 1, multi_stops.size()])
 				if multi_visited.all(func(v: bool) -> bool: return v):
-					_finish(true, 250 + int(time_left * 2.0), "All deliveries done!")
+					_finish(true, 250 + int(time_left * 2.0), "Усі доставки виконано!")
 				elif time_left <= 0.0:
-					_finish(false, 0, "Out of time - delivery failed")
+					_finish(false, 0, "Час вийшов — доставку провалено")
 		State.POLICE_CHASE:
 			time_left -= delta
-			police_cooldown -= delta
-			if not in_car:
-				_finish(false, 0, "You abandoned the car - caught!")
-			else:
-				var dist_to_police := actor_pos.distance_to(police_pos)
-				if dist_to_police < 30.0:
-					_finish(false, 0, "Caught by police!")
-				elif dist_to_police > 400.0:
-					police_cooldown = 999.0
-				if police_cooldown > 30.0 and dist_to_police > 400.0:
-					_finish(true, 500 + int(time_left * 3.0), "Escaped!")
-				elif time_left <= 0.0:
-					_finish(false, 0, "Police surrounded you!")
-			if police_cooldown <= 0.0:
-				var target := actor_pos
-				police_pos = police_pos.lerp(target, 0.08)
+			if busted_flag:
+				_finish(false, 0, "Вас затримали — втечу провалено")
+			elif police == null or police.stars == 0:
+				_finish(true, 500 + int(time_left * 3.0), "Ви втекли від поліції!")
+			elif time_left <= 0.0:
+				_finish(false, 0, "Час вийшов — поліція вас оточила")
 	_sync_markers()
 	_status_timer -= delta
 	if _status_timer <= 0.0:
@@ -253,7 +239,7 @@ func _start_delivery() -> void:
 	state = State.DELIVERY
 	offer_delivery = -1
 	offer_race = -1
-	toast.emit("Package picked up! Deliver it in %s" % _fmt(time_left))
+	toast.emit("Посилку взято! Доставте за %s" % _fmt(time_left))
 
 
 func _start_race() -> void:
@@ -278,7 +264,7 @@ func _start_race() -> void:
 		cps.append(nxt)
 		cur = nxt
 	if cps.size() < 3:
-		toast.emit("No race route found here")
+		toast.emit("Тут немає маршруту для гонки")
 		offer_race = -1
 		_cooldown = 1.0
 		return
@@ -289,7 +275,7 @@ func _start_race() -> void:
 	state = State.RACE
 	offer_delivery = -1
 	offer_race = -1
-	toast.emit("GO! %d checkpoints, %s" % [cps.size(), _fmt(time_left)])
+	toast.emit("СТАРТ! %d точок, %s" % [cps.size(), _fmt(time_left)])
 
 
 func _start_taxi() -> void:
@@ -311,7 +297,7 @@ func _start_taxi() -> void:
 	state = State.TAXI
 	offer_taxi = -1
 	offer_multi = -1
-	toast.emit("Passenger in car! Take them to the destination in %s" % _fmt(time_left))
+	toast.emit("Пасажир у машині! Довезіть за %s" % _fmt(time_left))
 
 
 func _start_multi_delivery() -> void:
@@ -339,7 +325,7 @@ func _start_multi_delivery() -> void:
 		total_route += dist[nxt]
 
 	if multi_stops.size() < 3:
-		toast.emit("Not enough delivery routes here")
+		toast.emit("Тут замало маршрутів для доставки")
 		offer_multi = -1
 		_cooldown = 1.0
 		return
@@ -348,20 +334,30 @@ func _start_multi_delivery() -> void:
 	state = State.MULTI_DELIVERY
 	offer_delivery = -1
 	offer_multi = -1
-	toast.emit("Multi-stop delivery! %d stops in %s" % [multi_stops.size(), _fmt(time_left)])
+	toast.emit("Доставка на %d точок за %s" % [multi_stops.size(), _fmt(time_left)])
 
 
 func _start_police_chase() -> void:
-	police_pos = actor_pos + Vector2(100, 100)
-	time_left = 120.0
-	police_cooldown = 0.0
+	time_left = 180.0
+	busted_flag = false
+	if police != null:
+		police.set_stars(maxi(police.stars, 3))
 	state = State.POLICE_CHASE
 	offer_delivery = -1
 	offer_race = -1
 	offer_taxi = -1
 	offer_multi = -1
 	offer_police = -1
-	toast.emit("POLICE CHASE! Escape in %s" % _fmt(time_left))
+	toast.emit("ВТЕЧА! Відірвіться від поліції за %s" % _fmt(time_left))
+
+
+## Takes up to `amount` dollars (fines). Returns what was actually taken.
+func charge(amount: int) -> int:
+	var taken := mini(amount, money)
+	money -= taken
+	money_changed.emit(money)
+	SaveData.write(money, best_race)
+	return taken
 
 
 func _finish(success: bool, reward: int, message: String) -> void:
@@ -369,7 +365,7 @@ func _finish(success: bool, reward: int, message: String) -> void:
 		money += reward
 		if state == State.RACE and (best_race <= 0.0 or elapsed < best_race):
 			if best_race > 0.0:
-				message += " NEW BEST!"
+				message += " НОВИЙ РЕКОРД!"
 			best_race = elapsed
 		message += "  +$%d" % reward
 		money_changed.emit(money)
@@ -382,7 +378,7 @@ func _finish(success: bool, reward: int, message: String) -> void:
 	multi_stops.clear()
 	multi_visited.clear()
 	passenger_in_car = false
-	police_pos = Vector2.ZERO
+	busted_flag = false
 	_cooldown = 2.5
 
 
@@ -390,20 +386,18 @@ func _finish(success: bool, reward: int, message: String) -> void:
 func _status_text() -> String:
 	match state:
 		State.DELIVERY:
-			return "DELIVERY  %d m  %s" % [int(actor_pos.distance_to(pos_of(drop_node))), _fmt(time_left)]
+			return "ДОСТАВКА  %d м  %s" % [int(actor_pos.distance_to(pos_of(drop_node))), _fmt(time_left)]
 		State.RACE:
-			return "RACE  checkpoint %d/%d  %s" % [cp_index + 1, checkpoints.size(), _fmt(time_left)]
+			return "ГОНКА  точка %d/%d  %s" % [cp_index + 1, checkpoints.size(), _fmt(time_left)]
 		State.TAXI:
-			return "TAXI  %d m  %s" % [int(actor_pos.distance_to(pos_of(drop_node))), _fmt(time_left)]
+			return "ТАКСІ  %d м  %s" % [int(actor_pos.distance_to(pos_of(drop_node))), _fmt(time_left)]
 		State.MULTI_DELIVERY:
 			var done := multi_visited.count(true)
-			return "MULTI  %d/%d stops  %s" % [done, multi_stops.size(), _fmt(time_left)]
+			return "ДОСТАВКА  %d/%d точок  %s" % [done, multi_stops.size(), _fmt(time_left)]
 		State.POLICE_CHASE:
-			var dist_to_police := actor_pos.distance_to(police_pos)
-			var evasion := maxf(0.0, dist_to_police - 400.0)
-			return "POLICE CHASE  Escape: %.0f m  Time: %s" % [evasion, _fmt(time_left)]
-	var best := "" if best_race <= 0.0 else "   best race %s" % _fmt(best_race)
-	return "Yellow: delivery  Taxi: pickup  Multi: stops  Red: chase  Blue: race" + best
+			return "ВТЕЧА  відірвіться від поліції  %s" % _fmt(time_left)
+	var best := "" if best_race <= 0.0 else "   рекорд гонки %s" % _fmt(best_race)
+	return "Жовтий: доставка  Синій: гонка  Помаранчевий: таксі  Червоний: втеча" + best
 
 
 static func _fmt(seconds: float) -> String:
@@ -415,15 +409,15 @@ func _sync_markers() -> void:
 	var want := {}
 	if state == State.IDLE:
 		if offer_delivery >= 0:
-			want["offer_d"] = [pos_of(offer_delivery), COL_DELIVERY, "D", OFFER_RADIUS]
+			want["offer_d"] = [pos_of(offer_delivery), COL_DELIVERY, "Д", OFFER_RADIUS]
 		if offer_race >= 0:
-			want["offer_r"] = [pos_of(offer_race), COL_RACE, "R", OFFER_RADIUS]
+			want["offer_r"] = [pos_of(offer_race), COL_RACE, "Г", OFFER_RADIUS]
 		if offer_taxi >= 0:
-			want["offer_t"] = [pos_of(offer_taxi), COL_TAXI, "T", OFFER_RADIUS]
+			want["offer_t"] = [pos_of(offer_taxi), COL_TAXI, "Т", OFFER_RADIUS]
 		if offer_multi >= 0:
-			want["offer_m"] = [pos_of(offer_multi), COL_MULTI, "M", OFFER_RADIUS]
+			want["offer_m"] = [pos_of(offer_multi), COL_MULTI, "М", OFFER_RADIUS]
 		if offer_police >= 0:
-			want["offer_p"] = [pos_of(offer_police), COL_POLICE, "P", OFFER_RADIUS]
+			want["offer_p"] = [pos_of(offer_police), COL_POLICE, "В", OFFER_RADIUS]
 	elif state == State.DELIVERY:
 		want["drop"] = [pos_of(drop_node), COL_DROP, "▼", DROP_RADIUS]
 	elif state == State.RACE:
@@ -431,13 +425,11 @@ func _sync_markers() -> void:
 		if cp_index + 1 < checkpoints.size():
 			want["cp1"] = [pos_of(checkpoints[cp_index + 1]), COL_CP.darkened(0.45), str(cp_index + 2), CHECKPOINT_RADIUS * 0.6]
 	elif state == State.TAXI:
-		want["drop"] = [pos_of(drop_node), COL_DROP, "🚕", DROP_RADIUS]
+		want["drop"] = [pos_of(drop_node), COL_DROP, "Т", DROP_RADIUS]
 	elif state == State.MULTI_DELIVERY:
 		for i in multi_stops.size():
 			var sym := "✓" if multi_visited[i] else str(i + 1)
 			want["multi_%d" % i] = [pos_of(multi_stops[i]), COL_MULTI if not multi_visited[i] else Color(0.5, 1.0, 0.5), sym, DROP_RADIUS * 0.8]
-	elif state == State.POLICE_CHASE:
-		want["police"] = [police_pos, COL_POLICE, "🚔", CHECKPOINT_RADIUS * 1.2]
 	for key: String in _markers.keys():
 		var w: Variant = want.get(key)
 		var m: MissionMarker = _markers[key]

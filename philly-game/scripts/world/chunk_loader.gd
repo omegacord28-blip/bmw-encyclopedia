@@ -50,6 +50,11 @@ func _process(delta: float) -> void:
 
 
 ## Builds the chunk under `pos` right now (so physics bodies never fall through).
+## True when the ground under `pos` has collision (its chunk is built).
+func has_ground(pos: Vector3) -> bool:
+	return _loaded.has(chunk_of(pos))
+
+
 func ensure_loaded_at(pos: Vector3) -> void:
 	var key := chunk_of(pos)
 	if _available.has(key) and not _loaded.has(key):
