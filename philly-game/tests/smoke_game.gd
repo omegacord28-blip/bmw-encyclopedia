@@ -205,6 +205,8 @@ func _initialize() -> void:
 	var tgt: Object = main._interact_target()
 	_expect(tgt != car, "a wrecked car cannot be entered")
 	await _real_world_checks(main)
+	await _gps_checks(main)
+	await _city_life_checks(main)
 	_finish()
 
 
@@ -252,11 +254,11 @@ func _real_world_checks(main: Node) -> void:
 		for child in (loader._loaded[key]["node"] as Node3D).get_children():
 			if child is MultiMeshInstance3D and checked == 0:
 				var mm: MultiMesh = (child as MultiMeshInstance3D).multimesh
-				var t := mm.get_instance_transform(0)
+				var buf := mm.buffer       # (get_instance_transform reads zeros with the dummy renderer)
 				var half := loader.chunk_size * 0.5 + 1.0
-				var ok := absf(t.origin.x) < half and absf(t.origin.z) < half and t.basis.y.length() > 0.4 \
-					and t.basis.y.length() < 2.0 and absf(t.basis.y.x) < 0.01
-				_expect(ok, "tree transforms decode correctly (%d trees, scale %.2f)" % [mm.instance_count, t.basis.y.length()])
+				var ok := buf.size() == mm.instance_count * 16 and absf(buf[3]) < half and absf(buf[11]) < half \
+					and buf[5] > 0.4 and buf[5] < 2.0 and absf(buf[3]) + absf(buf[11]) > 0.01 and buf[15] == 1.0
+				_expect(ok, "tree instance data is sane (%d trees, scale %.2f, at %.0f / %.0f m)" % [mm.instance_count, buf[5], buf[3], buf[11]])
 				checked += 1
 	_expect(checked > 0, "chunks near the player contain trees")
 
@@ -353,6 +355,148 @@ func _real_world_checks(main: Node) -> void:
 	WorldMaterials.set_night(1.0)
 	_expect(WorldMaterials.get_mat("w0").emission_energy_multiplier > 1.0, "windows glow at night")
 	WorldMaterials.set_night(0.0)
+	main.set_physics_process(true)
+
+
+func _city_life_checks(main: Node) -> void:
+	var loader: ChunkLoader = main._loader
+	var hero: Player = main._player
+	main.set_physics_process(false)
+	hero.set_active(true)
+	main._state = 0
+	# parked cars: a parking lot with cars; one of them is solid
+	var lot := Vector3(130.0, 1.0, 735.0)
+	hero.global_position = lot
+	loader.load_around_now(1)
+	await _frames(5)
+	var cars := 0
+	var sample := Vector3.ZERO
+	for key: Vector2i in loader._loaded:
+		for child in (loader._loaded[key]["node"] as Node3D).get_children():
+			if child.name == "ParkedCars":
+				var mm: MultiMesh = (child as MultiMeshInstance3D).multimesh
+				cars += mm.instance_count
+				if sample == Vector3.ZERO:
+					var buf := mm.buffer
+					sample = (child as Node3D).global_position + Vector3(buf[3], buf[7], buf[11])
+	_expect(cars > 20, "parked cars stand in the parking lots (%d near the lot)" % cars)
+	if sample != Vector3.ZERO:
+		var hit := hero.get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(sample + Vector3(0, 6, 0), sample + Vector3(0, -3, 0), 1))
+		_expect(not hit.is_empty() and hit["position"].y > 1.0, "a parked car is solid (top at %.2f m)" % (hit["position"].y if not hit.is_empty() else -1.0))
+	# name tags over real places
+	var places: Array = WorldData.load_places()
+	var near: Dictionary = places[0]
+	for p: Dictionary in places:
+		if Vector2(p["x"], p["z"]).distance_to(Vector2(-37, 6)) < Vector2(near["x"], near["z"]).distance_to(Vector2(-37, 6)):
+			near = p
+	hero.global_position = Vector3(float(near["x"]) + 8.0, 1.0, float(near["z"]) + 8.0)
+	loader.ensure_loaded_at(hero.global_position)
+	main._places_mgr.reference = hero
+	main._places_mgr._timer = 0.0
+	await _frames(40)
+	var tags := 0
+	for child in main._places_mgr.get_children():
+		if child is Label3D and (child as Label3D).text.begins_with(String(near["n"])):
+			tags += 1
+	_expect(tags >= 1, "the name tag of «%s» floats over it" % near["n"])
+	# missions use real places
+	var m: MissionManager = main._mission
+	_expect(m.places.size() > 200, "missions know %d real places" % m.places.size())
+	var named := 0
+	for i in 8:
+		m._generate_offers()
+		if m.name_of(m.offer_delivery) != "":
+			named += 1
+	_expect(named >= 6, "delivery pickups are real shops and restaurants (%d of 8)" % named)
+	m.actor_pos = m.pos_of(m.offer_delivery)
+	m.in_car = true
+	var pickup := m.name_of(m.offer_delivery)
+	m._physics_process(0.1)
+	_expect(m.state == MissionManager.State.DELIVERY and m.drop_name != "" and pickup in m._status_text() + m.pickup_name,
+		"delivery from «%s» to «%s»" % [m.pickup_name, m.drop_name])
+	m._finish(false, 0, "test")
+	main.set_physics_process(true)
+
+
+func _point_on_path(nav: Navigator, s: float) -> Vector2:
+	for i in nav.path.size() - 1:
+		if nav.cum[i + 1] >= s:
+			var seg := nav.cum[i + 1] - nav.cum[i]
+			return nav.path[i].lerp(nav.path[i + 1], 0.0 if seg < 0.01 else (s - nav.cum[i]) / seg)
+	return nav.path[nav.path.size() - 1]
+
+
+func _gps_checks(main: Node) -> void:
+	var nav: Navigator = main._navigator
+	var g: RoadGraph = main._graph
+	var hero: Player = main._player
+	var from := Vector2(-40.0, 4.0)
+	var places := WorldData.load_places()
+	_expect(places.size() > 300, "named places are loaded (%d real places)" % places.size())
+	var goal := Vector2.ZERO
+	var goal_name := ""
+	for p: Dictionary in places:
+		var d := Vector2(p["x"], p["z"]).distance_to(from)
+		if d > 1000.0 and d < 4000.0 and p["k"] in ["restaurant", "fast_food", "cafe"]:
+			goal = Vector2(p["x"], p["z"])
+			goal_name = p["n"]
+			break
+	_expect(goal_name != "", "a real eatery 1-4 km away: %s" % goal_name)
+	_expect(nav.plan_from(from, goal), "GPS finds a route to %s" % goal_name)
+	var straight := from.distance_to(goal)
+	_expect(nav.length() >= straight * 0.98 and nav.length() < straight * 3.0, "route length is plausible (%.0f m for %.0f m as the crow flies)" % [nav.length(), straight])
+	_expect(nav.turns.size() >= 1 and nav.guidance()["next_turn"] != "", "turn instructions: %s in %d m" % [nav.guidance()["next_turn"], int(nav.guidance()["distance_to_turn"])])
+	var ahead := nav.route_ahead(300.0)
+	_expect(ahead.size() >= 2 and ahead[0].distance_to(from) < 5.0, "the route ahead starts at the player (%d points)" % ahead.size())
+	var one_way_ok := true
+	var steps := g.route(g.nearest_node(from), g.nearest_node(goal))
+	for st in steps:
+		if g.edges[st.x].oneway and st.y < 0:
+			one_way_ok = false
+	_expect(one_way_ok and not steps.is_empty(), "the route respects one-way streets (%d road pieces)" % steps.size())
+	var result := ""
+	var s := 0.0
+	var last_progress := 0.0
+	var monotonic := true
+	while s < nav.length() and result == "":
+		result = nav.update(_point_on_path(nav, s), 0.1)
+		if nav.progress + 2.0 < last_progress:
+			monotonic = false
+		last_progress = nav.progress
+		s += 12.0
+	if result == "":
+		result = nav.update(goal, 0.1)
+	_expect(monotonic and result == "arrived", "driving along the route ends with arrival (%s, %.0f m left)" % [result, nav.distance_remaining()])
+	nav.plan_from(from, goal)
+	var off := ""
+	for i in 60:
+		off = nav.update(_point_on_path(nav, 200.0) + Vector2(150.0, 150.0), 0.1)
+		if off == "off":
+			break
+	_expect(off == "off", "leaving the route asks for a new one")
+	_expect(nav.plan_from(_point_on_path(nav, 200.0) + Vector2(150.0, 150.0), goal), "...and a new route is found")
+
+	# the full-screen map: pauses the game, a tap sets a waypoint, close resumes
+	main._cancel_route()
+	hero.global_position = Vector3(from.x, 1.0, from.y)
+	main._state = 0
+	main._open_map()
+	_expect(main.get_tree().paused and main._hud.map.visible, "map opens and pauses the game")
+	var map: MapScreen = main._hud.map
+	map.size = Vector2(1280, 720)
+	var place_pos := Vector2(places[0]["x"], places[0]["z"])
+	map.center = place_pos
+	map.scale_ = 1.0
+	map._tap(map._world_to_screen(place_pos) + Vector2(3, 2))
+	await physics_frame
+	_expect(main._navigator.active and map.has_dest and map.dest_label.contains(String(places[0]["n"])), "tapping a place on the map sets the waypoint (%s)" % map.dest_label)
+	map._zoom(2.0, Vector2(640, 360))
+	_expect(map.scale_ > 1.5, "map zoom works")
+	map.close()
+	await physics_frame
+	_expect(not main.get_tree().paused, "closing the map resumes the game")
+	main._cancel_route()
 	main.set_physics_process(true)
 
 

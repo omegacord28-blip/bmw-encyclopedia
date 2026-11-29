@@ -10,6 +10,7 @@ and the files are exported to the APK as raw bytes):
     streets.osmc                named street polylines (minimap, signposts)
     graph.osmc                  road graph for NPC traffic (nodes: id,x,z,signal group,stop; edges)
     services.osmc               usable places: [{k: fuel|car_repair|pharmacy|hospital|clinic|police, n, x, z}]
+    places.osmc                 every named place: [{k, n, x, z, t (shop type)}]
     chunks/c_<cx>_<cz>.osmc     one file per 250x250 m chunk: b buildings, r roads (with sidewalk spans
                                 sp/sn), a areas, wl streams/rivers, tr trees, rl rails, sg/st/cr signals,
                                 stop signs, crossings, poi places
@@ -592,7 +593,7 @@ def convert(raw, bbox_arg=None, decor_trees=True):
                 cx, cz = centroid(ring)
                 chunks[chunk_of(cx, cz)]["poi"].append(
                     {"k": poi_kind(am, shop), "n": tg.get("name", ""),
-                     "x": round(cx, 2), "z": round(cz, 2)})
+                     "x": round(cx, 2), "z": round(cz, 2), **({"t": shop} if shop else {})})
                 stats["pois"] += 1
 
     # --- pass 3: nodes (signals, stops, crossings, trees, POI points)
@@ -620,7 +621,8 @@ def convert(raw, bbox_arg=None, decor_trees=True):
         am, shop = tg.get("amenity"), tg.get("shop")
         if am in POI_AMENITY or shop:
             chunks[chunk_of(x, z)]["poi"].append(
-                {"k": poi_kind(am, shop), "n": tg.get("name", ""), "x": x, "z": z})
+                {"k": poi_kind(am, shop), "n": tg.get("name", ""), "x": x, "z": z,
+                 **({"t": shop} if shop else {})})
             stats["pois"] += 1
 
     # signals within 35 m belong to one intersection ("group") -> one shared light cycle
@@ -717,6 +719,15 @@ def write_world(out_dir, meta, chunks, streets, graph):
     dump(os.path.join(out_dir, "graph" + EXT), graph)
     services = [p for data in chunks.values() for p in data["poi"] if p["k"] in SERVICE_KINDS]
     dump(os.path.join(out_dir, "services" + EXT), sorted(services, key=lambda p: (p["k"], p["x"], p["z"])))
+    # every named place (restaurants, shops, banks, schools, churches...) for the map, labels and missions
+    seen, places = set(), []
+    for data in chunks.values():
+        for p in data["poi"]:
+            key = (p["n"], round(p["x"] / 20), round(p["z"] / 20))
+            if p["n"] and key not in seen:
+                seen.add(key)
+                places.append(p)
+    dump(os.path.join(out_dir, "places" + EXT), sorted(places, key=lambda p: (p["k"], p["n"], p["x"], p["z"])))
     dump(os.path.join(out_dir, "meta" + EXT), meta)
 
 

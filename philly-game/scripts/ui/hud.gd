@@ -8,7 +8,7 @@ signal camera_pressed
 signal time_pressed
 signal quality_pressed
 
-signal set_destination(world_pos: Vector2)
+signal map_pressed
 
 var move_stick := VirtualJoystick.new()
 var look_stick := VirtualJoystick.new()
@@ -18,6 +18,8 @@ var interact_btn := TouchButton.new("Сісти", 58.0)
 var cam_btn := TouchButton.new("Камера", 46.0)
 var time_btn := TouchButton.new("+3 год", 40.0)
 var quality_btn := TouchButton.new("Графіка", 46.0)
+var map_btn := TouchButton.new("Карта", 46.0)
+var map := MapScreen.new()
 var minimap := Minimap.new()
 var stars := StarsDisplay.new()
 var bars := HealthBars.new()
@@ -45,8 +47,9 @@ func _ready() -> void:
 	_flash.color = Color(0.85, 0.0, 0.0, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash)
-	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn, quality_btn, _attrib,
-			minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits]:
+	process_mode = Node.PROCESS_MODE_ALWAYS       # the map screen runs while the game is paused
+	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn, quality_btn, map_btn, _attrib,
+			minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits, map]:
 		add_child(c)
 	_style(_info, 22, 6)
 	_style(_street, 34, 8)
@@ -79,7 +82,8 @@ func _ready() -> void:
 	_style(_attrib, 15, 4)
 	_attrib.modulate = Color(1, 1, 1, 0.75)
 	_attrib.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	minimap.clicked.connect(_on_minimap_click)
+	minimap.clicked.connect(func(_p: Vector2) -> void: map_pressed.emit())
+	map_btn.tapped.connect(func() -> void: map_pressed.emit())
 
 	get_viewport().size_changed.connect(_layout)
 	set_context(false, false)
@@ -106,6 +110,9 @@ func _layout() -> void:
 	_place(cam_btn, Vector2(s.x - 70, 135))
 	_place(time_btn, Vector2(s.x - 70, 232))
 	_place(quality_btn, Vector2(s.x - 170, 232))
+	_place(map_btn, Vector2(s.x - 170, 135))
+	map.position = Vector2.ZERO
+	map.size = s
 	_attrib.position = Vector2(s.x * 0.5 - 150, s.y - 26)
 	minimap.position = Vector2(14, 104)
 	_clock.position = Vector2(s.x * 0.5 - 40, 56)
@@ -209,9 +216,10 @@ func get_brake() -> float:
 	return maxf(Input.get_action_strength("move_back"), 1.0 if brake_btn.held else 0.0)
 
 
-func set_navigation(turn_text: String, distance: int) -> void:
-	_navigation.text = "%s\n%d м" % [turn_text, distance]
-
-
-func _on_minimap_click(world_pos: Vector2) -> void:
-	set_destination.emit(world_pos)
+## GPS line: next turn, metres to it, metres to the destination. Empty text hides it.
+func set_navigation(turn_text: String, distance: int, total: int = -1) -> void:
+	if turn_text == "":
+		_navigation.text = ""
+		return
+	var tail := "" if total < 0 else ("  ·  до цілі %s" % (("%.1f км" % (total / 1000.0)) if total >= 1000 else ("%d м" % total)))
+	_navigation.text = "%s\n%d м%s" % [turn_text, distance, tail]

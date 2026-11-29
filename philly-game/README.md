@@ -19,7 +19,8 @@ No third-party game names, logos or assets.
 | 9 | Police chase mission | done |
 | 10 | Carjacking, wanted level with AI police, animated pedestrians, car types, Ukrainian UI | done |
 | 11 | Car damage / fire / explosions, player health and death, repair shops (respray), pharmacies, hospitals | done |
-| 12 | **Real map**: the OSM extract of Northeast Philadelphia (ZIP 19115 / 19116 / Southampton), textured 3D world, curbs, trees, water, night lighting, threaded streaming, quality presets | **done (this commit)** |
+| 12 | **Real map**: the OSM extract of Northeast Philadelphia (ZIP 19115 / 19116 / Southampton), textured 3D world, curbs, trees, water, night lighting, threaded streaming, quality presets | done |
+| 13 | City life: full-screen map + GPS (route line, turn instructions, rerouting), real named places (tags, missions), parked cars in lots | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -55,7 +56,7 @@ crossings, POIs. Building height = `height` → `building:levels × 3.2 m` → 7
    C change camera (near / far / first-person-hood), hold right mouse to orbit.
    Touch: left stick moves (steers in the car), right stick orbits the camera on foot,
    GAS / BRAKE buttons in the car, Enter/Exit button appears next to the car, Cam button,
-   *Графіка* cycles the quality preset.
+   *Графіка* cycles the quality preset, *Карта* (or M, or a tap on the minimap) opens the map.
    You start next to a car on a main road; walk up to it (< 4.5 m) and press Enter.
 3. Android: install the Android export template + SDK, set the keystore in
    *Project → Export → Android*, export. `.osmc` files are included by
@@ -221,6 +222,31 @@ those off), street lamps every ~40 m on sidewalks, window lights at night.
 
 Not done: terrain elevation (the extract has none, everything is flat), bridges and overpasses at a different
 height (they cross flat), building courtyards (holes), interiors, photo textures (all textures are generated).
+
+## Map, GPS, real places, parked cars (stage 13)
+
+- **Map screen** (`MapScreen`, button *Карта* / key M / tap the minimap): the game pauses; one finger pans, two
+  fingers zoom (also +/- and the wheel), north is up, all 3 200 named streets, mission and service markers, your
+  arrow. A tap puts a waypoint; tapping near a named place snaps to it and names it. Filters: Усе / Їжа / Магазини /
+  Авто / Медицина / Інше. Place names appear when zoomed in.
+- **GPS** (`Navigator`): A* over the road graph (`RoadGraph.route`, one-way streets respected) from where you
+  stand, on foot or by car. The route is a polyline: progress follows your real position (snapped to the line),
+  turn instructions in Ukrainian ("праворуч на Philmont Avenue, 62 м · до цілі 1,4 км"), a glowing ribbon painted on
+  the road (`RouteLine`), the route on the minimap, automatic reroute after 2.5 s off the line, arrival message.
+- **Real places**: `places.osmc` (498 named OSM places: restaurants, fast food, cafes, shops, banks, schools,
+  churches, fuel, clinics...). `PlacesManager` floats the name and type over the 7 nearest ones within 60 m.
+- **Missions** use them: deliveries start at a real restaurant / shop / pharmacy and end at a real shop, bank,
+  school, church...; taxi and multi-stop jobs too (the markers and the status line carry the names; the toast reads
+  "Посилку взято з «Wawa»! Доставте до «Empire Hair Studio»"). Where no place is near, a random junction is used.
+- **Parked cars**: every mapped parking lot (up to 25 000 m2) gets double rows of painted stalls, ~55 % filled
+  with cars (max 160 per chunk): one MultiMesh of a generic car, paint colour per instance, trim from a palette
+  texture, oriented-box collision. 15 000 cars city-wide. They are scenery (cannot be driven).
+- **Police** now also drive across open ground when you stand more than 15 m from a street (parking lots, parks)
+  and officers "run the last metres" if a cruiser cannot get closer than 45 m for 5 s.
+- Fixed on the way: node ids above 2^31 overflowed `Vector3i` (A* uses plain arrays), and the old tree-transform
+  test passed vacuously under the dummy renderer (now reads the MultiMesh buffer).
+
+Not done: turn-by-turn voice, public transport, stealing parked cars (they are scenery), parking-lot traffic.
 
 ## Physics notes
 

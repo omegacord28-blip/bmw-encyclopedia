@@ -243,13 +243,102 @@ func dijkstra(src: int, undirected := false, cutoff := INF) -> Dictionary:
 	return dist
 
 
-## Id of the graph node closest to `p` (linear scan; call sparingly).
+## Id of the graph node closest to `p`: looks at the roads within 150 m first (fast), then everywhere.
 func nearest_node(p: Vector2) -> int:
 	var best := -1
 	var best_d := INF
+	for ei in edges_near(p, 150.0):
+		var e := edges[ei]
+		for id in [e.a, e.b]:
+			var d: float = (nodes[id] as GNode).pos.distance_squared_to(p)
+			if d < best_d:
+				best_d = d
+				best = id
+	if best >= 0:
+		return best
 	for id: int in nodes:
 		var d: float = (nodes[id] as GNode).pos.distance_squared_to(p)
 		if d < best_d:
 			best_d = d
 			best = id
 	return best
+
+
+## Shortest drivable route (A*, one-way streets respected) from node `src` to node `dst` as a list of
+## Vector2i(edge index, direction +1 = a->b / -1 = b->a). Empty when unreachable or src == dst.
+func route(src: int, dst: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if src == dst or not nodes.has(src) or not nodes.has(dst):
+		return out
+	var goal: Vector2 = (nodes[dst] as GNode).pos
+	var dist := {src: 0.0}
+	var came := {}              # node id -> [previous node, edge, direction] (OSM ids do not fit in 32 bits)
+	var done := {}
+	var hf := PackedFloat64Array([(nodes[src] as GNode).pos.distance_to(goal)])
+	var hn := PackedInt64Array([src])
+	while hf.size() > 0:
+		var u := hn[0]
+		var last := hf.size() - 1
+		hf[0] = hf[last]
+		hn[0] = hn[last]
+		hf.resize(last)
+		hn.resize(last)
+		var i := 0
+		while true:
+			var l := 2 * i + 1
+			var m := i
+			if l < hf.size() and hf[l] < hf[m]:
+				m = l
+			if l + 1 < hf.size() and hf[l + 1] < hf[m]:
+				m = l + 1
+			if m == i:
+				break
+			var tf := hf[i]
+			var tn := hn[i]
+			hf[i] = hf[m]
+			hn[i] = hn[m]
+			hf[m] = tf
+			hn[m] = tn
+			i = m
+		if done.has(u):
+			continue
+		done[u] = true
+		if u == dst:
+			break
+		for ei in (nodes[u] as GNode).edges:
+			var e := edges[ei]
+			var v := -1
+			var dir := 0
+			if e.a == u:
+				v = e.b
+				dir = 1
+			elif e.b == u and not e.oneway:
+				v = e.a
+				dir = -1
+			if v < 0 or v == u or done.has(v):
+				continue
+			var nd: float = float(dist[u]) + e.length
+			if not dist.has(v) or nd < float(dist[v]):
+				dist[v] = nd
+				came[v] = [u, ei, dir]
+				hf.append(nd + (nodes[v] as GNode).pos.distance_to(goal))
+				hn.append(v)
+				var c := hf.size() - 1
+				while c > 0 and hf[(c - 1) / 2] > hf[c]:
+					var p := (c - 1) / 2
+					var sf := hf[p]
+					var sn := hn[p]
+					hf[p] = hf[c]
+					hn[p] = hn[c]
+					hf[c] = sf
+					hn[c] = sn
+					c = p
+	if not came.has(dst):
+		return out
+	var cur := dst
+	while cur != src:
+		var step: Array = came[cur]
+		out.append(Vector2i(int(step[1]), int(step[2])))
+		cur = int(step[0])
+	out.reverse()
+	return out

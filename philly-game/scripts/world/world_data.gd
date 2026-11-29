@@ -29,6 +29,11 @@ static func load_streets() -> Array:
 	return s if s is Array else []
 
 
+static func load_places() -> Array:
+	var s: Variant = read_json(ROOT + "places.osmc")
+	return s if s is Array else []
+
+
 static func load_services() -> Array:
 	var s: Variant = read_json(ROOT + "services.osmc")
 	return s if s is Array else []

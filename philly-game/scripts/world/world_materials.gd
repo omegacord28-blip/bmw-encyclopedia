@@ -6,7 +6,7 @@ extends RefCounted
 
 const TEX_DIR := "res://assets/textures/"
 const SURFACES := ["ground", "asphalt", "sidewalk", "paint", "water", "lamp_pool", "w0", "w1", "w2", "roof",
-		"props", "lamp_head"]
+		"props", "lamp_head", "parked_body", "parked_trim"]
 
 static var _mats := {}
 static var per_pixel := true          # per-pixel lighting (needed for shadows); per-vertex is cheaper
@@ -38,6 +38,14 @@ static func _make(name: String) -> StandardMaterial3D:
 			m.albedo_texture = _tex("sidewalk.png")
 		"paint":
 			m.roughness = 0.75
+		"parked_body":
+			m.roughness = 0.4
+			m.metallic_specular = 0.6
+		"parked_trim":
+			m.vertex_color_use_as_albedo = false
+			m.albedo_texture = CarModel.trim_texture()
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			m.roughness = 0.5
 		"lamp_head":
 			m.emission_enabled = true
 			m.emission = Color(1.0, 0.82, 0.5)

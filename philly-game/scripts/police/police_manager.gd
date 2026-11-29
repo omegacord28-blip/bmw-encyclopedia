@@ -30,6 +30,7 @@ var stars := 0
 var cops: Array[PoliceCar] = []
 var field := {}            # node id -> metres to the target's nearest node
 var target_edge := -1      # road the target is on
+var target_road_dist := 999.0   # how far the target stands from that road (m)
 var unseen := 0.0
 var last_seen := Vector2.ZERO    # centre of the search area
 var since_seen := 0.0            # seconds since a cruiser last had you in sight
@@ -130,7 +131,7 @@ func _physics_process(delta: float) -> void:
 		var c := cops[i]
 		var d := c.pos2().distance_to(tp)
 		if d > DESPAWN or c.global_position.y < -5.0 or (c.stuck_for > 8.0 and d > 12.0 and not c.wrecked) \
-				or (c.wrecked and c.idle_time > 25.0) or (stars == 0 and (c.idle_time > 25.0 or (c.idle_time > 4.0 and d > 70.0))):
+				or (c.wrecked and c.idle_time > 8.0) or (stars == 0 and (c.idle_time > 25.0 or (c.idle_time > 4.0 and d > 70.0))):
 			c.queue_free()
 			cops.remove_at(i)
 	for c in cops:
@@ -158,6 +159,8 @@ func _physics_process(delta: float) -> void:
 		if d < SIGHT:
 			seen = true
 		if d < (8.0 if target_on_foot else 9.0) and c.linear_velocity.length() < 4.0:
+			close = true
+		elif d < 45.0 and c.stuck_for > 5.0:      # cannot get closer: the officers run the rest of the way
 			close = true
 	since_seen = 0.0 if seen else since_seen + delta
 	if seen:
@@ -194,6 +197,7 @@ func _update_field(tp: Vector2) -> void:
 				best_d = d
 				best = ei
 				best_s = e.cum[i] + q.distance_to(e.pts[i])
+	target_road_dist = best_d if best >= 0 else 999.0
 	if best < 0:
 		var n := graph.nearest_node(tp)
 		field = graph.dijkstra(n, true, FIELD_CUTOFF)

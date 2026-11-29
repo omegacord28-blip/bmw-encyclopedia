@@ -44,7 +44,7 @@ func setup(streets: Array) -> void:
 ## center: world xz of the player. cam_yaw rotates the map so the view
 ## direction points up. actor_heading is the player's/ car's own heading.
 func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: float,
-		blips: Array = [], route_edges: Array = []) -> void:
+		blips: Array = [], route: PackedVector2Array = PackedVector2Array()) -> void:
 	var scale := SIZE * 0.5 / radius
 	var mid := Vector2(SIZE, SIZE) * 0.5
 	var view := Rect2(center - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
@@ -53,6 +53,9 @@ func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: 
 	_scale = scale
 	_lines.clear()
 	_route_lines.clear()
+	for i in route.size() - 1:
+		_route_lines.append({"a": mid + (route[i] - center).rotated(cam_yaw) * scale,
+			"b": mid + (route[i + 1] - center).rotated(cam_yaw) * scale})
 	var cands := {}       # street name -> [{d, pos}] label anchor candidates (world xz)
 	for st: Dictionary in _streets:
 		if not (st["bbox"] as Rect2).intersects(view):
@@ -111,9 +114,6 @@ func update_view(center: Vector2, cam_yaw: float, actor_heading: float, radius: 
 		_blips.append({"p": mid + sp, "c": b["color"], "edge": edge})
 	_arrow = cam_yaw - actor_heading
 
-	for edge_idx in route_edges:
-		push_error("route drawing not yet implemented; edges need graph ref")
-
 	queue_redraw()
 
 
@@ -140,7 +140,7 @@ func _draw() -> void:
 	for l in _lines:
 		draw_line(l["a"], l["b"], l["c"], l["w"])
 	for r in _route_lines:
-		draw_line(r["a"], r["b"], Color(0.3, 0.9, 0.3), 3.0)
+		draw_line(r["a"], r["b"], Color(0.25, 0.85, 1.0), 4.0)
 	var font := ThemeDB.fallback_font
 	for l in labels:
 		draw_string_outline(font, l["pos"], l["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, 4, Color.BLACK)

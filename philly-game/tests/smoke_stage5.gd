@@ -76,6 +76,7 @@ func _init() -> void:
 	check(m.state == MissionManager.State.IDLE, "race does not start on foot")
 
 	# --- race: enter the car, start, pass all checkpoints
+	check(car.global_position.y > -1.0 and car.freeze, "a car left in an unloaded area is held in place (y=%.1f)" % car.global_position.y)
 	player.global_position = car.global_position + Vector3(2.5, 0.3, 0)
 	await frames(3)
 	main._on_interact()

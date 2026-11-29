@@ -136,6 +136,8 @@ var lo := {}
 var props := {}
 var col_faces := PackedVector3Array()
 var water_polys: Array[PackedVector2Array] = []
+var parked_data := PackedFloat32Array()
+var parked_count := 0
 var tree_data: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
 var tree_count: Array[int] = [0, 0]
 
@@ -188,6 +190,7 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 		"props": _finish(b.props, PROP_SURFACES),
 		"col": b.col_faces,
 		"trees": [[b.tree_count[0], b.tree_data[0]], [b.tree_count[1], b.tree_data[1]]],
+		"parked": [b.parked_count, b.parked_data],
 		"water": b.water_polys,
 		"roads": data.get("r", []),
 		"size": chunk_size,
@@ -224,6 +227,8 @@ static func assemble(prep: Dictionary, center: Vector3) -> Node3D:
 		var mp := _mesh("Props", prep["props"], false)
 		mp.visibility_range_end = PROPS_RANGE
 		root.add_child(mp)
+	if int(prep["parked"][0]) > 0:
+		root.add_child(_parked_instances(int(prep["parked"][0]), prep["parked"][1]))
 	var kind := 0
 	for entry: Array in prep["trees"]:
 		if int(entry[0]) > 0:
@@ -243,6 +248,26 @@ static func _mesh(node_name: String, surfaces: Array, cast_shadows: bool) -> Mes
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+
+static func _parked_instances(count: int, buf: PackedFloat32Array) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var pm := CarModel.parked_mesh()
+	if pm.surface_get_material(0) == null:
+		pm.surface_set_material(0, WorldMaterials.get_mat("parked_body"))
+		pm.surface_set_material(1, WorldMaterials.get_mat("parked_trim"))
+	mm.mesh = pm
+	mm.instance_count = count
+	mm.buffer = buf
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "ParkedCars"
+	mmi.multimesh = mm
+	mmi.visibility_range_end = 180.0
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mmi
 
 
 static func _tree_instances(kind: int, count: int, buf: PackedFloat32Array) -> MultiMeshInstance3D:
@@ -424,47 +449,110 @@ func _add_area(a: Dictionary) -> void:
 		_parking_bays(poly)
 
 
-## White bay lines inside a parking lot: rows of stalls 2.6 m wide, 5 m deep, along the lot's
-## longest edge; a stall is drawn only where all four corners are inside the polygon.
+## Bay lines and parked cars in a parking lot. Stalls are 2.6 m x 5 m in back-to-back double rows with a
+## 7 m aisle; the grid is anchored to the lot in WORLD coordinates, so neighbouring chunks agree. A stall
+## is used only where all four corners are inside the polygon, and only by the chunk that holds its centre.
+const MAX_PARKED := 160
+const FILL := 55          # percent of stalls with a car
+
+
 func _parking_bays(poly: PackedVector2Array) -> void:
-	if absf(_signed_area(poly)) < 180.0 or absf(_signed_area(poly)) > 9000.0:
+	var o := Vector2(ox, oz)
+	var wpoly := PackedVector2Array()
+	for p in poly:
+		wpoly.append(p + o)
+	var area := absf(_signed_area(wpoly))
+	if area < 180.0 or area > 25000.0:
 		return
 	var dir := Vector2.RIGHT
 	var best := 0.0
-	for i in poly.size():
-		var d := poly[(i + 1) % poly.size()] - poly[i]
+	for i in wpoly.size():
+		var d := wpoly[(i + 1) % wpoly.size()] - wpoly[i]
 		if d.length() > best:
 			best = d.length()
 			dir = d / d.length()
 	var nrm := Vector2(-dir.y, dir.x)
 	var lo_u := INF
-	var hi_u := -INF
 	var lo_v := INF
-	var hi_v := -INF
-	for p in poly:
-		lo_u = minf(lo_u, p.dot(dir)); hi_u = maxf(hi_u, p.dot(dir))
-		lo_v = minf(lo_v, p.dot(nrm)); hi_v = maxf(hi_v, p.dot(nrm))
+	for p in wpoly:
+		lo_u = minf(lo_u, p.dot(dir))
+		lo_v = minf(lo_v, p.dot(nrm))
+	# the chunk's window in (u, v) so only stalls near it are examined
+	var win_u0 := INF
+	var win_u1 := -INF
+	var win_v0 := INF
+	var win_v1 := -INF
+	for k in 4:
+		var c := o + Vector2(chunk_half if k % 2 == 0 else -chunk_half, chunk_half if k < 2 else -chunk_half)
+		win_u0 = minf(win_u0, c.dot(dir)); win_u1 = maxf(win_u1, c.dot(dir))
+		win_v0 = minf(win_v0, c.dot(nrm)); win_v1 = maxf(win_v1, c.dot(nrm))
 	var paint: Surf = ground["paint"]
 	var y := AREA_Y["parking"] + 0.02
-	var row := lo_v + 0.5
-	while row + 5.0 < hi_v:
-		var u := lo_u + 0.8
-		while u + 2.6 < hi_u:
-			var corners := [dir * u + nrm * row, dir * (u + 2.6) + nrm * row,
-				dir * (u + 2.6) + nrm * (row + 5.0), dir * u + nrm * (row + 5.0)]
-			var inside := true
-			for c: Vector2 in corners:
-				if not Geometry2D.is_point_in_polygon(c, poly):
-					inside = false
-					break
-			var mid: Vector2 = (corners[0] + corners[2]) * 0.5
-			if inside and absf(mid.x) < chunk_half and absf(mid.y) < chunk_half:
-				# the two long sides of the stall; neighbours share them, so one line per stall
-				_flat_strip(paint, corners[0], corners[3], 0.1, y, MARK_WHITE)
-				if u + 5.4 >= hi_u or not Geometry2D.is_point_in_polygon(dir * (u + 5.2) + nrm * row, poly):
-					_flat_strip(paint, corners[1], corners[2], 0.1, y, MARK_WHITE)
-			u += 2.6
-		row += 5.0 + 6.0     # a double row of stalls, then an aisle
+	var period := 17.0
+	var v_base := lo_v + 0.5
+	var u_base := lo_u + 0.8
+	var k0 := maxi(int(floor((win_v0 - 10.0 - v_base) / period)), 0)
+	var k1 := int(ceil((win_v1 - v_base) / period))
+	var j0 := maxi(int(floor((win_u0 - u_base) / 2.6)) - 1, 0)
+	var j1 := int(ceil((win_u1 - u_base) / 2.6)) + 1
+	for kr in range(k0, k1 + 1):
+		var row := v_base + float(kr) * period
+		for half_row in 2:
+			var r := row + 5.0 * float(half_row)
+			for j in range(j0, j1 + 1):
+				var u := u_base + 2.6 * float(j)
+				var c0: Vector2 = dir * u + nrm * r
+				var c1: Vector2 = dir * (u + 2.6) + nrm * r
+				var c2: Vector2 = dir * (u + 2.6) + nrm * (r + 5.0)
+				var c3: Vector2 = dir * u + nrm * (r + 5.0)
+				var mid := (c0 + c2) * 0.5
+				if absf(mid.x - ox) >= chunk_half or absf(mid.y - oz) >= chunk_half:
+					continue
+				if not (Geometry2D.is_point_in_polygon(c0, wpoly) and Geometry2D.is_point_in_polygon(c1, wpoly)
+						and Geometry2D.is_point_in_polygon(c2, wpoly) and Geometry2D.is_point_in_polygon(c3, wpoly)):
+					continue
+				_flat_strip(paint, c0 - o, c3 - o, 0.1, y, MARK_WHITE)
+				if not Geometry2D.is_point_in_polygon(dir * (u + 5.2) + nrm * r, wpoly):
+					_flat_strip(paint, c1 - o, c2 - o, 0.1, y, MARK_WHITE)
+				var h := _hash(int(mid.x * 10.0), int(mid.y * 10.0))
+				if h % 100 < FILL and parked_count < MAX_PARKED:
+					_add_parked_car(mid - o, nrm * (1.0 if (h >> 8) & 1 == 0 else -1.0), h)
+
+
+func _add_parked_car(pos: Vector2, facing: Vector2, h: int) -> void:
+	var yaw := atan2(-facing.x, -facing.y)
+	var r1 := float(h & 255) / 255.0
+	var r2 := float((h >> 8) & 255) / 255.0
+	var r3 := float((h >> 16) & 255) / 255.0
+	var sx := 0.96 + 0.08 * r1
+	var sy := 0.92 + 0.3 * r2
+	var sz := 0.93 + 0.14 * r3
+	var cs := cos(yaw)
+	var sn := sin(yaw)
+	var col: Color = CarModel.PALETTE[(h >> 4) % CarModel.PALETTE.size()]
+	var shade := 0.85 + 0.25 * r3
+	parked_data.append_array(PackedFloat32Array([
+		cs * sx, 0.0, sn * sz, pos.x,
+		0.0, sy, 0.0, 0.22,
+		-sn * sx, 0.0, cs * sz, pos.y,
+		col.r * shade, col.g * shade, col.b * shade, 1.0]))
+	parked_count += 1
+	var d: Array = CarModel.DIMS[CarModel.SEDAN]
+	var half := Vector3(float(d[0]) * 0.5 * sx, 0.78 * sy, float(d[2]) * 0.5 * sz)
+	_obox_collision(Vector3(pos.x, 0.22 + 0.78 * sy + 0.1, pos.y), yaw, half)
+
+
+## Oriented box (centre, yaw about Y, half extents) as collision triangles.
+func _obox_collision(center: Vector3, yaw: float, half: Vector3) -> void:
+	var basis := Basis(Vector3.UP, yaw)
+	var c: Array[Vector3] = []
+	for sy in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			for sxx in [-1.0, 1.0]:
+				c.append(center + basis * Vector3(sxx * half.x, sy * half.y, sz * half.z))
+	# index = sy*4 + sz*2 + sx (each 0/1): bottom 0..3, top 4..7
+	for f: Array in [[4, 5, 7, 6], [0, 1, 3, 2], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]:
+		col_faces.append_array(PackedVector3Array([c[f[0]], c[f[1]], c[f[2]], c[f[0]], c[f[2]], c[f[3]]]))
 
 
 ## Flat quad strip between two points at height y.

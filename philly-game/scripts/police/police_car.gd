@@ -6,6 +6,7 @@ extends Car
 ## to box it in. Reverses out when stuck. Light bar + siren while chasing.
 
 const RAM_RANGE := 38.0
+const OFF_ROAD_RANGE := 170.0
 const TOP_SPEED := 26.0       # m/s
 const CORNER_SPEED := 7.0
 
@@ -76,7 +77,9 @@ func _drive(delta: float) -> void:
 	var tvel := manager.target_vel2()
 	var dist := pos.distance_to(tgt)
 	var aim: Vector2
-	if dist < RAM_RANGE and _clear_line(tgt):
+	# off-road target (parking lot, park, yard): leave the streets and drive at it across open ground
+	var off_road := (manager.target_edge < 0 or manager.target_road_dist > 15.0) and dist < OFF_ROAD_RANGE
+	if (dist < RAM_RANGE or off_road) and _clear_line(tgt):
 		aim = tgt + tvel * clampf(dist / 18.0, 0.0, 1.2)
 		_next_node = -1
 	else:

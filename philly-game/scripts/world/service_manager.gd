@@ -145,7 +145,7 @@ func _fill_gaps() -> void:
 			var node: RoadGraph.GNode = graph.nodes[id]
 			if _grid_near(grid, node.pos, cell):
 				continue
-			var e := graph.edges[node.edges[0]]
+			var e := graph.edges[node.edges[kind % node.edges.size()]]
 			if e.length < 30.0:
 				continue
 			var s := 16.0 if e.a == id else e.length - 16.0

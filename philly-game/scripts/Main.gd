@@ -25,6 +25,10 @@ var _mission: MissionManager
 var _police: PoliceManager
 var _services: ServiceManager
 var _quality: Quality
+var _route_line: RouteLine
+var _places_mgr: PlacesManager
+var _route_label := ""
+var _route_timer := 0.0
 var _water_time := 0.0
 var _drowning := false
 var _safe_pos := Vector3.ZERO       # last place with ground under it
@@ -117,7 +121,11 @@ func _ready() -> void:
 		_mission.status_changed.connect(_hud.set_mission)
 		_mission.toast.connect(_hud.toast)
 		_mission.money_changed.connect(_hud.set_money)
-		_mission.setup(_graph)
+		_mission.setup(_graph, WorldData.load_places())
+		_places_mgr = PlacesManager.new()
+		_places_mgr.name = "Places"
+		add_child(_places_mgr)
+		_places_mgr.setup(WorldData.load_places())
 		_services = ServiceManager.new()
 		_services.name = "Services"
 		add_child(_services)
@@ -129,7 +137,13 @@ func _ready() -> void:
 	_daynight.car = _car
 	_hud.minimap.setup(WorldData.load_streets())
 	_hud.time_pressed.connect(func() -> void: _daynight.advance(3.0))
-	_hud.set_destination.connect(set_navigation_destination)
+	_hud.map.setup(WorldData.load_streets(), WorldData.load_places())
+	_hud.map_pressed.connect(_open_map)
+	_hud.map.waypoint_set.connect(set_navigation_destination)
+	_hud.map.route_cancelled.connect(_cancel_route)
+	_hud.map.closed.connect(func() -> void: get_tree().paused = false)
+	_route_line = RouteLine.new()
+	add_child(_route_line)
 	_quality = Quality.new()
 	_quality.name = "Quality"
 	add_child(_quality)
@@ -216,11 +230,26 @@ func _register_car(car: Car) -> void:
 func _set_current_car(car: Car) -> void:
 	if _car != null and _car != car and is_instance_valid(_car):
 		_car.set_headlights(false)
+	car.freeze = false
 	_car = car
 	_daynight.car = car
 	_sound.setup(car)
 	if _traffic != null:
 		_traffic.player_car = car
+
+
+## A car left behind keeps its place when its chunk is unloaded: with no ground under it, it is frozen
+## (otherwise it would drop out of the map), and it thaws as soon as the ground is built again.
+func _hold_parked_cars() -> void:
+	for c in _cars:
+		if not is_instance_valid(c):
+			continue
+		var held := c != _car or _state != State.IN_CAR
+		var ground := _loader.has_ground(c.global_position)
+		var want_frozen := held and not ground and c.global_position.y > -6.0
+		if want_frozen != c.freeze:
+			c.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+			c.freeze = want_frozen
 
 
 ## What the interact button would act on right now: a Car (enter), an NpcCar (carjack) or null.
@@ -520,6 +549,8 @@ func _on_wasted() -> void:
 func _process(delta: float) -> void:
 	if _player == null:
 		return
+	if Input.is_action_just_pressed("map"):
+		_open_map()
 	if Input.is_action_just_pressed("interact"):
 		_on_interact()
 	if Input.is_action_just_pressed("cam_next"):
@@ -545,7 +576,8 @@ func _process(delta: float) -> void:
 			blips.append_array(_police.blips())
 		if _services != null:
 			blips.append_array(_services.blips(Vector2(act.global_position.x, act.global_position.z)))
-		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius, blips)
+		var route_pts := _navigator.route_ahead(radius * 1.6) if _navigator != null and _navigator.active else PackedVector2Array()
+		_hud.minimap.update_view(Vector2(act.global_position.x, act.global_position.z), _cam.yaw, heading, radius, blips, route_pts)
 		_hud.set_clock(_daynight.clock_text())
 
 	_hud_timer -= delta
@@ -564,10 +596,11 @@ func _process(delta: float) -> void:
 		Engine.get_frames_per_second(), npc_n, active.global_position.x, active.global_position.z],
 		_loader.street_at(active.global_position), _car.speed_kmh())
 
-	if _navigator != null and _state == State.IN_CAR:
+	if _navigator != null and _navigator.active:
 		var guidance := _navigator.guidance()
-		if guidance["next_turn"]:
-			_hud.set_navigation(guidance["next_turn"], int(guidance["distance_to_turn"]))
+		_hud.set_navigation(guidance["next_turn"], int(guidance["distance_to_turn"]), int(_navigator.distance_remaining()))
+	else:
+		_hud.set_navigation("", 0)
 
 
 func _physics_process(delta: float) -> void:
@@ -591,6 +624,8 @@ func _physics_process(delta: float) -> void:
 		for c in _police.cops:
 			danger.append({"node": c, "by_player": false})
 		_peds.danger = danger
+	if _places_mgr != null:
+		_places_mgr.reference = a
 	if _services != null:
 		_services.reference = a
 		_check_services(Vector2(a.global_position.x, a.global_position.z))
@@ -602,6 +637,7 @@ func _physics_process(delta: float) -> void:
 	if _safe_timer <= 0.0 and a.global_position.y > -0.5 and _loader.has_ground(a.global_position):
 		_safe_timer = 1.0
 		_safe_pos = a.global_position
+	_hold_parked_cars()
 	if _state == State.ON_FOOT:
 		_player.move_input = move
 		_player.cam_yaw = _cam.yaw
@@ -618,12 +654,7 @@ func _physics_process(delta: float) -> void:
 		if _car.global_position.y < -8.0:
 			_fell_off_map()
 
-		if _navigator != null:
-			var dist := _last_car_pos.distance_to(_car.global_position)
-			if _navigator.advance(dist):
-				_hud.toast("Ви на місці!", 2.0)
-				_navigator = Navigator.new(_graph)
-			_last_car_pos = _car.global_position
+	_update_navigation(delta, a)
 
 
 func _setup_environment() -> void:
@@ -646,21 +677,71 @@ func _setup_environment() -> void:
 	add_child(_sun)
 
 
-func set_navigation_destination(world_pos: Vector2) -> void:
-	if _navigator == null or _state != State.IN_CAR:
+func _fmt_dist(m: float) -> String:
+	return ("%.1f км" % (m / 1000.0)) if m >= 1000.0 else ("%d м" % int(m))
+
+
+## Waypoint from the map: plan a route from where the player is (on foot or by car).
+func set_navigation_destination(world_pos: Vector2, label := "") -> void:
+	if _navigator == null:
 		return
-	var dest := Vector3(world_pos.x, _car.global_position.y, world_pos.y)
-	if _navigator.plan_to(_car.global_position, dest):
-		_hud.toast("Маршрут: %.0f м" % _navigator.distance_remaining(), 2.0)
-		_last_car_pos = _car.global_position
+	var a: Node3D = _player if _state == State.ON_FOOT else _car
+	if _navigator.plan_to(a.global_position, Vector3(world_pos.x, 0.0, world_pos.y)):
+		_route_label = label
+		var text := "маршрут %s" % _fmt_dist(_navigator.length())
+		_hud.map.set_route(_navigator.route_ahead(1.0e6), text)
+		_hud.toast("%s: %s" % [label if label != "" else "Мітка", _fmt_dist(_navigator.length())], 2.5)
+		_route_timer = 0.0
 	else:
 		_hud.toast("Маршрут не знайдено", 2.0)
+
+
+func _cancel_route() -> void:
+	if _navigator != null:
+		_navigator.clear()
+	_route_line.clear()
+	_route_label = ""
+
+
+func _open_map() -> void:
+	if _player == null or _hud.map.visible:
+		return
+	var a: Node3D = _player if _state == State.ON_FOOT else _car
+	var heading := _player.facing() if _state == State.ON_FOOT else _car.heading()
+	var blips: Array[Dictionary] = _mission.blips() if _mission != null else []
+	if _services != null:
+		blips.append_array(_services.blips(Vector2(a.global_position.x, a.global_position.z)))
+	var navigating := _navigator != null and _navigator.active
+	var route_pts := _navigator.route_ahead(1.0e6) if navigating else PackedVector2Array()
+	_hud.map.open(Vector2(a.global_position.x, a.global_position.z), heading, blips, route_pts,
+		_navigator.dest if navigating else Vector2.ZERO, _route_label, navigating,
+		("маршрут %s" % _fmt_dist(_navigator.distance_remaining())) if navigating else "")
+	get_tree().paused = true
+
+
+func _update_navigation(delta: float, a: Node3D) -> void:
+	if _navigator == null or not _navigator.active:
+		return
+	var pos := Vector2(a.global_position.x, a.global_position.z)
+	match _navigator.update(pos, delta):
+		"arrived":
+			_hud.toast("Ви на місці%s" % ((": " + _route_label) if _route_label != "" else "!"), 3.0)
+			_cancel_route()
+		"off":
+			if _navigator.plan_from(pos, _navigator.dest):
+				_hud.toast("Маршрут перебудовано", 2.0)
+			else:
+				_cancel_route()
+	_route_timer -= delta
+	if _route_timer <= 0.0 and _navigator.active:
+		_route_timer = 0.4
+		_route_line.show_route(_navigator.route_ahead(260.0))
 
 
 func _setup_inputs() -> void:
 	var keys := {
 		"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D,
-		"interact": KEY_F, "cam_next": KEY_C, "time_skip": KEY_T,
+		"interact": KEY_F, "cam_next": KEY_C, "time_skip": KEY_T, "map": KEY_M,
 	}
 	for action: String in keys:
 		if not InputMap.has_action(action):
