@@ -23,7 +23,7 @@ class Settings(private val prefs: Preferences) {
         get() = prefs.getInteger("difficulty", 1)
         set(v) { prefs.putInteger("difficulty", v); prefs.flush() }
     var ghost: Boolean
-        get() = prefs.getBoolean("ghost", true)
+        get() = try { prefs.getBoolean("ghost", true) } catch (e: Exception) { true }
         set(v) { prefs.putBoolean("ghost", v); prefs.flush() }
     var sensitivity: Int
         get() = prefs.getInteger("sensitivity", 1)
@@ -65,9 +65,9 @@ class Records(private val prefs: Preferences, private val id: String = "") {
         get() = prefs.getInteger(k("races"), 0)
         private set(v) { prefs.putInteger(k("races"), v) }
     val ghostTime: Float get() = prefs.getFloat(k("ghostTime"), 0f)
-    fun loadGhost(): Ghost? = Ghost.decode(prefs.getString(k("ghost"), ""))
+    fun loadGhost(): Ghost? = Ghost.decode(prefs.getString(k("ghostData"), ""))
     fun saveGhost(g: Ghost, lapTime: Float) {
-        prefs.putString(k("ghost"), g.encode()); prefs.putFloat(k("ghostTime"), lapTime); prefs.flush()
+        prefs.putString(k("ghostData"), g.encode()); prefs.putFloat(k("ghostTime"), lapTime); prefs.flush()
     }
 
     var champs: Int

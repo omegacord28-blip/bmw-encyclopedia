@@ -38,6 +38,11 @@ object ShotLauncher {
                 game.render()
                 frame++
                 val rc = game.currentRace
+                if (started && rc != null && System.getenv("FAKEGHOST") != null && frame % 20 == 0) {
+                    val g = rc.ghost; val o = FloatArray(snowrush.Ghost.F); val t = rc.ghostTime()
+                    val ok = g != null && t >= 0f && g.at(t, o)
+                    println("G frame=$frame t=$t ghost=${g != null} ok=$ok dx=${o[0] - rc.player.x} dz=${o[2] - rc.player.z} ps=${rc.player.pos.s}")
+                }
                 if (started && rc != null && frame % 120 == 0) {
                     val p = rc.player
                     println("T=%.1f rank=%d lap=%d s=%.0f v=%.0f air=%s crash=%s trick=%d turbo=%.2f screen=%s".format(rc.clock, p.rank, p.lapCount, p.pos.s, p.speed * 3.6f, !p.onGround, p.crashed, p.trickScore, p.turboMeter, game.currentScreen))
