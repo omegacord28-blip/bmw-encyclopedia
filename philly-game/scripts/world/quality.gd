@@ -13,11 +13,11 @@ const BAD_SECONDS := 5            # consecutive seconds under the floor before s
 const GRACE := 12.0               # seconds after start / after a change before judging the frame rate
 const PRESETS := [
 	{"scale": 0.75, "msaa": Viewport.MSAA_DISABLED, "pixel": false, "shadows": false, "radius": 2.0,
-		"trees": 140.0, "npcs": 8, "peds": 28},
+		"trees": 140.0, "npcs": 8, "peds": 28, "rain": 0.35},
 	{"scale": 1.0, "msaa": Viewport.MSAA_DISABLED, "pixel": true, "shadows": false, "radius": 2.6,
-		"trees": 200.0, "npcs": 12, "peds": 40},
+		"trees": 200.0, "npcs": 12, "peds": 40, "rain": 0.6},
 	{"scale": 1.0, "msaa": Viewport.MSAA_2X, "pixel": true, "shadows": true, "radius": 3.0,
-		"trees": 260.0, "npcs": 14, "peds": 50},
+		"trees": 260.0, "npcs": 14, "peds": 50, "rain": 1.0},
 ]
 
 var level := 2
@@ -25,6 +25,7 @@ var auto := true
 var loader: ChunkLoader
 var traffic: TrafficManager
 var peds: PedestrianManager
+var weather: Weather
 var sun: DirectionalLight3D
 
 var _bad := 0
@@ -81,6 +82,8 @@ func apply(lv: int) -> void:
 		traffic.max_npcs = p["npcs"]
 	if peds != null:
 		peds.limit = p["peds"]
+	if weather != null:
+		weather.set_density(p["rain"])
 	_bad = 0
 	_grace = GRACE
 

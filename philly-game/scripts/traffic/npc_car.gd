@@ -8,6 +8,9 @@ const ACCEL := 3.0
 const BRAKE := 4.5
 const Y := 0.22
 
+## Traffic slows down in rain and fog (set by Weather).
+static var weather_speed := 1.0
+
 var edge_idx := 0
 var dir := 1
 var s := 0.0
@@ -75,7 +78,7 @@ func step(delta: float, graph: RoadGraph, lights: TrafficLights, others: PackedV
 	var end_id := _edge.b if dir > 0 else _edge.a
 	var node: RoadGraph.GNode = graph.nodes[end_id]
 	var to_line := rem - node.stop_off
-	var target := _edge.speed
+	var target := _edge.speed * weather_speed
 
 	# traffic light: stop for red; for yellow only if we can stop comfortably
 	if node.sig >= 0 and to_line > -1.0:

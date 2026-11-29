@@ -20,6 +20,9 @@ signal impact(dv: float)
 signal caught_fire
 signal exploded(pos: Vector3)
 
+## Tyre grip factor for every car (Weather lowers it on wet roads).
+static var grip_scale := 1.0
+
 var throttle := 0.0
 var brake_in := 0.0
 var steer_in := 0.0
@@ -28,6 +31,8 @@ var car_type := CarModel.SEDAN
 var color := Color.WHITE
 
 var _flip_time := 0.0
+var _wheels: Array[VehicleWheel3D] = []
+var _wheel_grip := 1.0
 var _lights: Array[SpotLight3D] = []
 var _power_scale := 1.0
 var _prev_vel := Vector3.ZERO
@@ -106,8 +111,9 @@ func _add_wheel(pos: Vector3, front: bool) -> void:
 	w.suspension_max_force = 9000.0 * _power_scale
 	w.damping_compression = 2.0
 	w.damping_relaxation = 2.4
-	w.wheel_friction_slip = 4.0
+	w.wheel_friction_slip = 4.0 * grip_scale
 	w.wheel_roll_influence = 0.3
+	_wheels.append(w)
 	w.use_as_traction = true
 	w.use_as_steering = front
 	var mi := CarModel.wheel_mesh()
@@ -259,6 +265,10 @@ func heading() -> float:
 
 
 func _physics_process(delta: float) -> void:
+	if absf(_wheel_grip - grip_scale) > 0.002:       # wet road: the tyres slip earlier
+		_wheel_grip = grip_scale
+		for w in _wheels:
+			w.wheel_friction_slip = 4.0 * grip_scale
 	var fwd := forward_speed()
 	var eng := 0.0
 	var brk := 0.0
@@ -292,7 +302,7 @@ func _physics_process(delta: float) -> void:
 		brk = 20.0 if linear_velocity.length() < 3.0 else 2.0   # parked: handbrake
 	_prev_vel = linear_velocity
 	engine_force = -eng   # VehicleBody3D drives toward +Z for positive force; our nose is -Z
-	brake = brk * _power_scale
+	brake = brk * _power_scale * pow(grip_scale, 1.6)       # wet road: the brakes bite less
 	steering = move_toward(steering, steer_target, 3.0 * delta)
 
 	# Flip recovery: turned over for 2.5 s -> set upright.

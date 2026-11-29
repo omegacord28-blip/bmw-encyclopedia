@@ -8,9 +8,18 @@ const TEX_DIR := "res://assets/textures/"
 const SURFACES := ["ground", "asphalt", "sidewalk", "paint", "water", "lamp_pool", "w0", "w1", "w2", "roof",
 		"props", "lamp_head", "parked_body", "parked_trim"]
 
+## How a soaked surface looks: [colour multiplier, roughness, specular]
+const WET_LOOK := {
+	"asphalt": [Color(0.60, 0.62, 0.68), 0.30, 0.8], "sidewalk": [Color(0.72, 0.74, 0.78), 0.50, 0.5],
+	"ground": [Color(0.78, 0.82, 0.80), 0.85, 0.2], "roof": [Color(0.78, 0.80, 0.84), 0.55, 0.4],
+	"paint": [Color(0.85, 0.86, 0.9), 0.5, 0.4],
+}
+
 static var _mats := {}
+static var _dry := {}                 # name -> [roughness, specular] of the dry look
 static var per_pixel := true          # per-pixel lighting (needed for shadows); per-vertex is cheaper
 static var night := 0.0               # 0 day .. 1 night: lights up the windows
+static var wet := 0.0                 # 0 dry .. 1 soaked (rain)
 
 
 static func _tex(file: String) -> Texture2D:
@@ -76,9 +85,32 @@ static func _make(name: String) -> StandardMaterial3D:
 
 static func get_mat(name: String) -> StandardMaterial3D:
 	if not _mats.has(name):
-		_mats[name] = _make(name)
-		_apply_shading(_mats[name])
+		var m := _make(name)
+		_mats[name] = m
+		_dry[name] = [m.roughness, m.metallic_specular]
+		_apply_shading(m)
+		_apply_wet(m, name)
 	return _mats[name]
+
+
+static func _apply_wet(m: StandardMaterial3D, name: String) -> void:
+	if not WET_LOOK.has(name):
+		return
+	var look: Array = WET_LOOK[name]
+	var dry: Array = _dry[name]
+	m.albedo_color = Color.WHITE.lerp(look[0], wet)
+	m.roughness = lerpf(dry[0], look[1], wet)
+	m.metallic_specular = lerpf(dry[1], look[2], wet)
+
+
+## 0 = dry, 1 = soaked: roads and ground darken and turn glossy.
+static func set_wet(f: float) -> void:
+	if absf(f - wet) < 0.01 and not (f == 0.0 and wet != 0.0):
+		return
+	wet = f
+	for name: String in WET_LOOK:
+		if _mats.has(name):
+			_apply_wet(_mats[name], name)
 
 
 static func _apply_shading(m: StandardMaterial3D) -> void:

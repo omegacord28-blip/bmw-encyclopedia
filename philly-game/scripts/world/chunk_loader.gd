@@ -21,6 +21,7 @@ var _done := {}             # Vector2i -> prepared dictionary (filled by workers
 var _mutex := Mutex.new()
 var _queue: Array[Vector2i] = []
 var _timer := 0.0
+var _taken := {}            # Vector2i -> {instance index: true}: parked cars that were driven away
 
 
 func setup(meta: Dictionary, target_node: Node3D) -> void:
@@ -120,7 +121,70 @@ func _install(key: Vector2i, prep: Dictionary) -> void:
 		for p in poly:
 			r = r.expand(p)
 		water.append({"poly": poly, "rect": r})
-	_loaded[key] = {"node": node, "roads": prep["roads"], "water": water}
+	_loaded[key] = {"node": node, "roads": prep["roads"], "water": water,
+		"pbuf": prep["parked"][1], "pcount": int(prep["parked"][0])}
+	for i: int in _taken.get(key, {}):
+		_hide_parked(_loaded[key], i)
+
+
+## The nearest parked car within `radius` of `p` (xz), or {}:
+## {key, index, pos (world, on the ground), yaw, color}. Cars already taken are skipped.
+func parked_near(p: Vector3, radius: float) -> Dictionary:
+	var pc := chunk_of(p)
+	var best := {}
+	var best_d := radius
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var key := pc + Vector2i(dx, dz)
+			var entry: Variant = _loaded.get(key)
+			if entry == null or int(entry["pcount"]) == 0:
+				continue
+			var buf: PackedFloat32Array = entry["pbuf"]
+			var taken: Dictionary = _taken.get(key, {})
+			var c := _center_of(key)
+			for i in int(entry["pcount"]):
+				if taken.has(i):
+					continue
+				var o := i * 16
+				var wx := c.x + buf[o + 3]
+				var wz := c.z + buf[o + 11]
+				var d := Vector2(wx - p.x, wz - p.z).length()
+				if d < best_d and absf(buf[o + 7] - p.y) < 4.0:
+					best_d = d
+					best = {"key": key, "index": i, "pos": Vector3(wx, buf[o + 7], wz),
+						"yaw": atan2(buf[o + 2], buf[o + 10]),
+						"color": Color(buf[o + 12], buf[o + 13], buf[o + 14])}
+	return best
+
+
+## A parked car is driven away: it disappears (and stays gone while the chunk is unloaded and reloaded).
+func take_parked(key: Vector2i, index: int) -> void:
+	var t: Dictionary = _taken.get(key, {})
+	t[index] = true
+	_taken[key] = t
+	var entry: Variant = _loaded.get(key)
+	if entry != null:
+		_hide_parked(entry, index)
+
+
+func taken_count() -> int:
+	var n := 0
+	for t: Dictionary in _taken.values():
+		n += t.size()
+	return n
+
+
+func _hide_parked(entry: Dictionary, i: int) -> void:
+	var node: Node3D = entry["node"]
+	var mmi := node.get_node_or_null("ParkedCars") as MultiMeshInstance3D
+	var buf: PackedFloat32Array = entry["pbuf"]
+	if mmi != null and i * 16 + 11 < buf.size():
+		var o := i * 16
+		mmi.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO),
+			Vector3(buf[o + 3], buf[o + 7], buf[o + 11])))
+	var body := node.get_node_or_null("ParkedBoxes")
+	if body != null and i < body.get_child_count():
+		(body.get_child(i) as CollisionShape3D).set_deferred("disabled", true)
 
 
 ## True when the ground under `pos` has collision (its chunk is built).

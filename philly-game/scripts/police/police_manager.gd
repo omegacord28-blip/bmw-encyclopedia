@@ -38,6 +38,7 @@ var bust_time := 0.0
 
 var _field_timer := 0.0
 var _spawn_timer := 0.0
+var _dispatch_fail := 0          # consecutive dispatches that found no spot with a short road to the target
 var _crime_cd := {}
 var _rng := RandomNumberGenerator.new()
 
@@ -277,6 +278,12 @@ func _dispatch(tp: Vector2) -> void:
 			continue
 		if loader != null and not loader.has_ground(Vector3(p.x, 0.0, p.y)):
 			continue
+		# a cruiser that would have to detour for minutes (across a valley, round a block) is no use: prefer
+		# spots whose road to the target is not much longer than the straight line
+		if _dispatch_fail < 3 and not field.is_empty():
+			var rd := minf(float(field.get(e.a, 1.0e9)) + s, float(field.get(e.b, 1.0e9)) + e.length - s)
+			if rd > maxf(260.0, d * 1.8):
+				continue
 		var free := true
 		for o in occupied:
 			if o.distance_to(p) < 14.0:
@@ -291,7 +298,9 @@ func _dispatch(tp: Vector2) -> void:
 		var q := p + Vector2(-t.y, t.x) * lane
 		var yaw := atan2(-t.x, -t.y)
 		_add_cop(Transform3D(Basis(Vector3.UP, yaw), Vector3(q.x, e.y_at(s) + 0.7, q.y)), Vector3(t.x, 0.0, t.y) * 8.0)   # (on the deck if the road is a bridge)
+		_dispatch_fail = 0
 		return
+	_dispatch_fail += 1
 
 
 func _add_cop(xf: Transform3D, vel: Vector3) -> void:

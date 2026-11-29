@@ -7,6 +7,7 @@ signal interact_pressed
 signal camera_pressed
 signal time_pressed
 signal quality_pressed
+signal weather_pressed
 
 signal map_pressed
 
@@ -18,6 +19,7 @@ var interact_btn := TouchButton.new("Сісти", 58.0)
 var cam_btn := TouchButton.new("Камера", 46.0)
 var time_btn := TouchButton.new("+3 год", 40.0)
 var quality_btn := TouchButton.new("Графіка", 46.0)
+var weather_btn := TouchButton.new("Погода", 46.0)
 var map_btn := TouchButton.new("Карта", 46.0)
 var map := MapScreen.new()
 var minimap := Minimap.new()
@@ -48,7 +50,7 @@ func _ready() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash)
 	process_mode = Node.PROCESS_MODE_ALWAYS       # the map screen runs while the game is paused
-	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn, quality_btn, map_btn, _attrib,
+	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn, quality_btn, weather_btn, map_btn, _attrib,
 			minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits, map]:
 		add_child(c)
 	_style(_info, 22, 6)
@@ -78,6 +80,7 @@ func _ready() -> void:
 	cam_btn.tapped.connect(func() -> void: camera_pressed.emit())
 	time_btn.tapped.connect(func() -> void: time_pressed.emit())
 	quality_btn.tapped.connect(func() -> void: quality_pressed.emit())
+	weather_btn.tapped.connect(func() -> void: weather_pressed.emit())
 	_attrib.text = "© учасники OpenStreetMap · ліцензія ODbL · висоти: USGS 3DEP"
 	_style(_attrib, 15, 4)
 	_attrib.modulate = Color(1, 1, 1, 0.75)
@@ -110,6 +113,7 @@ func _layout() -> void:
 	_place(cam_btn, Vector2(s.x - 70, 135))
 	_place(time_btn, Vector2(s.x - 70, 232))
 	_place(quality_btn, Vector2(s.x - 170, 232))
+	_place(weather_btn, Vector2(s.x - 270, 232))
 	_place(map_btn, Vector2(s.x - 170, 135))
 	map.position = Vector2.ZERO
 	map.size = s

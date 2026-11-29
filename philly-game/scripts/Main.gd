@@ -36,6 +36,7 @@ var _safe_timer := 0.0
 var _last_place := -1
 var _hit_cd := 0.0
 var _daynight: DayNight
+var _weather: Weather
 var _navigator: Navigator
 var _sound: SoundManager
 var _env: Environment
@@ -64,6 +65,14 @@ func _ready() -> void:
 	_cam = ChaseCamera.new()
 	add_child(_cam)
 	_cam.current = true
+	_weather = Weather.new()
+	_weather.name = "Weather"
+	add_child(_weather)
+	_weather.setup(_env, _daynight, _cam)
+	_weather.changed.connect(func(s: int) -> void: _hud.toast(Weather.TOASTS[s], 3.0))
+	_hud.weather_pressed.connect(func() -> void:
+		_weather.cycle()
+		_hud.toast("Погода: %s" % _weather.label(), 2.0))
 	_hud.set_notice("Завантаження карти…")
 	await get_tree().process_frame      # let the loading notice reach the screen first
 	await get_tree().process_frame
@@ -148,6 +157,7 @@ func _ready() -> void:
 	_quality = Quality.new()
 	_quality.name = "Quality"
 	add_child(_quality)
+	_quality.weather = _weather
 	_quality.setup(_loader, _traffic, _peds, _sun)
 	_quality.changed.connect(func(_lv: int, automatic: bool) -> void:
 		_hud.toast(_quality.label() + (" — кадрів замало, знижено" if automatic else ""), 3.0))
@@ -258,10 +268,11 @@ func _below_ground(p: Vector3, depth: float) -> bool:
 	return p.y < Terrain.height(p.x, p.z) - depth
 
 
-## What the interact button would act on right now: a Car (enter), an NpcCar (carjack) or null.
-func _interact_target() -> Object:
+## What the interact button would act on right now: a Car (enter), an NpcCar (carjack), a parked car
+## (Dictionary from ChunkLoader.parked_near: take it) or null.
+func _interact_target() -> Variant:
 	var p := _player.global_position
-	var best: Object = null
+	var best: Variant = null
 	var best_d := ENTER_DISTANCE
 	for c in _cars:
 		var d := c.global_position.distance_to(p)
@@ -272,6 +283,10 @@ func _interact_target() -> Object:
 		var n := _traffic.nearest_npc(p, JACK_DISTANCE)
 		if n != null and n.speed < JACK_MAX_SPEED:
 			best = n
+	if best == null:
+		var parked := _loader.parked_near(p, ENTER_DISTANCE)
+		if not parked.is_empty():
+			best = parked
 	return best
 
 
@@ -279,11 +294,13 @@ func _on_interact() -> void:
 	if _player == null:
 		return
 	if _state == State.ON_FOOT:
-		var t := _interact_target()
+		var t: Variant = _interact_target()
 		if t is Car:
 			_enter(t)
 		elif t is NpcCar:
 			_carjack(t)
+		elif t is Dictionary:
+			_steal_parked(t)
 	else:
 		if _car.linear_velocity.length() > MAX_EXIT_SPEED and not _car.burning and not _car.wrecked:
 			return
@@ -306,6 +323,25 @@ func _enter(car: Car) -> void:
 	car.driven = true
 	_loader.target = car
 	_cam.set_context(false)
+
+
+## Get into a parked car: it turns into a real car at the same spot (same colour). Nobody is in it,
+## so it is no crime unless a police car is close by.
+func _steal_parked(info: Dictionary) -> void:
+	var pos: Vector3 = info["pos"]
+	var car := Car.new(CarModel.SEDAN, info["color"])
+	car.transform = Transform3D(Basis(Vector3.UP, float(info["yaw"])), pos + Vector3(0.0, 0.5, 0.0))
+	add_child(car)
+	car.reset_motion()
+	_loader.take_parked(info["key"], int(info["index"]))
+	_register_car(car)
+	var at := Vector2(pos.x, pos.z)
+	if _police != null and _police._cop_near(at, 70.0):
+		_police.report_crime("steal", at, 1)
+		_hud.toast("Вас бачила поліція!", 2.0)
+	else:
+		_hud.toast("Ви сіли в припарковану машину", 2.0)
+	_enter(car)
 
 
 ## Pull the driver out of a traffic car and take it. A crime: +1 star (+2 for a police car).
@@ -592,7 +628,7 @@ func _process(delta: float) -> void:
 		return
 	_hud_timer = 0.2
 	var active: Node3D = _player if _state == State.ON_FOOT else _car
-	var target := _interact_target() if _state == State.ON_FOOT else null
+	var target: Variant = _interact_target() if _state == State.ON_FOOT else null
 	var can_exit := _car.linear_velocity.length() <= MAX_EXIT_SPEED or _car.burning or _car.wrecked
 	_hud.bars.set_values(_player.health / Player.MAX_HEALTH, _car.health / Car.MAX_HEALTH if _state == State.IN_CAR else -1.0)
 	_hud.set_context(_state == State.IN_CAR,

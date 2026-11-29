@@ -63,6 +63,33 @@ static func synth_city_ambience() -> AudioStreamWAV:
 	return _to_wav(s)
 
 
+## Rain: a bed of hiss (high-passed noise) with random drop clicks, crossfaded into a seamless 3 s loop.
+static func synth_rain() -> AudioStreamWAV:
+	var n := RATE * 3
+	var fade := RATE / 4
+	var raw := PackedFloat32Array()
+	raw.resize(n + fade)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 23
+	var lp := 0.0
+	var click := 0.0
+	for i in raw.size():
+		var w := rng.randf_range(-1.0, 1.0)
+		lp = lerpf(lp, w, 0.22)
+		if rng.randf() < 0.004:
+			click = rng.randf_range(0.5, 1.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+		click *= 0.86
+		raw[i] = (w - lp) * 0.34 + click * 0.28
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		s[i] = raw[i]
+	for i in fade:
+		var k := float(i) / fade
+		s[i] = raw[n + i] * (1.0 - k) + raw[i] * k
+	return _to_wav(s)
+
+
 static var _siren: AudioStreamWAV
 
 ## US-style "wail" siren, 3 s per sweep. Mean pitch 1000 Hz over a symmetric sweep keeps

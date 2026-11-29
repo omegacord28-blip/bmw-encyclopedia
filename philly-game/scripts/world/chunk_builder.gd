@@ -159,6 +159,7 @@ var props := {}
 var col_faces := PackedVector3Array()
 var water_polys: Array[PackedVector2Array] = []
 var parked_data := PackedFloat32Array()
+var parked_boxes := PackedFloat32Array()       # per parked car: centre xyz, yaw, half extents xyz (collision, one shape each)
 var parked_count := 0
 var tree_data: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
 var tree_count: Array[int] = [0, 0]
@@ -226,7 +227,7 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 		"props": _finish(b.props, PROP_SURFACES),
 		"col": b.col_faces,
 		"trees": [[b.tree_count[0], b.tree_data[0]], [b.tree_count[1], b.tree_data[1]]],
-		"parked": [b.parked_count, b.parked_data],
+		"parked": [b.parked_count, b.parked_data, b.parked_boxes],
 		"water": b.water_polys,
 		"roads": data.get("r", []),
 		"size": chunk_size,
@@ -272,6 +273,7 @@ static func assemble(prep: Dictionary, center: Vector3) -> Node3D:
 		root.add_child(mp)
 	if int(prep["parked"][0]) > 0:
 		root.add_child(_parked_instances(int(prep["parked"][0]), prep["parked"][1]))
+		root.add_child(_parked_body(prep["parked"][2]))
 	var kind := 0
 	for entry: Array in prep["trees"]:
 		if int(entry[0]) > 0:
@@ -311,6 +313,22 @@ static func _parked_instances(count: int, buf: PackedFloat32Array) -> MultiMeshI
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
 		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mmi
+
+
+## Collision of the parked cars: a StaticBody3D with one BoxShape3D child per car, in instance order
+## (ChunkLoader.take_parked disables the child of a car that has been driven away).
+static func _parked_body(boxes: PackedFloat32Array) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "ParkedBoxes"
+	for k in boxes.size() / 7:
+		var o := k * 7
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(boxes[o + 4], boxes[o + 5], boxes[o + 6]) * 2.0
+		cs.shape = box
+		cs.transform = Transform3D(Basis(Vector3.UP, boxes[o + 3]), Vector3(boxes[o], boxes[o + 1], boxes[o + 2]))
+		body.add_child(cs)
+	return body
 
 
 static func _tree_instances(kind: int, count: int, buf: PackedFloat32Array) -> MultiMeshInstance3D:
@@ -784,7 +802,8 @@ func _add_parked_car(pos: Vector2, facing: Vector2, h: int) -> void:
 	parked_count += 1
 	var d: Array = CarModel.DIMS[CarModel.SEDAN]
 	var half := Vector3(float(d[0]) * 0.5 * sx, 0.78 * sy, float(d[2]) * 0.5 * sz)
-	_obox_collision(Vector3(pos.x, y + 0.78 * sy + 0.1, pos.y), yaw, half)
+	# one box shape per car (not part of the chunk's trimesh) so a car you take can be switched off
+	parked_boxes.append_array(PackedFloat32Array([pos.x, y + 0.78 * sy + 0.1, pos.y, yaw, half.x, half.y, half.z]))
 
 
 ## Oriented box (centre, yaw about Y, half extents) as collision triangles.

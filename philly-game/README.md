@@ -21,7 +21,8 @@ No third-party game names, logos or assets.
 | 11 | Car damage / fire / explosions, player health and death, repair shops (respray), pharmacies, hospitals | done |
 | 12 | **Real map**: the OSM extract of Northeast Philadelphia (ZIP 19115 / 19116 / Southampton), textured 3D world, curbs, trees, water, night lighting, threaded streaming, quality presets | done |
 | 13 | City life: full-screen map + GPS (route line, turn instructions, rerouting), real named places (tags, missions), parked cars in lots | done |
-| 14 | **Real terrain**: USGS 3DEP 1 m elevation (hills, valleys, slopes), everything draped on it, bridges / tunnels / lake beds, terrain chunks with LOD and heightmap collision | **done (this commit)** |
+| 14 | **Real terrain**: USGS 3DEP 1 m elevation (hills, valleys, slopes), everything draped on it, bridges / tunnels / lake beds, terrain chunks with LOD and heightmap collision | done |
+| 15 | **Parked cars you can take** (15 000 in lots) and **weather**: clear / cloudy / rain / fog, wet roads, rain sound, grip and traffic react | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -82,6 +83,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage15.gd   # take a parked car (box off, stays gone after reload, crime only near police), weather states, wet grip / braking
 godot --headless -s tests/smoke_terrain.gd   # real elevation: DEM values, collision == surface, bridges, tunnel, lake bed, graph heights, car on a 14 % hill
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
@@ -299,6 +301,23 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
   shore varies by > 2 m, long creeks, stay draped) and a bed cut 1.4 m below it; the surface is a flat sheet.
 - Honest limits: flat shading of overlays vs smooth terrain normals, 3.9 m resolution (curbs and the like are
   modelled, not measured), railways cross roads without bridges, no landslides... see below.
+
+## Parked cars and weather (stage 15)
+
+- **Take a parked car**: walk up to any car in a parking lot (< 4.5 m): the Enter button offers *Сісти*. The
+  MultiMesh instance turns into a real `Car` (sedan, same colour, same spot) and the instance is hidden
+  (`ChunkLoader.take_parked`). Parked-car collision is no longer part of the chunk trimesh: `ParkedBoxes` is a
+  `StaticBody3D` with one `BoxShape3D` child per car (instance order), so a taken car's box is simply disabled.
+  A taken car stays gone while its chunk is unloaded and rebuilt. Nobody is in it, so it is no crime unless a
+  police car is within 70 m (then +1 star).
+- **Weather** (`Weather`): clear / cloudy / rain / fog; changes ease in over 8-14 s and happen by themselves every
+  100-220 s (never the same twice in a row), the *Погода* button picks the next one by hand. Per state: sky
+  and sun (`DayNight.overcast`: flat grey sky, sun dimmed up to 72 %), fog density, rain (CPU particles that follow
+  the camera, 700 at High / 420 / 245 by quality preset, plus a synthesised rain loop), wet look (asphalt, pavement,
+  ground and roofs darken and turn glossy via `WorldMaterials.set_wet`; it dries slowly, ~2 min), driving
+  (`Car.grip_scale`: tyre slip 0.72 on a soaked road and the brakes bite 40 % less; `NpcCar.weather_speed`: traffic
+  x0.82 in rain, x0.7 in fog), headlights on in rain and fog. Headless runs never change weather on their own.
+- Not done: steal parked cars from the street (only lots have them), car alarms, lightning / thunder, snow.
 
 ## Physics notes
 
