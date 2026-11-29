@@ -47,6 +47,8 @@ enum class Achievement(val title: String, val desc: String, val reward: Int) {
     CHAMPION("ЧЕМПІОН", "ВИГРАЙ ЧЕМПІОНАТ", 600),
     HARD_WIN("БЕЗ ПОБЛАЖОК", "ВИГРАЙ НА ВИСОКІЙ СКЛАДНОСТІ", 500),
     TUNED("ПОВНИЙ ТЮНІНГ", "ПРОКАЧАЙ УСЕ ДО МАКСИМУМУ", 1000),
+    LAST_ONE("ОСТАННІЙ НА ТРАСІ", "ВИГРАЙ ВИБУВАННЯ", 300),
+    TRICK_ATTACK("ШОУМЕН", "8000 ОЧОК У ТРЮК-АТАЦІ", 400),
 }
 
 /** Coins, garage levels, achievements and per-player career counters. */

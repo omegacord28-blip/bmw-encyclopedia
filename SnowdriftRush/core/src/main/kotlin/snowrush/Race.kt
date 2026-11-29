@@ -112,7 +112,20 @@ class PlayerInput {
 
 enum class RaceState { COUNTDOWN, RACING, FINISHED }
 
-class ResultRow(val name: String, val place: Int, val time: Float, val finished: Boolean, val gap: Float, val bestLap: Float, val isPlayer: Boolean, val tricks: Int)
+class ResultRow(val name: String, val place: Int, val time: Float, val finished: Boolean, val gap: Float, val bestLap: Float, val isPlayer: Boolean, val tricks: Int, val out: Boolean = false)
+
+/** Game modes. Solo modes have no AI riders. */
+enum class Mode(val label: String, val desc: String, val solo: Boolean) {
+    RACE("ГОНКА", "6 ГОНЩИКІВ, ХТО ПЕРШИЙ", false),
+    TIME_TRIAL("НА ЧАС", "САМ ПРОТИ ПРИВИДА КОЛА", true),
+    ELIMINATION("ВИБУВАННЯ", "КОЖНІ 30 С ОСТАННІЙ ВИЛІТАЄ", false),
+    TRICK_ATTACK("ТРЮК-АТАКА", "2 ХВИЛИНИ: МАКСИМУМ ОЧОК", true);
+
+    companion object {
+        const val ELIM_INTERVAL = 30f
+        const val TRICK_TIME = 120f
+    }
+}
 
 interface RaceEvents : SledEvents {
     fun onCountdown(n: Int) {}
@@ -120,6 +133,7 @@ interface RaceEvents : SledEvents {
     fun onLap(s: Sled, lapTime: Float, lap: Int, best: Boolean) {}
     fun onFinish(s: Sled, place: Int) {}
     fun onFall(s: Sled) {}
+    fun onEliminated(s: Sled, left: Int) {}
 }
 
 /** Owns the six sleds and runs the whole race simulation with a fixed time step. */
@@ -127,6 +141,7 @@ class Race(
     val track: Track, val laps: Int = track.def.laps, val seed: Long = System.nanoTime(), var events: RaceEvents? = null,
     val playerVehicle: Vehicle = Vehicle.SLED,
     val difficulty: Int = 1,
+    val mode: Mode = Mode.RACE,
 ) {
     private val skillMul = floatArrayOf(0.93f, 1.0f, 1.045f)[difficulty.coerceIn(0, 2)]
     private val bandLo = floatArrayOf(-0.09f, -0.05f, -0.03f)[difficulty.coerceIn(0, 2)]
@@ -144,7 +159,11 @@ class Race(
     val sleds = ArrayList<Sled>()
     val fauna = Fauna(track, seed)
     private val recorder = GhostRecorder()
-    val replay = ReplayRecorder(6)
+    val replay: ReplayRecorder
+    /** Seconds until the next elimination (elimination mode). */
+    var elimTimer = Mode.ELIM_INTERVAL
+    private var outCount = 0
+    val active get() = sleds.count { !it.out }
     /** Ghost of the lap the player has just completed (set right before onLap). */
     var lastLapGhost: Ghost? = null
     /** Ghost to race against (best lap on this track), or null. */
@@ -176,7 +195,8 @@ class Race(
         // shuffle which AI gets which skill
         val order = (0 until 5).toMutableList()
         order.shuffle(rng)
-        for (i in 0 until 6) {
+        val n = if (mode.solo) 1 else 6
+        for (i in 0 until n) {
             sleds.add(Sled(i, NAMES[i], i == 0, BODY[i], SUIT[i]).also { it.type = if (i == 0) playerVehicle else if (i == 2 || i == 4) Vehicle.BIKE else Vehicle.SLED })
         }
         // grid: two columns, rows of 8 m behind the line. Slot 0 = pole.
@@ -187,7 +207,7 @@ class Race(
             slotOf[i] = next++
         }
         slotOf[0] = PLAYER_SLOT
-        for (i in 0 until 6) {
+        for (i in 0 until n) {
             val slot = slotOf[i]
             val row = slot / 2
             val col = slot % 2
@@ -201,6 +221,25 @@ class Race(
             else drivers.add(AiDriver(track, sl, skills[order[i - 1]] * skillMul, (0.5f + rng.nextFloat() * 1.2f) * mistakeMul, seed + i * 97L))
         }
         for (sl in sleds) { sl.frozen = true }
+        replay = ReplayRecorder(n)
+    }
+
+    /** Takes [sl] out of an elimination race and parks it at the roadside. */
+    private fun eliminate(sl: Sled) {
+        outCount++
+        sl.out = true; sl.outOrder = outCount
+        sl.frozen = true; sl.turboActive = false
+        val s = sl.pos.s
+        val side = if (sl.pos.d >= 0f) 1f else -1f
+        sl.place(track, s, side * (track.halfWidth(s) + 2.6f))
+        events?.onEliminated(sl, active)
+        val p = sleds[0]
+        if (sl === p || (active == 1 && !p.out)) {
+            p.finished = true; p.finishedDriving = true; p.finishTime = clock
+            state = RaceState.FINISHED; playerFinishedAt = clock; resultTimer = 0f
+            updateRanks()
+            events?.onFinish(p, p.rank)
+        }
     }
 
     fun lapOf(s: Sled) = (s.lapCount + 1).coerceIn(1, laps)
@@ -226,14 +265,30 @@ class Race(
                     clock = 0f
                 }
             }
-            RaceState.RACING -> clock += dt
+            RaceState.RACING -> {
+                clock += dt
+                if (mode == Mode.ELIMINATION) {
+                    elimTimer -= dt
+                    if (elimTimer <= 0f) {
+                        elimTimer = Mode.ELIM_INTERVAL
+                        sleds.filter { !it.out }.minByOrNull { it.progress }?.let { eliminate(it) }
+                    }
+                }
+                if (mode == Mode.TRICK_ATTACK && clock >= Mode.TRICK_TIME) {
+                    val p = sleds[0]
+                    p.finished = true; p.finishedDriving = true; p.finishTime = clock
+                    state = RaceState.FINISHED; playerFinishedAt = clock; resultTimer = 0f
+                    events?.onFinish(p, 1)
+                }
+            }
             RaceState.FINISHED -> { clock += dt; resultTimer += dt }
         }
         if (state == RaceState.COUNTDOWN) {
             for (sl in sleds) { sl.throttle = 0f; sl.brake = 0f; sl.steer = 0f; sl.turbo = false }
         } else {
             val p = sleds[0]
-            if (!p.finished) {
+            if (p.out) {
+            } else if (!p.finished) {
                 p.steer = input.steer; p.throttle = input.throttle; p.brake = input.brake
                 p.turbo = input.turbo; p.trick1 = input.trick1; p.trick2 = input.trick2
             } else {
@@ -243,12 +298,14 @@ class Race(
             }
             for (i in 1 until sleds.size) {
                 val sl = sleds[i]
+                if (sl.out) continue
                 val gap = (p.progress - sl.progress)
                 val rubber = if (sl.finished) 0.85f else 1f + (gap / 400f).coerceIn(bandLo, bandHi)
                 drivers[i]?.update(dt, rubber)
             }
         }
         for (sl in sleds) {
+            if (sl.out) continue
             sl.update(dt, track, proxy)
             trackLaps(sl)
             if (sl.stuckTime > 2.0f && state == RaceState.RACING) { sl.recover(track); sl.stuckTime = 0f }
@@ -304,6 +361,7 @@ class Race(
         val r2 = 2f * Tune.SLED_RADIUS
         for (i in 0 until sleds.size) for (j in i + 1 until sleds.size) {
             val a = sleds[i]; val b = sleds[j]
+            if (a.out || b.out) continue
             val dx = b.x - a.x; val dz = b.z - a.z
             if (abs(dx) > r2 || abs(dz) > r2) continue
             if (abs(a.y - b.y) > 1.6f) continue
@@ -325,7 +383,8 @@ class Race(
 
     private fun updateRanks() {
         val order = sleds.sortedWith(Comparator { a, b ->
-            if (a.finished && b.finished) a.finishTime.compareTo(b.finishTime)
+            if (a.out || b.out) { if (a.out && b.out) b.outOrder.compareTo(a.outOrder) else if (a.out) 1 else -1 }
+            else if (a.finished && b.finished) a.finishTime.compareTo(b.finishTime)
             else if (a.finished) -1 else if (b.finished) 1
             else b.progress.compareTo(a.progress)
         })
@@ -339,7 +398,7 @@ class Race(
         return order.map { s ->
             val remaining = max(0f, laps * track.length - s.progress)
             val est = if (s.finished) s.finishTime else clock + remaining / max(12f, s.speed.coerceAtLeast(20f))
-            ResultRow(s.name, s.rank, est, s.finished, est - winnerTime, if (s.bestLap == Float.MAX_VALUE) 0f else s.bestLap, s.isPlayer, s.trickScore)
+            ResultRow(s.name, s.rank, est, s.finished, est - winnerTime, if (s.bestLap == Float.MAX_VALUE) 0f else s.bestLap, s.isPlayer, s.trickScore, s.out)
         }
     }
 

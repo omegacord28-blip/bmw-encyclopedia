@@ -93,6 +93,8 @@ class SnowGame : ApplicationListener, RaceEvents {
     private var unlockMsg: String? = null
     private val achMsgs = ArrayList<String>()
     private var earned = 0
+    private var mode = Mode.RACE
+    private var newTaBest = false
     private var garageFlash = 0f
     // trick freeze-frame: time stops, the camera circles the machine once
     private var freezeT = -1f
@@ -138,6 +140,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     fun debugResults() { race?.let { it.player.trickScore = 1300; enterResults(it) } }
     fun debugReplay() { race?.let { enterResults(it); showTable = false } }
     fun debugSetVehicle(v: Int) { settings.vehicle = v }
+    fun debugSetMode(v: Int) { settings.mode = v }
     fun debugSetQuality(q: Int) { settings.quality = q }
     fun debugTeleport(s: Float, d: Float, speed: Float) {
         val p = race?.player ?: return
@@ -298,6 +301,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         screen = Screen.TRACKS
         menuButtons = ArrayList()
         for (i in TrackDefs.ALL.indices) menuButtons.add(MenuButton({ TrackDefs.ALL[i].name }) { chooseTrack(i) })
+        menuButtons.add(MenuButton({ "РЕЖИМ" }) { settings.mode = (settings.mode + 1) % Mode.values().size; sound.click() })
         menuButtons.add(MenuButton({ Vehicle.values()[settings.vehicle.coerceIn(0, 1)].label }) {
             settings.vehicle = (settings.vehicle + 1) % Vehicle.values().size; sound.click()
         })
@@ -532,9 +536,9 @@ class SnowGame : ApplicationListener, RaceEvents {
                             b.x = if (i == nt - 1 && nt % 2 == 1) (sw - cw) / 2f else left + col * (cw + gap)
                             b.y = top - (row + 1) * ch - row * gap
                         }
-                        i in nt..nt + 2 -> {
-                            val w3 = (cw * 2f + gap - gap * 2f) / 3f
-                            b.w = w3; b.h = sh * 0.105f; b.x = left + (i - nt) * (w3 + gap); b.y = rowY - gap - b.h
+                        i in nt..nt + 3 -> {
+                            val w4 = (cw * 2f + gap - gap * 3f) / 4f
+                            b.w = w4; b.h = sh * 0.105f; b.x = left + (i - nt) * (w4 + gap); b.y = rowY - gap - b.h
                         }
                         else -> { b.w = sh * 0.5f; b.h = sh * 0.08f; b.x = (sw - b.w) / 2f; b.y = sh * 0.02f }
                     }
@@ -563,12 +567,12 @@ class SnowGame : ApplicationListener, RaceEvents {
         for (b in menuButtons) {
             val hot = tp != null && tp.first >= b.x && tp.first <= b.x + b.w && tp.second >= b.y && tp.second <= b.y + b.h
             val ti = menuButtons.indexOf(b)
-            if (screen == Screen.GARAGE && ti < Part.values().size) drawPartCard(b, Part.values()[ti]) else if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size) drawVehicleCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 1) drawColorCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 2) drawSuitCard(b) else drawMenuButton(b)
+            if (screen == Screen.GARAGE && ti < Part.values().size) drawPartCard(b, Part.values()[ti]) else if (screen == Screen.TRACKS && ti < TrackDefs.ALL.size) drawTrackCard(b, ti) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size) drawModeCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 1) drawVehicleCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 2) drawColorCard(b) else if (screen == Screen.TRACKS && ti == TrackDefs.ALL.size + 3) drawSuitCard(b) else drawMenuButton(b)
             if (hot) { b.action(); break }
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) && screen == Screen.MENU) { startRace() }
-        font.drawRight(batch, "V1.1", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
+        font.drawRight(batch, "V1.2", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
         endUi()
     }
 
@@ -593,6 +597,15 @@ class SnowGame : ApplicationListener, RaceEvents {
         val rad = sh * 0.025f
         font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, ORANGE)
         font.round(batch, b.x, b.y, b.w, b.h, rad, PANEL)
+    }
+
+    private fun drawModeCard(b: MenuButton) {
+        val m = Mode.values()[settings.mode.coerceIn(0, Mode.values().size - 1)]
+        val s = ts(1.05f)
+        cardFrame(b)
+        val pad = b.h * 0.15f
+        font.draw(batch, "РЕЖИМ", b.x + pad, b.y + b.h - pad - font.height(s), s * 0.85f, GREY)
+        font.draw(batch, m.label, b.x + pad, b.y + pad, s * 1.15f, GOLD)
     }
 
     private fun drawVehicleCard(b: MenuButton) {
@@ -654,7 +667,9 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.draw(batch, "НАЙКРАЩА ГОНКА", px + s * 6, y, s, GREY); font.drawRight(batch, formatTime(records.bestRace), px + pw - s * 6, y, s, GOLD); y -= line
         font.draw(batch, "РЕКОРД ТРЮКІВ", px + s * 6, y, s, GREY); font.drawRight(batch, records.bestTricks.toString(), px + pw - s * 6, y, s, GOLD); y -= line
         font.draw(batch, "ЧЕМПІОНАТІВ ВИГРАНО", px + s * 6, y, s, GREY); font.drawRight(batch, recs[0].champs.toString(), px + pw - s * 6, y, s, GOLD); y -= line
-        font.draw(batch, "ГОНОК / ПЕРЕМОГ", px + s * 6, y, s, GREY); font.drawRight(batch, "${records.races} / ${records.wins}", px + pw - s * 6, y, s, GOLD); y -= line * 1.4f
+        font.draw(batch, "ГОНОК / ПЕРЕМОГ", px + s * 6, y, s, GREY); font.drawRight(batch, "${records.races} / ${records.wins}", px + pw - s * 6, y, s, GOLD); y -= line
+        font.draw(batch, "РЕКОРД ТРЮК-АТАКИ", px + s * 6, y, s, GREY); font.drawRight(batch, records.trickAttackBest.toString(), px + pw - s * 6, y, s, GOLD); y -= line
+        font.draw(batch, "ПЕРЕМОГ У ВИБУВАННІ", px + s * 6, y, s, GREY); font.drawRight(batch, records.elimWins.toString(), px + pw - s * 6, y, s, GOLD); y -= line * 1.4f
         font.draw(batch, "ТОП ГОНОК", px + s * 6, y, s, CYAN); y -= line
         val top = records.top()
         if (top.isEmpty()) font.draw(batch, "ПОКИ ПОРОЖНЬО", px + s * 6, y, s, GREY)
@@ -669,14 +684,17 @@ class SnowGame : ApplicationListener, RaceEvents {
     // Race
     // ================================================================================================
     private fun startRace() {
-        val r = Race(track, track.def.laps, playerVehicle = Vehicle.values()[settings.vehicle.coerceIn(0, 1)], difficulty = settings.difficulty)
+        mode = if (champ != null) Mode.RACE else Mode.values()[settings.mode.coerceIn(0, Mode.values().size - 1)]
+        val laps = if (mode == Mode.ELIMINATION || mode == Mode.TRICK_ATTACK) 99 else track.def.laps
+        val r = Race(track, laps, playerVehicle = Vehicle.values()[settings.vehicle.coerceIn(0, 1)], difficulty = settings.difficulty, mode = mode)
+        newTaBest = false
         renderer.tod = champ?.let { TimeOfDay.values()[it.round % 3] } ?: TimeOfDay.values()[settings.tod.coerceIn(0, 2)]
         r.events = this
         r.player.up = progress.upgrades()
         progress.markVisited(trackIdx)
         race = r
         bot = null
-        r.ghost = if (settings.ghost && champ == null) records.loadGhost() else null
+        r.ghost = if ((settings.ghost || mode == Mode.TIME_TRIAL) && champ == null && (mode == Mode.RACE || mode == Mode.TIME_TRIAL)) records.loadGhost() else null
         renderer.ghostVisible = settings.ghost
         r.fauna.onEvent = { a, k ->
             val dx = a.x - r.player.x; val dz = a.z - r.player.z
@@ -917,24 +935,39 @@ class SnowGame : ApplicationListener, RaceEvents {
         val me = rows.first { it.isPlayer }
         if (!resultSubmitted) {
             resultSubmitted = true
-            outcome = records.submit(me.time, if (r.player.bestLap == Float.MAX_VALUE) 0f else r.player.bestLap, r.player.trickScore, me.place)
-            if (me.place <= 3) {
+            val lapBest = if (r.player.bestLap == Float.MAX_VALUE) 0f else r.player.bestLap
+            outcome = when (mode) {
+                Mode.RACE -> records.submit(me.time, lapBest, r.player.trickScore, me.place)
+                Mode.TIME_TRIAL -> records.submit(me.time, lapBest, r.player.trickScore, 1)
+                else -> null
+            }
+            if (mode == Mode.TRICK_ATTACK && r.player.trickScore > records.trickAttackBest) { records.trickAttackBest = r.player.trickScore; newTaBest = true }
+            if (mode == Mode.ELIMINATION && me.place == 1) records.elimWins = records.elimWins + 1
+            if (!mode.solo && me.place <= 3) {
                 val before = unlockedColors
                 recs[0].podiums = recs[0].podiums + 1
                 if (unlockedColors > before) unlockMsg = "ВІДКРИТО КОЛІР: " + PALETTE_NAMES[unlockedColors - 1]
             }
             screen = Screen.RESULTS
-            earned = progress.raceReward(me.place, r.player.trickScore, settings.difficulty)
+            earned = when (mode) {
+                Mode.RACE -> progress.raceReward(me.place, r.player.trickScore, settings.difficulty)
+                Mode.ELIMINATION -> (progress.raceReward(me.place, r.player.trickScore, settings.difficulty) * 1.2f).toInt()
+                Mode.TIME_TRIAL -> 50 + (if (outcome?.newBestLap == true) 60 else 0) + r.player.trickScore / 40
+                Mode.TRICK_ATTACK -> r.player.trickScore / 12
+            }
             progress.earn(earned)
             progress.countRace()
             val pl = r.player
-            if (me.place == 1) achieve(Achievement.FIRST_WIN)
-            if (me.place <= 3) achieve(Achievement.PODIUM)
-            if (pl.crashCount == 0) achieve(Achievement.CLEAN)
+            val vs = !mode.solo
+            if (vs && me.place == 1) achieve(Achievement.FIRST_WIN)
+            if (vs && me.place <= 3) achieve(Achievement.PODIUM)
+            if (mode == Mode.ELIMINATION && me.place == 1) achieve(Achievement.LAST_ONE)
+            if (mode == Mode.TRICK_ATTACK && pl.trickScore >= 8000) achieve(Achievement.TRICK_ATTACK)
+            if (mode != Mode.TRICK_ATTACK && !(mode == Mode.ELIMINATION && me.place > 1) && pl.crashCount == 0) achieve(Achievement.CLEAN)
             if (pl.trickScore >= 1000) achieve(Achievement.TRICKS_1K)
             if (pl.trickScore >= 5000) achieve(Achievement.TRICKS_5K)
-            if (me.place == 1 && pl.type == Vehicle.BIKE) achieve(Achievement.BIKE_WIN)
-            if (me.place == 1 && settings.difficulty >= 2) achieve(Achievement.HARD_WIN)
+            if (vs && me.place == 1 && pl.type == Vehicle.BIKE) achieve(Achievement.BIKE_WIN)
+            if (vs && me.place == 1 && settings.difficulty >= 2) achieve(Achievement.HARD_WIN)
             if (TrackDefs.ALL.indices.all { progress.visited(it) }) achieve(Achievement.ALL_TRACKS)
             if (progress.totalRaces >= 10) achieve(Achievement.RACES10)
             if (progress.totalRaces >= 50) achieve(Achievement.RACES50)
@@ -1060,12 +1093,17 @@ class SnowGame : ApplicationListener, RaceEvents {
         val s = ts(1f)
         val m = h * 0.035f
         // position (top-left)
-        font.drawShadow(batch, "ПОЗИЦІЯ", m, h - m - font.height(s * 1.2f), s * 1.2f, GREY)
         val ps = ts(4.2f)
-        val posTxt = "${p.rank}"
         val py0 = h - m - font.height(s * 1.2f) - font.height(ps) - s * 3
-        font.drawShadow(batch, posTxt, m, py0, ps, if (p.rank == 1) GOLD else WHITE)
-        font.drawShadow(batch, "/6", m + font.width(posTxt, ps) + ps, py0, ps * 0.7f, GREY)
+        if (r.mode.solo) {
+            font.drawShadow(batch, "РЕЖИМ", m, h - m - font.height(s * 1.2f), s * 1.2f, GREY)
+            font.drawShadow(batch, r.mode.label, m, py0 + font.height(ps) * 0.35f, ps * 0.5f, GOLD)
+        } else {
+            font.drawShadow(batch, "ПОЗИЦІЯ", m, h - m - font.height(s * 1.2f), s * 1.2f, GREY)
+            val posTxt = "${p.rank}"
+            font.drawShadow(batch, posTxt, m, py0, ps, if (p.rank == 1) GOLD else WHITE)
+            font.drawShadow(batch, "/${r.active.coerceAtLeast(1)}", m + font.width(posTxt, ps) + ps, py0, ps * 0.7f, GREY)
+        }
         // tricks
         font.drawShadow(batch, "ТРЮКИ ${p.trickScore}", m, py0 - font.height(s * 1.2f) - s * 5, s * 1.2f, CYAN)
         if (p.comboMult > 1) {
@@ -1077,9 +1115,18 @@ class SnowGame : ApplicationListener, RaceEvents {
         }
 
         // lap + time (top-centre)
-        val lapTxt = "КОЛО ${r.lapOf(p)}/${r.laps}"
-        font.drawShadow(batch, lapTxt, w / 2f - font.width(lapTxt, s * 1.6f) / 2f, h - m - font.height(s * 1.6f), s * 1.6f, WHITE)
-        val shown = if (r.state == RaceState.COUNTDOWN) 0f else if (p.finished) r.playerFinishedAt else r.clock
+        val lapTxt = when (r.mode) {
+            Mode.ELIMINATION -> if (r.state == RaceState.RACING) "ВИБУВАННЯ ЧЕРЕЗ ${kotlin.math.ceil(r.elimTimer).toInt()}" else "ВИБУВАННЯ"
+            Mode.TRICK_ATTACK -> "ЗАЛИШИЛОСЬ"
+            else -> "КОЛО ${r.lapOf(p)}/${r.laps}"
+        }
+        val danger = r.mode == Mode.ELIMINATION && r.state == RaceState.RACING && p.rank == r.active && r.elimTimer < 10f
+        font.drawShadow(batch, lapTxt, w / 2f - font.width(lapTxt, s * 1.6f) / 2f, h - m - font.height(s * 1.6f), s * 1.6f,
+            if (danger && (time * 4f).toInt() % 2 == 0) RED else WHITE)
+        if (danger) font.drawShadow(batch, "ТИ ОСТАННІЙ!", w / 2f - font.width("ТИ ОСТАННІЙ!", s * 1.6f) / 2f, h * 0.62f, s * 1.6f, RED)
+        val shown = if (r.state == RaceState.COUNTDOWN) (if (r.mode == Mode.TRICK_ATTACK) Mode.TRICK_TIME else 0f)
+            else if (r.mode == Mode.TRICK_ATTACK) (Mode.TRICK_TIME - r.clock).coerceAtLeast(0f)
+            else if (p.finished) r.playerFinishedAt else r.clock
         val tt = formatTime(shown)
         font.drawShadow(batch, tt, w / 2f - font.width(tt, s * 2.2f) / 2f, h - m - font.height(s * 1.6f) - font.height(s * 2.2f) - s * 4, s * 2.2f, WHITE)
         val lt = "ЛАП " + formatTime(if (p.lapCount < 0 || p.finished) p.lastLap else r.playerLapTime())
@@ -1192,6 +1239,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
 
     private fun drawResults(tp: Pair<Float, Float>?) {
+        touchPointCache = tp
         if (standings) { drawStandings(tp); return }
         val rows = results ?: return
         if (!showTable) {
@@ -1204,15 +1252,17 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.rect(batch, 0f, 0f, sw.toFloat(), sh.toFloat(), Color(0f, 0.02f, 0.06f, 0.55f))
         val s = ts(1.25f)
         val t = ts(2.2f)
-        font.drawShadow(batch, "ФІНІШ", sw / 2f - font.width("ФІНІШ", t) / 2f, sh * 0.89f, t, GOLD)
+        val head = if (mode == Mode.RACE) "ФІНІШ" else mode.label
+        font.drawShadow(batch, head, sw / 2f - font.width(head, t) / 2f, sh * 0.89f, t, GOLD)
         val pw = sh * 1.15f; val px = (sw - pw) / 2f
         val line = s * 11f
         val top = sh * 0.80f
         font.round(batch, px, top - line * 7.6f, pw, line * 7.9f, sh * 0.03f, PANEL)
+        if (mode.solo) { drawSoloResult(rows.first { it.isPlayer }, px, pw, top, line, s); return }
         var y = top - line * 0.2f
         font.draw(batch, "#", px + s * 5, y, s, GREY)
         font.draw(batch, "ГОНЩИК", px + s * 20, y, s, GREY)
-        font.drawRight(batch, "ЧАС", px + pw * 0.72f, y, s, GREY)
+        font.drawRight(batch, if (mode == Mode.ELIMINATION) "СТАТУС" else "ЧАС", px + pw * 0.72f, y, s, GREY)
         font.drawRight(batch, "ТРЮКИ", px + pw - s * 5, y, s, GREY)
         y -= line * 1.1f
         for (r in rows) {
@@ -1220,7 +1270,13 @@ class SnowGame : ApplicationListener, RaceEvents {
             if (r.isPlayer) font.round(batch, px + 6, y - s * 2, pw - 12, line, line * 0.3f, Color(0.3f, 0.5f, 0.9f, 0.45f))
             font.draw(batch, r.place.toString(), px + s * 5, y, s, col)
             font.draw(batch, r.name, px + s * 20, y, s, col)
-            font.drawRight(batch, if (r.place == 1) formatTime(r.time) else "+" + "%.2f".format(r.gap), px + pw * 0.72f, y, s, col)
+            val tcol = when {
+                mode == Mode.ELIMINATION && r.out -> "ВИБУВ"
+                mode == Mode.ELIMINATION -> if (rows.count { !it.out } == 1) "ПЕРЕМОЖЕЦЬ" else "У ГОНЦІ"
+                r.place == 1 -> formatTime(r.time)
+                else -> "+" + "%.2f".format(r.gap)
+            }
+            font.drawRight(batch, tcol, px + pw * 0.72f, y, s, col)
             font.drawRight(batch, r.tricks.toString(), px + pw - s * 5, y, s, col)
             y -= line
         }
@@ -1229,11 +1285,11 @@ class SnowGame : ApplicationListener, RaceEvents {
         var ny = top - line * 7.6f - s * 3
         font.drawCentered(batch, "КРАЩЕ КОЛО " + formatTime(me.bestLap), sw / 2f, ny, s, CYAN)
         ny -= line
-        if (o != null) {
+        run {
             val msgs = ArrayList<String>()
-            if (o.newBestRace) msgs.add("НОВИЙ РЕКОРД ГОНКИ!")
-            if (o.newBestLap) msgs.add("НОВИЙ РЕКОРД КОЛА!")
-            if (o.newBestTricks) msgs.add("НОВИЙ РЕКОРД ТРЮКІВ!")
+            if (o != null && o.newBestRace) msgs.add("НОВИЙ РЕКОРД ГОНКИ!")
+            if (o != null && o.newBestLap) msgs.add("НОВИЙ РЕКОРД КОЛА!")
+            if (o != null && o.newBestTricks) msgs.add("НОВИЙ РЕКОРД ТРЮКІВ!")
             if (earned > 0) msgs.add("МОНЕТИ +$earned")
             unlockMsg?.let { msgs.add(it) }
             msgs.addAll(achMsgs)
@@ -1242,6 +1298,36 @@ class SnowGame : ApplicationListener, RaceEvents {
         }
         resultButtons(tp)
     }
+
+    private fun drawSoloResult(me: ResultRow, px: Float, pw: Float, top: Float, line: Float, s: Float) {
+        var y = top - line * 0.9f
+        val big = s * 2.6f
+        if (mode == Mode.TRICK_ATTACK) {
+            font.drawCentered(batch, "ОЧКИ ТРЮКІВ", sw / 2f, y, s, GREY); y -= line * 2.4f
+            font.drawCentered(batch, me.tricks.toString(), sw / 2f, y, big, GOLD); y -= line * 1.6f
+            font.draw(batch, "РЕКОРД ТРАСИ", px + s * 8, y, s, GREY); font.drawRight(batch, records.trickAttackBest.toString(), px + pw - s * 8, y, s, GOLD); y -= line
+            font.draw(batch, "НАЙКРАЩЕ КОМБО", px + s * 8, y, s, GREY); font.drawRight(batch, (race?.player?.bestCombo ?: 0).toString(), px + pw - s * 8, y, s, WHITE); y -= line
+        } else {
+            font.drawCentered(batch, "ЧАС ЗАЇЗДУ", sw / 2f, y, s, GREY); y -= line * 2.4f
+            font.drawCentered(batch, formatTime(me.time), sw / 2f, y, big, GOLD); y -= line * 1.6f
+            font.draw(batch, "КРАЩЕ КОЛО", px + s * 8, y, s, GREY); font.drawRight(batch, formatTime(me.bestLap), px + pw - s * 8, y, s, WHITE); y -= line
+            font.draw(batch, "РЕКОРД КОЛА ТРАСИ", px + s * 8, y, s, GREY); font.drawRight(batch, formatTime(records.bestLap), px + pw - s * 8, y, s, GOLD); y -= line
+        }
+        font.draw(batch, "ПАДІНЬ", px + s * 8, y, s, GREY); font.drawRight(batch, (race?.player?.crashCount ?: 0).toString(), px + pw - s * 8, y, s, WHITE)
+        var ny = top - line * 7.6f - line * 0.95f
+        val msgs = ArrayList<String>()
+        val o = outcome
+        if (o != null && o.newBestRace) msgs.add("НОВИЙ РЕКОРД ГОНКИ!")
+        if (o != null && o.newBestLap) msgs.add("НОВИЙ РЕКОРД КОЛА!")
+        if (newTaBest) msgs.add("НОВИЙ РЕКОРД ТРЮК-АТАКИ!")
+        if (earned > 0) msgs.add("МОНЕТИ +$earned")
+        msgs.addAll(achMsgs)
+        while (msgs.size > 5) msgs.removeAt(msgs.size - 1)
+        for (m in msgs) { font.drawCentered(batch, m, sw / 2f, ny, s * 1.1f, if ((time * 4).toInt() % 2 == 0) GOLD else WHITE); ny -= line }
+        resultButtons(touchPointCache)
+    }
+
+    private var touchPointCache: Pair<Float, Float>? = null
 
     private fun resultButtons(tp: Pair<Float, Float>?) {
         val bw = minOf(sh * 0.5f, (sw - sh * 0.1f) / menuButtons.size - sh * 0.03f); val bh = sh * 0.095f; val gap = sh * 0.03f
@@ -1321,7 +1407,20 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
 
     override fun onFinish(s: Sled, place: Int) {
-        if (s.isPlayer) { finishPlace = place; sound.finish(); popup("ФІНІШ!", GOLD, 2f, 3f) }
+        if (!s.isPlayer) return
+        finishPlace = place; sound.finish()
+        when {
+            mode == Mode.TRICK_ATTACK -> popup("ЧАС ВИЙШОВ!", GOLD, 2f, 2.4f)
+            mode == Mode.ELIMINATION && place == 1 -> popup("ТИ ОСТАННІЙ НА ТРАСІ!", GOLD, 2.4f, 2f)
+            mode == Mode.ELIMINATION -> popup("ТИ ВИБУВ - МІСЦЕ $place", RED, 2.4f, 2f)
+            else -> popup("ФІНІШ!", GOLD, 2f, 3f)
+        }
+    }
+
+    override fun onEliminated(s: Sled, left: Int) {
+        sound.wall(18f)
+        if (!s.isPlayer) popup("ВИБУВ: " + s.name + "  (ЗАЛИШИЛОСЬ $left)", ORANGE, 2.2f, 1.4f)
+        buzz(60)
     }
 
     private fun distToPlayer(s: Sled): Float {

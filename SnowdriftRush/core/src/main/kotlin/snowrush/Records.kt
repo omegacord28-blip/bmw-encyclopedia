@@ -55,6 +55,9 @@ class Settings(private val prefs: Preferences) {
     var lastTrack: Int
         get() = prefs.getInteger("lastTrack", 0)
         set(v) { prefs.putInteger("lastTrack", v); prefs.flush() }
+    var mode: Int
+        get() = prefs.getInteger("mode", 0)
+        set(v) { prefs.putInteger("mode", v); prefs.flush() }
     var vibration: Boolean
         get() = prefs.getBoolean("vibration", true)
         set(v) { prefs.putBoolean("vibration", v); prefs.flush() }
@@ -87,6 +90,13 @@ class Records(private val prefs: Preferences, private val id: String = "") {
     fun saveGhost(g: Ghost, lapTime: Float) {
         prefs.putString(k("ghostData"), g.encode()); prefs.putFloat(k("ghostTime"), lapTime); prefs.flush()
     }
+
+    var trickAttackBest: Int
+        get() = prefs.getInteger(k("taBest"), 0)
+        set(v) { prefs.putInteger(k("taBest"), v); prefs.flush() }
+    var elimWins: Int
+        get() = prefs.getInteger(k("elimWins"), 0)
+        set(v) { prefs.putInteger(k("elimWins"), v); prefs.flush() }
 
     var podiums: Int
         get() = prefs.getInteger(k("podiums"), 0)

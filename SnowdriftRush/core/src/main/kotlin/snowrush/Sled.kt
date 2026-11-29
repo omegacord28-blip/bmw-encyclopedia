@@ -80,6 +80,8 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     var type = Vehicle.SLED
     var up = Upgrades.STOCK     // garage tuning (player only)
     var crashCount = 0
+    var out = false        // eliminated (elimination mode)
+    var outOrder = 0
     var topSpeed = 0f
     var finishedDriving = false   // autopilot after the flag: no reverse gear
 
