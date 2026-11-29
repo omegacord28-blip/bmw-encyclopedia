@@ -139,7 +139,7 @@ func _setup_environment() -> void:
 
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = false
-	_sun.transform.basis = Basis(Vector3(0.3, -0.8, 0.5).normalized())
+	_sun.rotation_degrees = Vector3(-50.0, 30.0, 0.0)
 	add_child(_sun)
 
 	# Simple ground plane for testing
@@ -153,8 +153,10 @@ func _setup_environment() -> void:
 	var static_body := StaticBody3D.new()
 	static_body.add_child(ground)
 	var shape := CollisionShape3D.new()
-	shape.shape = BoxShape3D.new()
-	shape.scale = Vector3(250, 0.5, 250)
+	var box := BoxShape3D.new()
+	box.size = Vector3(500, 1, 500)
+	shape.shape = box
+	shape.position.y = -0.5
 	static_body.add_child(shape)
 	add_child(static_body)
 
