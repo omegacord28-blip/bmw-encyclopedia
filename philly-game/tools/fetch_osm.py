@@ -20,6 +20,7 @@ import urllib.request
 ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 ]
 USER_AGENT = "osm-city-game/0.1 (hobby project; offline map converter)"
 
@@ -87,6 +88,7 @@ def main():
     ap.add_argument("--print-urls", type=int, metavar="N",
                     help="split the box into N strips (south to north) and print one download URL each "
                          "(XML, for a browser); merge the files with tools/merge_osm.py")
+    ap.add_argument("--endpoint", type=int, default=0, help="index into ENDPOINTS for --print-urls")
     args = ap.parse_args()
     bbox = parse_bbox(args.bbox) if isinstance(args.bbox, str) else args.bbox
 
@@ -100,7 +102,7 @@ def main():
             lo = round(s + (n - s) * i / args.print_urls, 5)
             hi = round(s + (n - s) * (i + 1) / args.print_urls, 5)
             q = " ".join(build_query((lo, w, hi, e), args.timeout, "xml").split())
-            print(ENDPOINTS[0] + "?" + urllib.parse.urlencode({"data": q}, quote_via=urllib.parse.quote))
+            print(ENDPOINTS[args.endpoint] + "?" + urllib.parse.urlencode({"data": q}, quote_via=urllib.parse.quote))
         return
     data = fetch(query)
     data["_bbox"] = list(bbox)  # convert.py uses it as the projection centre
