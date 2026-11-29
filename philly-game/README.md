@@ -12,7 +12,11 @@ No third-party game names, logos or assets.
 | 2 | Character, `VehicleBody3D` car, enter/exit, third-person camera, touch controls | done |
 | 3 | Traffic lights (synced per intersection), NPC traffic on the OSM road graph | done |
 | 4 | Pedestrians, minimap with street names, day/night | done |
-| 5 | Missions: delivery, timed races | **done (this commit)** |
+| 5 | Missions: delivery, timed races | done |
+| 6 | Navigation: turn-by-turn routing with Dijkstra, minimap click to set destination | done |
+| 7 | Sound: engine (pitch-modulated), music, ambient hum (all synth) | done |
+| 8 | Extended missions: taxi service, multi-point delivery | done |
+| 9 | Police chase mode: escape pursuit by distance or evasion | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -58,6 +62,7 @@ godot --headless -s tests/smoke_stage2.gd     # walk, enter, drive, steer, brake
 godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: light cycle, NPC flow, no red-light running
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
+godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -94,6 +99,59 @@ Two offers are always on the map near you (3D light columns + minimap dots, both
 - **Blue – Race** (car required): 5 checkpoints chained along drivable routes of 130–320 m each, white marker = next one.
   Time limit = route / 10.5 m/s + 12 s. Pay $300 + $5 per second left; best time is tracked. Getting out of the car ends the race.
 - Money and best race time persist in `user://save.json`. HUD: objective + timer under the clock, balance under the minimap.
+
+## Navigation (stage 6)
+
+- `Navigator`: Dijkstra route planner on the road graph. `plan_to(start, dest)` finds the shortest driving path and stores
+  it as an edge/direction sequence. `guidance()` returns the current street name and next turn direction + distance (computed
+  via tangent angles at junction, threshold ±0.3 rad for straight; < 0 = left, > 0 = right).
+- `advance(meters)` updates progress along the route; returns true when destination is reached.
+- **UI**: tap the minimap to set a destination while in the car. Navigation text appears in blue below the mission status,
+  showing the next turn and distance. "Destination reached" toast plays when you arrive. Single-tap only; double-tap and
+  hold are ignored.
+- Not done: route visualization on the minimap (needs graph reference in Minimap), re-route on missed turns, voice/haptic.
+
+## Sound (stage 7)
+
+- `AudioGenerator`: Procedurally generate all audio on-the-fly using `AudioStreamWAV`. No external sound files needed.
+  - `synth_engine_loop(duration)`: low frequency (80 Hz base + harmonics + noise) for engine rumble. Loops on demand.
+  - `synth_music_loop(duration)`: simple melodic loop (C major scale: C E G A G E).
+  - `synth_ambient_hum(duration)`: 3-tone ambient hum (55/110/220 Hz) for city background.
+- `SoundManager`: manages 3 `AudioStreamPlayer`s (engine, music, ambient).
+  - Engine pitch scaled by car speed: `0.6 + speed / 60` (idle to 1.4 at 60 km/h).
+  - Engine volume -80 dB (silent) → -16 + clamp(speed / 40, 0, 14) dB (loud at high speed).
+  - Music and ambient loop independently; all 3 layers mix into Master bus.
+- Not done: UI sounds (button clicks, mission alerts), dynamic ambient mixing (less traffic at night), music variation.
+
+## Extended missions (stage 8)
+
+Four mission types available on the minimap. Each pays on completion (tracked in `user://save.json`).
+
+- **Yellow – Delivery** (stage 5): Walk or drive. Pick up at marker A, deliver to marker B. Time = route / 9 m/s + 25 s. Pay $150 + $2/s left.
+- **Blue – Race** (stage 5): Car only. 5 checkpoints. Time = route / 10.5 m/s + 12 s. Pay $300 + $5/s left; best time tracked.
+- **Orange – Taxi** (stage 8): Car only. Pick up passenger at A, drive to B. Time = route / 8.5 m/s + 30 s. Pay $200 + $2/s left. Passenger stays in car.
+- **Brown – Multi-delivery** (stage 8): Car only. Pick up at start, deliver to 3–5 stops in any order (no order penalty). Time = total_route / 8 m/s + 20 s. Pay $250 + $2/s left.
+
+Minimap: each mission type shows its color. When active, markers update to show current objective (yellow) and future stops (grey).
+
+- Not done: passenger dialogues, re-routing on missed turns, interior vehicle views.
+
+## Police chase (stage 9)
+
+**Red – Police Chase**: Car only. Escape pursuit by one of two methods:
+
+1. **Distance**: Get 400+ m away from the police vehicle. Visual feedback shows "Escape: X m" in the status (counts down to 0, then activates).
+2. **Evasion**: Stay 30+ seconds without line of sight (more than 400 m away). Cooldown counter tracks seconds.
+
+Time limit: 2 minutes. Fail if caught (<30 m) or time expires. Pay $500 + $3/s left on success.
+
+Police behaviour:
+- Spawns 100 m away (northeast bias).
+- Pursues by lerping toward player position (8% per frame).
+- Position shown on minimap during chase.
+- Smooth, non-pathfinding pursuit (direct chase).
+
+Not done: pathfinding pursuit, roadblock setup, visual siren/lights, radio chatter, wanted levels/crimes.
 
 ## Physics notes
 

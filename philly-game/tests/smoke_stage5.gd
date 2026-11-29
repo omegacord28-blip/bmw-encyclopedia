@@ -36,12 +36,12 @@ func _init() -> void:
 
 	# --- offers
 	check(m.state == MissionManager.State.IDLE and m.offer_delivery >= 0 and m.offer_race >= 0, "two mission offers exist")
-	check(m.blips().size() == 2, "two minimap blips")
+	check(m.blips().size() >= 2, "at least two minimap blips")
 	var markers := 0
 	for c in m.get_children():
 		if c is MissionMarker:
 			markers += 1
-	check(markers == 2, "two 3D markers")
+	check(markers >= 2, "at least two 3D markers")
 
 	# --- delivery: pick up, then deliver
 	var money0 := m.money

@@ -17,13 +17,20 @@ func _init(g: RoadGraph) -> void:
 
 ## Plan route from nearest node to `dest_pos`. Returns true if path found.
 func plan_to(start_pos: Vector3, dest_pos: Vector3) -> bool:
-	var start_node := graph.nodes.keys().min_custom(func(a: int, b: int) -> bool:
-		return start_pos.distance_squared_to(Vector3(graph.nodes[a].pos.x, 0, graph.nodes[a].pos.y)) < \
-		       start_pos.distance_squared_to(Vector3(graph.nodes[b].pos.x, 0, graph.nodes[b].pos.y)))
-	var dest_node_cand := graph.nodes.keys().min_custom(func(a: int, b: int) -> bool:
-		return dest_pos.distance_squared_to(Vector3(graph.nodes[a].pos.x, 0, graph.nodes[a].pos.y)) < \
-		       dest_pos.distance_squared_to(Vector3(graph.nodes[b].pos.x, 0, graph.nodes[b].pos.y)))
+	var start_node := nearest_node(Vector2(start_pos.x, start_pos.z))
+	var dest_node_cand := nearest_node(Vector2(dest_pos.x, dest_pos.z))
 	return plan_between_nodes(start_node, dest_node_cand)
+
+
+func nearest_node(p: Vector2) -> int:
+	var best := -1
+	var best_d := INF
+	for id: int in graph.nodes:
+		var d: float = (graph.nodes[id] as RoadGraph.GNode).pos.distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = id
+	return best
 
 
 ## Plan route between two nodes. Returns true if path found.
@@ -34,7 +41,7 @@ func plan_between_nodes(start_id: int, dest_id: int) -> bool:
 		route.clear()
 		dest_node = dest_id
 		route_progress = 0.0
-		current_edge_idx = -1
+		current_edge_idx = 0
 		return true
 
 	var dist := graph.dijkstra(start_id)
@@ -46,7 +53,7 @@ func plan_between_nodes(start_id: int, dest_id: int) -> bool:
 	var curr := dest_id
 	while curr != start_id:
 		var best_prev := -1
-		var best_dist := dist[curr]
+		var best_dist: float = dist[curr]
 		for ei in graph.nodes[curr].edges:
 			var e := graph.edges[ei]
 			var prev_id := -1
@@ -55,7 +62,7 @@ func plan_between_nodes(start_id: int, dest_id: int) -> bool:
 			elif e.a == curr:
 				prev_id = e.b
 			if prev_id >= 0 and dist.has(prev_id):
-				var candidate_dist := dist[prev_id] + e.length
+				var candidate_dist: float = dist[prev_id] + e.length
 				if abs(candidate_dist - best_dist) < 0.1:
 					best_prev = prev_id
 					break
@@ -82,28 +89,19 @@ func plan_between_nodes(start_id: int, dest_id: int) -> bool:
 
 	dest_node = dest_id
 	route_progress = 0.0
-	current_edge_idx = -1
-	advance(0.0)
+	current_edge_idx = 0
 	return true
 
 
 ## Update progress along route (car has moved `distance` meters). Returns true if destination reached.
 func advance(distance: float) -> bool:
-	if route.is_empty():
-		return dest_node >= 0
-
+	if dest_node < 0:
+		return false
 	route_progress += distance
-
-	while route_progress > 0.0 and current_edge_idx < route.size() - 1:
-		var ei := route[current_edge_idx + 1].x
-		var edge := graph.edges[ei]
-		if route_progress >= edge.length:
-			route_progress -= edge.length
-			current_edge_idx += 1
-		else:
-			break
-
-	return current_edge_idx >= route.size() - 1
+	while current_edge_idx < route.size() and route_progress >= graph.edges[route[current_edge_idx].x].length:
+		route_progress -= graph.edges[route[current_edge_idx].x].length
+		current_edge_idx += 1
+	return current_edge_idx >= route.size()
 
 
 ## Current street name and next turn info.
@@ -133,9 +131,9 @@ func guidance() -> Dictionary:
 		if abs(angle) < 0.3:
 			next_turn = "straight"
 		elif angle > 0.3:
-			next_turn = "turn left"
+			next_turn = "turn right"   # +z is south, so a positive cross product is clockwise
 		else:
-			next_turn = "turn right"
+			next_turn = "turn left"
 
 		next_turn += " to " + (next_edge.street if next_edge.street else "[unnamed]")
 	else:

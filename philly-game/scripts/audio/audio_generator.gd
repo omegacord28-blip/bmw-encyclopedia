@@ -1,92 +1,63 @@
 class_name AudioGenerator
 extends RefCounted
-## Synthesize audio streams (engine, ambient) on-the-fly.
+## Procedural looping sounds as 16-bit mono AudioStreamWAV.
 
-## Generate a sine-wave tone at freq Hz, duration in seconds, amplitude 0-1.
-static func synth_tone(freq: float, duration: float, amplitude: float = 0.5) -> AudioStreamWAV:
+const RATE := 22050
+
+
+static func _to_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
+	var bytes := PackedByteArray()
+	bytes.resize(samples.size() * 2)
+	for i in samples.size():
+		bytes.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32767.0))
 	var wav := AudioStreamWAV.new()
-	var sample_rate := 44100
-	var num_samples := int(sample_rate * duration)
-	var frames := PackedVector2Array()
-
-	for i in num_samples:
-		var t := float(i) / sample_rate
-		var phase := 2.0 * PI * freq * t
-		var sample := sin(phase) * amplitude
-		frames.append(Vector2(sample, sample))
-
-	wav.mix_rate = sample_rate
-	wav.stereo = true
-	wav.data = frames
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.stereo = false
+	wav.data = bytes
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = samples.size()
 	return wav
 
 
-## Engine loop: low freq + harmonics, slightly noisy.
-static func synth_engine_loop(duration: float = 2.0) -> AudioStreamWAV:
-	var wav := AudioStreamWAV.new()
-	var sample_rate := 44100
-	var num_samples := int(sample_rate * duration)
-	var frames := PackedVector2Array()
-
-	for i in num_samples:
-		var t := float(i) / sample_rate
-		var phase := 2.0 * PI * 80.0 * t
-		var sample := 0.0
-		sample += sin(phase) * 0.4
-		sample += sin(phase * 2.0) * 0.2
-		sample += sin(phase * 3.0) * 0.1
-		sample += randf_range(-1.0, 1.0) * 0.05
-		sample = clampf(sample, -1.0, 1.0)
-		frames.append(Vector2(sample, sample))
-
-	wav.mix_rate = sample_rate
-	wav.stereo = true
-	wav.data = frames
-	return wav
+## Engine idle loop: 40 Hz firing pulses with harmonics. 0.5 s holds whole cycles, so it loops seamlessly.
+static func synth_engine_loop() -> AudioStreamWAV:
+	var n := RATE / 2
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var ph := TAU * 40.0 * t
+		var v := sin(ph) * 0.45 + sin(ph * 2.0) * 0.25 + sin(ph * 3.0) * 0.12 + sin(ph * 5.0) * 0.06
+		v *= 0.75 + 0.25 * sin(ph * 0.5)
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.15)
+		s[i] = v * 0.7 + lp * 0.12
+	return _to_wav(s)
 
 
-## Ambient city hum: mixed low frequencies.
-static func synth_ambient_hum(duration: float = 4.0) -> AudioStreamWAV:
-	var wav := AudioStreamWAV.new()
-	var sample_rate := 44100
-	var num_samples := int(sample_rate * duration)
-	var frames := PackedVector2Array()
-
-	for i in num_samples:
-		var t := float(i) / sample_rate
-		var sample := 0.0
-		sample += sin(2.0 * PI * 55.0 * t) * 0.15
-		sample += sin(2.0 * PI * 110.0 * t) * 0.1
-		sample += sin(2.0 * PI * 220.0 * t) * 0.08
-		sample = clampf(sample, -1.0, 1.0)
-		frames.append(Vector2(sample, sample))
-
-	wav.mix_rate = sample_rate
-	wav.stereo = true
-	wav.data = frames
-	return wav
-
-
-## Synth music: simple melodic loop (C major scale).
-static func synth_music_loop(duration: float = 8.0) -> AudioStreamWAV:
-	var wav := AudioStreamWAV.new()
-	var sample_rate := 44100
-	var num_samples := int(sample_rate * duration)
-	var frames := PackedVector2Array()
-
-	var notes := [261.6, 329.6, 392.0, 440.0, 392.0, 329.6]  # C E G A G E
-	var note_duration := duration / notes.size()
-
-	for i in num_samples:
-		var t := float(i) / sample_rate
-		var note_idx := int((t / duration) * notes.size()) % notes.size()
-		var freq := notes[note_idx]
-		var phase := 2.0 * PI * freq * t
-		var sample := sin(phase) * 0.3
-		sample += sin(phase * 2.0) * 0.1
-		frames.append(Vector2(sample, sample))
-
-	wav.mix_rate = sample_rate
-	wav.stereo = true
-	wav.data = frames
-	return wav
+## Distant city traffic rumble: low-passed noise, crossfaded so the loop has no click.
+static func synth_city_ambience() -> AudioStreamWAV:
+	var n := RATE * 3
+	var fade := RATE / 4
+	var raw := PackedFloat32Array()
+	raw.resize(n + fade)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var a := 0.0
+	var b := 0.0
+	for i in raw.size():
+		a = lerpf(a, rng.randf_range(-1.0, 1.0), 0.02)
+		b = lerpf(b, rng.randf_range(-1.0, 1.0), 0.2)
+		raw[i] = a * 2.2 + b * 0.08
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		s[i] = raw[i]
+	for i in fade:
+		var k := float(i) / fade
+		s[i] = raw[n + i] * (1.0 - k) + raw[i] * k
+	return _to_wav(s)
