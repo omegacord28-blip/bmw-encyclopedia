@@ -192,9 +192,10 @@ func _node_ahead(pos: Vector2) -> int:
 	var best := -1
 	var best_score := INF
 	for id: int in g.nodes:
-		var to: Vector2 = (g.nodes[id] as RoadGraph.GNode).pos - pos
+		var gn: RoadGraph.GNode = g.nodes[id]
+		var to: Vector2 = gn.pos - pos
 		var d := to.length()
-		if d > 400.0:
+		if d > 400.0 or absf(gn.y - global_position.y) > 4.5:      # (not a junction on the level above / below)
 			continue
 		var score := d + (80.0 if to.dot(fwd2) < 0.0 else 0.0)
 		if score < best_score:

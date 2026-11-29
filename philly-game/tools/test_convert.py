@@ -125,5 +125,67 @@ class TestMerge(unittest.TestCase):
             self.assertEqual(ref_meta["chunks"], new_meta["chunks"])
 
 
+class FlatField:
+    """A fake terrain: height = 0.01 * x (a steady 1 % grade towards +x), with a 12 m deep valley at 40 < x < 60."""
+    def height(self, x, z):
+        return 0.01 * x - (12.0 if 40 < x < 60 else 0.0)
+
+
+class TestTerrain(unittest.TestCase):
+    def way(self, wid, pts, ids, br=1, tunnel=False):
+        return {"id": wid, "name": "", "pts": pts, "ids": ids, "tunnel": tunnel,
+                "prm": {"hw": "primary", "w": 10.0, "l": 2, "o": 0, "sw": 1, "sd": 3, "br": br}}
+
+    def test_bridge_made_of_two_ways_has_one_straight_deck(self):
+        # one bridge across the valley, split into two OSM ways at a junction node (id 2) in the middle
+        a = self.way(1, [(30.0, 0.0), (50.0, 0.0)], [1, 2])
+        b = self.way(2, [(50.0, 0.0), (70.0, 0.0)], [2, 3])
+        ground = self.way(3, [(0.0, 0.0), (30.0, 0.0)], [0, 1], br=0)
+        ground2 = self.way(4, [(70.0, 0.0), (100.0, 0.0)], [3, 4], br=0)
+        import collections
+        convert.structure_heights([ground, a, b, ground2], FlatField(), collections.Counter())
+        # the abutments are at ground height (0.30 and 0.70), the joint is on the straight line between them
+        self.assertAlmostEqual(a["z"][0], 0.30, places=2)
+        self.assertAlmostEqual(b["z"][-1], 0.70, places=2)
+        self.assertAlmostEqual(a["z"][1], 0.50, places=2)       # NOT the 12 m deeper valley floor
+        self.assertAlmostEqual(b["z"][0], 0.50, places=2)
+        self.assertEqual(a["st"], 1)
+        self.assertEqual((a["prm"]["sd"], a["prm"]["sw"]), (0, 0))     # structures get no sidewalks
+        self.assertNotIn("z", ground)
+
+    def test_tunnel_floor_uses_the_ground_outside_the_portals(self):
+        import collections
+        # the OSM end nodes sit on a 5 m embankment; the road outside is at 0.30 / 0.60
+        class Embankment:
+            def height(self, x, z):
+                return 5.0 if 31 < x < 59 else 0.01 * x
+        t = self.way(7, [(30.0, 0.0), (60.0, 0.0)], [5, 6], br=0, tunnel=True)
+        feats = convert.structure_heights([t], Embankment(), collections.Counter())
+        self.assertEqual(len(feats), 1)
+        self.assertLess(t["z"][0], 0.4)
+        self.assertLess(t["z"][-1], 0.7)
+        self.assertGreaterEqual(feats[0]["top"][0], t["z"][0] + 6.4)     # slab with clearance
+
+    def test_lattice_carves_a_polygon_and_a_corridor(self):
+        import tempfile, os, struct, array
+        import terrain_field as tf
+        with tempfile.TemporaryDirectory() as d:
+            info = {"chunk_size": 250.0, "cell": 250.0 / 64, "bounds": [0, 0, 0, 0], "min": 10, "max": 10}
+            with open(os.path.join(d, "index.json"), "w") as f:
+                json.dump(info, f)
+            tile = array.array("h", [1000] * (65 * 65))
+            with open(os.path.join(d, "t_0_0.ter"), "wb") as f:
+                f.write(b"TRN1" + struct.pack("<Hh", 65, 0) + tile.tobytes())
+            lat = tf.Lattice(d)
+            lat.carve_polygon([(40, 40), (120, 40), (120, 120), (40, 120)], 8.0)       # a pond bed at 8 m
+            lat.carve_corridor([(150.0, 200.0), (200.0, 200.0)], [6.0, 6.0], 5.0)       # a tunnel cut at 6 m
+            out = os.path.join(d, "out")
+            lat.write(out, {})
+            back = tf.TerrainField.load(out)
+            self.assertAlmostEqual(back.height(80, 80), 8.0, places=2)
+            self.assertAlmostEqual(back.height(10, 10), 10.0, places=2)               # untouched
+            self.assertAlmostEqual(back.height(175, 200), 6.0, places=2)
+
+
 if __name__ == "__main__":
     unittest.main()

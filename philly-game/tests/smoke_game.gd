@@ -155,7 +155,7 @@ func _initialize() -> void:
 	var ph: int = services.nearest(ServiceManager.PHARMACY, police.target_pos2())
 	var ph_pos: Vector2 = services.places[ph]["pos"]
 	main._loader.ensure_loaded_at(Vector3(ph_pos.x, 0, ph_pos.y))
-	hero.global_position = Vector3(ph_pos.x, 0.6, ph_pos.y)
+	hero.global_position = _at(ph_pos.x, ph_pos.y, 0.6)
 	await _frames(10)
 	_expect(hero.health >= 89.0 and m.money == 980, "pharmacy: +50 health for $20 (%.0f hp, $%d)" % [hero.health, m.money])
 
@@ -182,7 +182,7 @@ func _initialize() -> void:
 	var old_col := car.color
 	var money0 := m.money
 	main._loader.ensure_loaded_at(Vector3(shop_pos.x, 0, shop_pos.y))
-	car.global_position = Vector3(shop_pos.x, 0.8, shop_pos.y)
+	car.global_position = _at(shop_pos.x, shop_pos.y, 0.8)
 	car.linear_velocity = Vector3.ZERO
 	car.reset_motion()
 	await _frames(10)
@@ -270,7 +270,7 @@ func _real_world_checks(main: Node) -> void:
 		var n: Vector2 = sw["n"]
 		var w: float = sw["w"]
 		var start := c + n * (w * 0.5 - 1.0)
-		hero.global_position = Vector3(start.x, 0.4, start.y)
+		hero.global_position = Vector3(start.x, Terrain.height(start.x, start.y) + 0.4, start.y)
 		hero.cam_yaw = 0.0
 		await _frames(20)
 		hero.move_input = n * 0.5            # walking pace: 3.5 m/s
@@ -281,15 +281,17 @@ func _real_world_checks(main: Node) -> void:
 		hero.move_input = Vector2.ZERO
 		await _frames(10)
 		var off := (Vector2(hero.global_position.x, hero.global_position.z) - c).dot(n)
-		_expect(off > w * 0.5 + 0.4 and hero.global_position.y > 0.25 and hero.global_position.y < 0.34,
-			"player climbs the curb onto the sidewalk (height %.2f m, %.1f m from the centre line, w/2 = %.1f)" % [hero.global_position.y, off, w * 0.5])
+		var rel := hero.global_position.y - Terrain.height(hero.global_position.x, hero.global_position.z)
+		_expect(off > w * 0.5 + 0.4 and rel > 0.2 and rel < 0.42,
+			"player climbs the curb onto the sidewalk (%.2f m above the ground, %.1f m from the centre line, w/2 = %.1f)" % [rel, off, w * 0.5])
 		hero.move_input = -n * 0.5
 		for i in 70:
 			await physics_frame
 		hero.move_input = Vector2.ZERO
 		await _frames(10)
 		var back := (Vector2(hero.global_position.x, hero.global_position.z) - c).dot(n)
-		_expect(back < w * 0.5 and hero.global_position.y < 0.22, "...and steps back down onto the road (height %.2f m)" % hero.global_position.y)
+		var down := hero.global_position.y - Terrain.height(hero.global_position.x, hero.global_position.z)
+		_expect(back < w * 0.5 and down < 0.22, "...and steps back down onto the road (%.2f m above the ground)" % down)
 
 	# water: wading slows, staying in drowns
 	var lake := Vector2.ZERO
@@ -316,7 +318,7 @@ func _real_world_checks(main: Node) -> void:
 			break
 	_expect(found, "the map has lakes / ponds (largest %.0f m2)" % best)
 	if found:
-		hero.global_position = Vector3(lake.x, 2.0, lake.y)
+		hero.global_position = _at(lake.x, lake.y, 2.0)
 		loader.ensure_loaded_at(hero.global_position)
 		await _frames(30)
 		_expect(loader.water_at(lake), "the lake is recognised as water")
@@ -334,7 +336,7 @@ func _real_world_checks(main: Node) -> void:
 		await _frames(10)
 
 	# streaming: a long jump across the city loads the new surroundings from worker threads
-	var far := Vector3(-1734.0, 1.0, 5413.0)
+	var far := _at(-1734.0, 5413.0, 1.0)
 	hero.set_active(true)
 	main._state = 0
 	hero.global_position = far
@@ -365,7 +367,7 @@ func _city_life_checks(main: Node) -> void:
 	hero.set_active(true)
 	main._state = 0
 	# parked cars: a parking lot with cars; one of them is solid
-	var lot := Vector3(130.0, 1.0, 735.0)
+	var lot := _at(130.0, 735.0, 1.0)
 	hero.global_position = lot
 	loader.load_around_now(1)
 	await _frames(5)
@@ -390,7 +392,7 @@ func _city_life_checks(main: Node) -> void:
 	for p: Dictionary in places:
 		if Vector2(p["x"], p["z"]).distance_to(Vector2(-37, 6)) < Vector2(near["x"], near["z"]).distance_to(Vector2(-37, 6)):
 			near = p
-	hero.global_position = Vector3(float(near["x"]) + 8.0, 1.0, float(near["z"]) + 8.0)
+	hero.global_position = _at(float(near["x"]) + 8.0, float(near["z"]) + 8.0, 1.0)
 	loader.ensure_loaded_at(hero.global_position)
 	main._places_mgr.reference = hero
 	main._places_mgr._timer = 0.0
@@ -479,7 +481,7 @@ func _gps_checks(main: Node) -> void:
 
 	# the full-screen map: pauses the game, a tap sets a waypoint, close resumes
 	main._cancel_route()
-	hero.global_position = Vector3(from.x, 1.0, from.y)
+	hero.global_position = _at(from.x, from.y, 1.0)
 	main._state = 0
 	main._open_map()
 	_expect(main.get_tree().paused and main._hud.map.visible, "map opens and pauses the game")
@@ -518,6 +520,12 @@ func _expect(ok: bool, what: String) -> void:
 func _finish() -> void:
 	print("RESULT: %s" % ("OK" if _fails.is_empty() else "FAIL (%d)" % _fails.size()))
 	quit(0 if _fails.is_empty() else 1)
+
+
+
+## A point `dy` metres above the real ground at world (x, z).
+func _at(x: float, z: float, dy: float) -> Vector3:
+	return Vector3(x, Terrain.height(x, z) + dy, z)
 
 
 func _frames(n: int) -> void:

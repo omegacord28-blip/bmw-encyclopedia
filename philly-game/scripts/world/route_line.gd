@@ -4,6 +4,7 @@ extends MeshInstance3D
 
 const WIDTH := 1.5
 const Y := 0.31
+const STEP := 4.0
 
 var _mat := StandardMaterial3D.new()
 var _t := 0.0
@@ -29,28 +30,42 @@ func clear() -> void:
 	mesh = null
 
 
-## `points`: route polyline in world xz.
-func show_route(points: PackedVector2Array) -> void:
+## `points`: route polyline in world xz; `zs` (optional, same size): road height on bridges / in tunnels,
+## NAN where the route follows the ground. The ribbon is resampled every STEP metres so it hugs the hills.
+func show_route(points: PackedVector2Array, zs := PackedFloat32Array()) -> void:
 	if points.size() < 2:
 		mesh = null
 		return
+	var has_z := zs.size() == points.size()
 	var v := PackedVector3Array()
 	var c := PackedColorArray()
 	var n := PackedVector3Array()
 	var col := Color(0.2, 0.85, 1.0)
 	for i in points.size() - 1:
 		var d := points[i + 1] - points[i]
-		if d.length() < 0.05:
+		var seg_len := d.length()
+		if seg_len < 0.05:
 			continue
 		var side := Vector2(-d.y, d.x).normalized() * WIDTH * 0.5
-		var a0 := points[i] - side
-		var b0 := points[i] + side
-		var a1 := points[i + 1] - side
-		var b1 := points[i + 1] + side
-		for p: Vector2 in [a0, b0, b1, a0, b1, a1]:
-			v.append(Vector3(p.x, Y, p.y))
-			c.append(col)
-			n.append(Vector3.UP)
+		var steps := maxi(int(ceil(seg_len / STEP)), 1)
+		for k in steps:
+			var t0 := float(k) / float(steps)
+			var t1 := float(k + 1) / float(steps)
+			var q0 := points[i].lerp(points[i + 1], t0)
+			var q1 := points[i].lerp(points[i + 1], t1)
+			var y0 := Terrain.height(q0.x, q0.y) + Y
+			var y1 := Terrain.height(q1.x, q1.y) + Y
+			if has_z and is_finite(zs[i]) and is_finite(zs[i + 1]):
+				y0 = lerpf(zs[i], zs[i + 1], t0) + Y
+				y1 = lerpf(zs[i], zs[i + 1], t1) + Y
+			var a0 := Vector3(q0.x - side.x, y0, q0.y - side.y)
+			var b0 := Vector3(q0.x + side.x, y0, q0.y + side.y)
+			var a1 := Vector3(q1.x - side.x, y1, q1.y - side.y)
+			var b1 := Vector3(q1.x + side.x, y1, q1.y + side.y)
+			for p: Vector3 in [a0, b0, b1, a0, b1, a1]:
+				v.append(p)
+				c.append(col)
+				n.append(Vector3.UP)
 	if v.is_empty():
 		mesh = null
 		return

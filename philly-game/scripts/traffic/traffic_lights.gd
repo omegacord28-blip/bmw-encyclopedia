@@ -48,7 +48,7 @@ func setup(graph: RoadGraph) -> void:
 				_approach[key(arr.x, arr.y)] = Vector2i(g.sig, axis)
 				var right := Vector2(-d.y, d.x)
 				var p2 := g.pos - d * g.stop_off + right * (e.width * 0.5 + 0.8)
-				var head := {"group": g.sig, "axis": axis, "pos": Vector3(p2.x, ChunkBuilder.Y_SIDEWALK, p2.y),
+				var head := {"group": g.sig, "axis": axis, "pos": Vector3(p2.x, Terrain.height(p2.x, p2.y) + ChunkBuilder.Y_SIDEWALK, p2.y),
 					"yaw": atan2(-d.x, -d.y)}
 				_heads.append(head)
 				var base: Vector3 = head["pos"]

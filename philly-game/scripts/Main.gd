@@ -69,6 +69,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 
 	_meta = WorldData.load_meta()
+	Terrain.setup()                     # real ground elevation (the ground is flat if the data is missing)
 	if _meta.is_empty():
 		_hud.set_notice("Немає даних карти. Запустіть tools/fetch_osm.py і tools/convert.py (див. README).")
 		_cam.position = Vector3(0, 30, 0)
@@ -180,7 +181,7 @@ func _find_spawn() -> void:
 	var right := Vector2(-dir.y, dir.x)
 	var p := pos + right * 1.8   # right-hand lane
 	var yaw := atan2(-dir.x, -dir.y)
-	_spawn_car = Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, 1.0, p.y))
+	_spawn_car = Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, Terrain.height(p.x, p.y) + 1.0, p.y))
 
 
 func _reset_actors() -> void:
@@ -246,10 +247,15 @@ func _hold_parked_cars() -> void:
 			continue
 		var held := c != _car or _state != State.IN_CAR
 		var ground := _loader.has_ground(c.global_position)
-		var want_frozen := held and not ground and c.global_position.y > -6.0
+		var want_frozen := held and not ground and not _below_ground(c.global_position, 6.0)
 		if want_frozen != c.freeze:
 			c.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 			c.freeze = want_frozen
+
+
+## True when `p` has dropped `depth` metres below the ground at its own position (fell off the map).
+func _below_ground(p: Vector3, depth: float) -> bool:
+	return p.y < Terrain.height(p.x, p.z) - depth
 
 
 ## What the interact button would act on right now: a Car (enter), an NpcCar (carjack) or null.
@@ -305,7 +311,8 @@ func _enter(car: Car) -> void:
 ## Pull the driver out of a traffic car and take it. A crime: +1 star (+2 for a police car).
 func _carjack(npc: NpcCar) -> void:
 	var xf := npc.global_transform
-	xf.origin.y = 0.6
+	xf.origin.y = npc.global_position.y + 0.4
+	xf.basis = Basis(Vector3.UP, xf.basis.get_euler().y)        # level, even if the traffic car was tilted
 	var f := npc.forward2()
 	var car := Car.new(npc.car_type, npc.color)
 	car.transform = xf
@@ -535,7 +542,7 @@ func _on_wasted() -> void:
 		var pos: Vector2 = _services.places[h]["pos"]
 		_state = State.ON_FOOT
 		_player.set_active(true)
-		_player.global_position = Vector3(pos.x, 0.6, pos.y)
+		_player.global_position = Vector3(pos.x, Terrain.height(pos.x, pos.y) + 0.6, pos.y)
 		_player.velocity = Vector3.ZERO
 		_loader.target = _player
 		_loader.ensure_loaded_at(_player.global_position)
@@ -592,8 +599,8 @@ func _process(delta: float) -> void:
 		(_state == State.ON_FOOT and target != null) or (_state == State.IN_CAR and can_exit),
 		target is NpcCar)
 	var npc_n := _traffic.npc_count() if _traffic != null else 0
-	_hud.update_info("%d FPS  |  машин %d  |  x %.0f z %.0f" % [
-		Engine.get_frames_per_second(), npc_n, active.global_position.x, active.global_position.z],
+	_hud.update_info("%d FPS  |  машин %d  |  x %.0f z %.0f  |  висота %.0f м" % [
+		Engine.get_frames_per_second(), npc_n, active.global_position.x, active.global_position.z, active.global_position.y],
 		_loader.street_at(active.global_position), _car.speed_kmh())
 
 	if _navigator != null and _navigator.active:
@@ -634,7 +641,7 @@ func _physics_process(delta: float) -> void:
 	if _state == State.ON_FOOT and _traffic != null:
 		_check_run_over()
 	_safe_timer -= delta
-	if _safe_timer <= 0.0 and a.global_position.y > -0.5 and _loader.has_ground(a.global_position):
+	if _safe_timer <= 0.0 and not _below_ground(a.global_position, 0.5) and _loader.has_ground(a.global_position):
 		_safe_timer = 1.0
 		_safe_pos = a.global_position
 	_hold_parked_cars()
@@ -643,7 +650,7 @@ func _physics_process(delta: float) -> void:
 		_player.cam_yaw = _cam.yaw
 		_cam.look_input = _hud.get_look()
 		_cam.follow(delta, _player.global_position, _cam.yaw)
-		if _player.global_position.y < -8.0:
+		if _below_ground(_player.global_position, 8.0):
 			_fell_off_map()
 	else:
 		_car.steer_in = move.x
@@ -651,7 +658,7 @@ func _physics_process(delta: float) -> void:
 		_car.brake_in = _hud.get_brake()
 		_cam.look_input = Vector2.ZERO
 		_cam.follow(delta, _car.global_position, _car.heading())
-		if _car.global_position.y < -8.0:
+		if _below_ground(_car.global_position, 8.0):
 			_fell_off_map()
 
 	_update_navigation(delta, a)
@@ -735,7 +742,7 @@ func _update_navigation(delta: float, a: Node3D) -> void:
 	_route_timer -= delta
 	if _route_timer <= 0.0 and _navigator.active:
 		_route_timer = 0.4
-		_route_line.show_route(_navigator.route_ahead(260.0))
+		_route_line.show_route(_navigator.route_ahead(260.0), _navigator.route_ahead_z(260.0))
 
 
 func _setup_inputs() -> void:

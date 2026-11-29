@@ -130,7 +130,7 @@ func _physics_process(delta: float) -> void:
 	for i in range(cops.size() - 1, -1, -1):
 		var c := cops[i]
 		var d := c.pos2().distance_to(tp)
-		if d > DESPAWN or c.global_position.y < -5.0 or (c.stuck_for > 8.0 and d > 12.0 and not c.wrecked) \
+		if d > DESPAWN or c.global_position.y < Terrain.height(c.global_position.x, c.global_position.z) - 5.0 or (c.stuck_for > 8.0 and d > 12.0 and not c.wrecked) \
 				or (c.wrecked and c.idle_time > 8.0) or (stars == 0 and (c.idle_time > 25.0 or (c.idle_time > 4.0 and d > 70.0))):
 			c.queue_free()
 			cops.remove_at(i)
@@ -188,15 +188,20 @@ func _update_field(tp: Vector2) -> void:
 	var best := -1
 	var best_d := 70.0
 	var best_s := 0.0
+	var ty := target.global_position.y
 	for ei in graph.edges_near(tp, 70.0):
 		var e := graph.edges[ei]
 		for i in e.pts.size() - 1:
 			var q := Geometry2D.get_closest_point_to_segment(tp, e.pts[i], e.pts[i + 1])
 			var d := q.distance_to(tp)
 			if d < best_d:
+				var s := e.cum[i] + q.distance_to(e.pts[i])
+				# a bridge over the target (or a road under it) is not the road it stands on
+				if not e.z.is_empty() and absf(e.y_at(s) - ty) > 4.0:
+					continue
 				best_d = d
 				best = ei
-				best_s = e.cum[i] + q.distance_to(e.pts[i])
+				best_s = s
 	target_road_dist = best_d if best >= 0 else 999.0
 	if best < 0:
 		var n := graph.nearest_node(tp)
@@ -244,7 +249,9 @@ func _join_patrols() -> void:
 	for n: NpcCar in traffic.npcs.duplicate():
 		if n.is_police() and n.pos2().distance_to(tp) < 220.0 and active_cops() < COPS_FOR[stars]:
 			var f := n.forward2()
-			_add_cop(n.global_transform, Vector3(f.x, 0.0, f.y) * n.speed)
+			var xf := n.global_transform
+			xf.origin.y += 0.5                      # (traffic cars drive a few cm above the road)
+			_add_cop(xf, Vector3(f.x, 0.0, f.y) * n.speed)
 			traffic.remove_npc(n)
 
 
@@ -283,14 +290,13 @@ func _dispatch(tp: Vector2) -> void:
 		var lane := 0.0 if e.oneway else e.width * 0.25
 		var q := p + Vector2(-t.y, t.x) * lane
 		var yaw := atan2(-t.x, -t.y)
-		_add_cop(Transform3D(Basis(Vector3.UP, yaw), Vector3(q.x, 0.7, q.y)), Vector3(t.x, 0.0, t.y) * 8.0)
+		_add_cop(Transform3D(Basis(Vector3.UP, yaw), Vector3(q.x, e.y_at(s) + 0.7, q.y)), Vector3(t.x, 0.0, t.y) * 8.0)   # (on the deck if the road is a bridge)
 		return
 
 
 func _add_cop(xf: Transform3D, vel: Vector3) -> void:
 	var cop := PoliceCar.new()
 	cop.manager = self
-	xf.origin.y = maxf(xf.origin.y, 0.7)
 	xf.basis = Basis(Vector3.UP, xf.basis.get_euler().y)
 	cop.transform = xf
 	add_child(cop)

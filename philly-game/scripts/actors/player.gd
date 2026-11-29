@@ -27,6 +27,8 @@ func _init() -> void:
 	name = "Player"
 	collision_layer = CarModel.LAYER_PLAYER
 	collision_mask = CarModel.LAYER_WORLD | CarModel.LAYER_VEHICLES
+	floor_snap_length = 0.6                 # stay glued to the ground going downhill
+	floor_max_angle = deg_to_rad(52.0)      # hillsides up to ~125 % can be walked
 	_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35

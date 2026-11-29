@@ -530,6 +530,6 @@ func _sync_markers() -> void:
 			var w: Array = want[key]
 			var m := MissionMarker.new(w[1], w[2], w[3])
 			m.set_meta("pos", w[0])
-			m.position = Vector3(w[0].x, ChunkBuilder.Y_ROAD, w[0].y)
+			m.position = Vector3(w[0].x, graph.surface_y(w[0]) + ChunkBuilder.Y_ROAD, w[0].y)
 			add_child(m)
 			_markers[key] = m

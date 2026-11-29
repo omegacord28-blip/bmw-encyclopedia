@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "samples": 65,
+ "cell": 3.90625,
+ "chunk_size": 250.0,
+ "bounds": [
+  -16,
+  -35,
+  15,
+  34
+ ],
+ "unit": "int16 centimetres",
+ "vertical_datum": "NAVD88",
+ "source": "USGS 3DEP 1 m DEM, project PA_17County_D24",
+ "min": -1.5,
+ "max": 114.96,
+ "credit": "Elevation: USGS 3D Elevation Program (3DEP) 1 m DEM, public domain",
+ "baked": "lake / river beds and tunnel cuts",
+ "source_raw": "terrain_raw"
+}

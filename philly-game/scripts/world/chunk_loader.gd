@@ -180,7 +180,7 @@ func _refresh() -> void:
 func apply_quality(shadows: bool, tree_range: float) -> void:
 	for entry: Dictionary in _loaded.values():
 		for child in (entry["node"] as Node3D).get_children():
-			if child is MeshInstance3D and child.name == "BuildingsHi":
+			if child is MeshInstance3D and (child.name == "BuildingsHi" or child.name == "TerrainHi"):
 				(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
 					else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			elif child is MultiMeshInstance3D:

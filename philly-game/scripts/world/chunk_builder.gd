@@ -10,11 +10,12 @@ extends RefCounted
 ## props, 1-2 MultiMeshes of trees, and static collision. Fewer draw calls beat fewer polygons.
 
 const LOD_SWITCH := 320.0   # m from chunk centre: hi-LOD below, lo-LOD above
+const TERRAIN_LOD := 320.0  # same for the ground mesh (fine 3.9 m grid / coarse 15.6 m grid)
 const PROPS_RANGE := 260.0
 
-# Heights of flat layers (m). The collision slab is at Y_ROAD; sidewalks stand 12 cm above it
-# behind a sloped curb (38 deg, walkable). Roads of higher class sit a few mm higher so crossing
-# ribbons never z-fight.
+# Heights of layers above the ground surface (Terrain.height) in metres. The collision surface (a
+# HeightMapShape3D over the same lattice) is at Y_ROAD; sidewalks stand 12 cm above it behind a sloped
+# curb (38 deg, walkable). Roads of higher class sit a few mm higher so crossing ribbons never z-fight.
 const Y_GROUND := 0.0
 const Y_ROAD := 0.16
 const CURB_W := 0.15
@@ -25,6 +26,27 @@ const Y_MARK := 0.22
 const Y_TREE := 0.10
 const SIDEWALK_W := 2.0
 const UP := Vector3.UP
+
+# Draping: land-use patches float AREA_BASE above the fine ground mesh and are cut into triangles until
+# they follow it within AREA_TOL; roads and paths are resampled every ROAD_STEP metres.
+const AREA_BASE := 0.05
+const AREA_TOL := 0.04
+const AREA_MAX_EDGE := 40.0
+const AREA_MIN_EDGE := 3.5
+const ROAD_STEP := 5.0            # roads / paths are resampled at least this densely along their length ...
+const ROAD_MIN_STEP := 1.5        # ... and down to this where the ground curves (deviation above ROAD_TOL)
+const ROAD_TOL := 0.04
+const CROSS_MAX := 0.35           # a ribbon edge never differs more than this from its centre line in height
+const TINT_KINDS := ["residential", "commercial", "industrial"]    # painted into the ground colours instead
+const SOFT_KINDS := ["wood", "grass", "park", "scrub"]    # ... and so are these when the patch is big
+const SOFT_MIN_AREA := 2500.0                             # m2; smaller ones keep a crisp draped overlay
+const DECK_THICK := 0.9           # bridge deck slab
+const PARAPET_H := 0.95
+const PARAPET_W := 0.35
+const TUNNEL_ROOF := 1.1          # thickness of the slab over a tunnel
+const TUNNEL_SIDE := 3.0          # clear width beside the road inside a tunnel (the ground is cut flat that wide)
+const DECK_COLOR := Color(0.55, 0.55, 0.53)
+const DECK_UNDER_COLOR := Color(0.38, 0.38, 0.37)
 
 const GROUND_SURFACES := ["ground", "asphalt", "sidewalk", "paint", "water", "lamp_pool"]
 const PROP_SURFACES := ["props", "lamp_head"]
@@ -140,6 +162,10 @@ var parked_data := PackedFloat32Array()
 var parked_count := 0
 var tree_data: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
 var tree_count: Array[int] = [0, 0]
+var grid := PackedFloat32Array()         # this chunk's ground lattice (65 x 65), water / tunnels carved in
+var base_col := PackedColorArray()       # ground colour per lattice point (land-use tint)
+var _tc := {}                            # Vector2i -> terrain tile (this builder's own cache, lock free)
+var _tsize := 250.0
 
 
 # ------------------------------------------------------------------ entry points
@@ -149,6 +175,7 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 	b.ox = center.x
 	b.oz = center.z
 	b.chunk_half = chunk_size * 0.5
+	b._tsize = chunk_size
 	for s: String in GROUND_SURFACES:
 		b.ground[s] = Surf.new()
 	for s: String in BUILDING_SURFACES:
@@ -157,19 +184,19 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 	for s: String in PROP_SURFACES:
 		b.props[s] = Surf.new()
 
-	var h := chunk_size * 0.5
-	var gs: Surf = b.ground["ground"]
-	b._planar_quad(gs, Vector3(-h, Y_GROUND, -h), Vector3(h, Y_GROUND, -h), Vector3(h, Y_GROUND, h),
-		Vector3(-h, Y_GROUND, h), GROUND_COLOR, 8.0, 8.0)
+	var key := Vector2i(int(data.get("cx", 0)), int(data.get("cz", 0)))
+	b._prepare_terrain(key, data)
 
 	for a: Dictionary in data.get("a", []):
 		b._add_area(a)
 	for wl: Dictionary in data.get("wl", []):
 		b._add_water_line(wl)
-	for rl: Array in data.get("rl", []):
+	for rl: Variant in data.get("rl", []):
 		b._add_rail(rl)
 	for r: Dictionary in data.get("r", []):
 		b._add_road(r)
+	for tn: Dictionary in data.get("tn", []):
+		b._add_tunnel(tn)
 	for cr: Dictionary in data.get("cr", []):
 		b._add_crossing(cr)
 	for bd: Dictionary in data.get("b", []):
@@ -182,8 +209,17 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 	for t: Array in data.get("tr", []):
 		b._add_tree(t)
 
+	var hmap := b.grid.duplicate()
+	for k in hmap.size():
+		hmap[k] += Y_ROAD
+	var centre := Vector2(center.x, center.z)
 	return {
-		"key": Vector2i(int(data.get("cx", 0)), int(data.get("cz", 0))),
+		"key": key,
+		"terrain": {
+			"hi": TerrainMesh.fine(b.grid, b.base_col, centre, chunk_size),
+			"lo": TerrainMesh.coarse(b.grid, b.base_col, centre, chunk_size),
+			"hmap": hmap,
+		},
 		"ground": _finish(b.ground, GROUND_SURFACES),
 		"hi": _finish(b.hi, BUILDING_SURFACES),
 		"lo": _finish(b.lo, BUILDING_SURFACES),
@@ -214,8 +250,15 @@ static func assemble(prep: Dictionary, center: Vector3) -> Node3D:
 	root.position = center
 	var size: float = prep["size"]
 
+	var terr: Dictionary = prep["terrain"]
+	var th := _terrain_node("TerrainHi", terr["hi"], shadows)
+	th.visibility_range_end = TERRAIN_LOD
+	root.add_child(th)
+	var tl := _terrain_node("TerrainLo", terr["lo"], false)
+	tl.visibility_range_begin = TERRAIN_LOD
+	root.add_child(tl)
 	root.add_child(_mesh("Ground", prep["ground"], false))
-	root.add_child(_make_collision(prep["col"], size))
+	root.add_child(_make_collision(prep["col"], terr["hmap"], size))
 	if not (prep["lo"] as Array).is_empty():
 		var mh := _mesh("BuildingsHi", prep["hi"], shadows)
 		mh.visibility_range_end = LOD_SWITCH
@@ -289,17 +332,33 @@ static func _tree_instances(kind: int, count: int, buf: PackedFloat32Array) -> M
 	return mmi
 
 
-## Static collision: one flat slab at road height + one two-sided trimesh (building walls, sidewalks
-## and curbs, trunks of trees next to roads). Everything lives on physics layer 1.
-static func _make_collision(faces: PackedVector3Array, chunk_size: float) -> StaticBody3D:
+static func _terrain_node(node_name: String, arrays: Array, cast_shadows: bool) -> MeshInstance3D:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.surface_set_material(0, WorldMaterials.get_mat("ground"))
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows \
+		else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Static collision: a HeightMapShape3D over the chunk's ground lattice (surface Y_ROAD above the drawn
+## ground) + one two-sided trimesh (building walls, sidewalks and curbs, bridge decks, tunnel roofs,
+## trunks of trees next to roads). Everything lives on physics layer 1.
+static func _make_collision(faces: PackedVector3Array, hmap: PackedFloat32Array, chunk_size: float) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = "Collision"
-	var slab := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(chunk_size, 1.0, chunk_size)
-	slab.shape = box
-	slab.position = Vector3(0.0, Y_ROAD - 0.5, 0.0)
-	body.add_child(slab)
+	var surface := CollisionShape3D.new()
+	var hs := HeightMapShape3D.new()
+	hs.map_width = Terrain.N
+	hs.map_depth = Terrain.N
+	hs.map_data = hmap
+	surface.shape = hs
+	var cell := chunk_size / float(Terrain.CELLS)
+	surface.scale = Vector3(cell, 1.0, cell)
+	body.add_child(surface)
 	if not faces.is_empty():
 		var trimesh := ConcavePolygonShape3D.new()
 		trimesh.backface_collision = true
@@ -324,6 +383,182 @@ func _poly(arr: Array) -> PackedVector2Array:
 
 static func _v3(p: Vector2, y: float) -> Vector3:
 	return Vector3(p.x, y, p.y)
+
+
+# ------------------------------------------------------------------ terrain
+## Ground height at a chunk-local xz position (real elevation, world y).
+func _ty(p: Vector2) -> float:
+	if not Terrain.enabled:
+		return 0.0
+	var x := p.x + ox
+	var z := p.y + oz
+	var key := Vector2i(floori(x / _tsize), floori(z / _tsize))
+	var t: Variant = _tc.get(key)
+	if t == null:
+		if not Terrain.has_tile(key):
+			return Terrain.height(x, z)          # beyond the mapped area: the edge height
+		t = Terrain.tile(key)
+		_tc[key] = t
+	return Terrain.sample(t, (x - key.x * _tsize) / Terrain.cell, (z - key.y * _tsize) / Terrain.cell)
+
+
+func _vt(p: Vector2, off: float) -> Vector3:
+	return Vector3(p.x, _ty(p) + off, p.y)
+
+
+## This chunk's ground lattice: heights (lake / river beds and tunnel cuts are already baked into the
+## tiles by tools/convert.py) and the land-use tint of every lattice point.
+func _prepare_terrain(key: Vector2i, data: Dictionary) -> void:
+	var n := Terrain.N
+	grid = Terrain.tile(key).duplicate()
+	base_col.resize(n * n)
+	base_col.fill(GROUND_COLOR)
+	var cell := _tsize / float(Terrain.CELLS)
+	for a: Dictionary in data.get("a", []):
+		var kind: String = a.get("k", "")
+		if not (kind in TINT_KINDS or kind in SOFT_KINDS):
+			continue
+		var poly := _poly(a["p"])
+		if poly.size() < 3 or not _is_tinted(kind, poly):
+			continue
+		var r := Rect2(poly[0], Vector2.ZERO)
+		for p in poly:
+			r = r.expand(p)
+		var i0 := maxi(int(floor((r.position.x + chunk_half) / cell)), 0)
+		var i1 := mini(int(ceil((r.end.x + chunk_half) / cell)), n - 1)
+		var j0 := maxi(int(floor((r.position.y + chunk_half) / cell)), 0)
+		var j1 := mini(int(ceil((r.end.y + chunk_half) / cell)), n - 1)
+		var col: Color = AREA_COLOR[kind]
+		for j in range(j0, j1 + 1):
+			for i in range(i0, i1 + 1):
+				if Geometry2D.is_point_in_polygon(Vector2(-chunk_half + i * cell, -chunk_half + j * cell), poly):
+					base_col[j * n + i] = col
+
+
+## Land use that is painted into the ground colours instead of being a separate overlay: the broad
+## kinds always, big woods / lawns / parks too (their edges are hidden by trees anyway).
+static func _is_tinted(kind: String, poly: PackedVector2Array) -> bool:
+	return kind in TINT_KINDS or (kind in SOFT_KINDS and absf(_signed_area(poly)) >= SOFT_MIN_AREA)
+
+
+## Up-facing unit normal of the quad a-b-c-d (cyclic order).
+static func _qn(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> Vector3:
+	var nrm := (c - a).cross(d - b)
+	if nrm.length_squared() < 1e-9:
+		return UP
+	if nrm.y < 0.0:
+		nrm = -nrm
+	return nrm.normalized()
+
+
+## Flat-coloured quad (cyclic corners, chunk-local xz) lying `off` above the ground.
+func _quad_d(s: Surf, a: Vector2, b: Vector2, c: Vector2, d: Vector2, off: float, col: Color) -> void:
+	var va := _vt(a, off)
+	var vb := _vt(b, off)
+	var vc := _vt(c, off)
+	var vd := _vt(d, off)
+	var z := Vector2.ZERO
+	s.quad(va, vb, vc, vd, _qn(va, vb, vc, vd), col, z, z, z, z)
+
+
+## Polygon lying `off` above the ground: triangles are cut until they follow the terrain.
+func _fill_draped(s: Surf, poly: PackedVector2Array, off: float, col: Color, sx: float, sz: float) -> void:
+	var idx := Geometry2D.triangulate_polygon(poly)
+	for i in range(0, idx.size(), 3):
+		_tri_draped(s, poly[idx[i]], poly[idx[i + 1]], poly[idx[i + 2]], off, col, sx, sz, 0)
+
+
+func _tri_draped(s: Surf, a: Vector2, b: Vector2, c: Vector2, off: float, col: Color, sx: float, sz: float,
+		depth: int) -> void:
+	var lab := a.distance_squared_to(b)
+	var lbc := b.distance_squared_to(c)
+	var lca := c.distance_squared_to(a)
+	var longest := maxf(lab, maxf(lbc, lca))
+	var ha := _ty(a)
+	var hb := _ty(b)
+	var hc := _ty(c)
+	if depth < 9 and longest > AREA_MIN_EDGE * AREA_MIN_EDGE:
+		var split := longest > AREA_MAX_EDGE * AREA_MAX_EDGE
+		if not split and Terrain.enabled:
+			var dev := absf(_ty((a + b + c) / 3.0) - (ha + hb + hc) / 3.0)
+			dev = maxf(dev, absf(_ty((a + b) * 0.5) - (ha + hb) * 0.5))
+			dev = maxf(dev, absf(_ty((b + c) * 0.5) - (hb + hc) * 0.5))
+			dev = maxf(dev, absf(_ty((c + a) * 0.5) - (hc + ha) * 0.5))
+			split = dev > AREA_TOL
+		if split:
+			if lab >= lbc and lab >= lca:
+				var m := (a + b) * 0.5
+				_tri_draped(s, a, m, c, off, col, sx, sz, depth + 1)
+				_tri_draped(s, m, b, c, off, col, sx, sz, depth + 1)
+			elif lbc >= lca:
+				var m := (b + c) * 0.5
+				_tri_draped(s, b, m, a, off, col, sx, sz, depth + 1)
+				_tri_draped(s, m, c, a, off, col, sx, sz, depth + 1)
+			else:
+				var m := (c + a) * 0.5
+				_tri_draped(s, c, m, b, off, col, sx, sz, depth + 1)
+				_tri_draped(s, m, a, b, off, col, sx, sz, depth + 1)
+			return
+	var va := Vector3(a.x, ha + off, a.y)
+	var vb := Vector3(b.x, hb + off, b.y)
+	var vc := Vector3(c.x, hc + off, c.y)
+	var nrm := (vb - va).cross(vc - va)
+	if nrm.length_squared() < 1e-9:
+		return
+	nrm = nrm.normalized()
+	if nrm.y < 0.0:
+		nrm = -nrm
+	s.tri(va, vb, vc, nrm, col, _uv(va, sx, sz), _uv(vb, sx, sz), _uv(vc, sx, sz))
+
+
+## Like _densify for a line that follows the ground: gaps are halved while longer than ROAD_STEP, and
+## while the ground between two points deviates more than ROAD_TOL from the straight line (down to
+## ROAD_MIN_STEP). {"p", "z" (empty), "map"}.
+func _densify_ground(pts: PackedVector2Array) -> Dictionary:
+	var out := PackedVector2Array()
+	var map := PackedInt32Array()
+	for i in pts.size():
+		if i > 0:
+			_split_seg(out, pts[i - 1], _ty(pts[i - 1]), pts[i], _ty(pts[i]), 0)
+		map.append(out.size())
+		out.append(pts[i])
+	return {"p": out, "z": PackedFloat32Array(), "map": map}
+
+
+func _split_seg(out: PackedVector2Array, a: Vector2, ha: float, b: Vector2, hb: float, depth: int) -> void:
+	var d := a.distance_to(b)
+	if d <= ROAD_MIN_STEP or depth > 7:
+		return
+	var m := (a + b) * 0.5
+	var hm := _ty(m)
+	if d > ROAD_STEP or absf(hm - (ha + hb) * 0.5) > ROAD_TOL:
+		_split_seg(out, a, ha, m, hm, depth + 1)
+		out.append(m)
+		_split_seg(out, m, hm, b, hb, depth + 1)
+
+
+## Resamples a polyline so no gap exceeds `step`; the original vertices stay (map[i] = new index of
+## original vertex i). `zs` (optional, one per vertex) is interpolated alongside.
+static func _densify(pts: PackedVector2Array, zs: PackedFloat32Array, step: float) -> Dictionary:
+	var has_z := zs.size() == pts.size()
+	var out := PackedVector2Array()
+	var oz := PackedFloat32Array()
+	var map := PackedInt32Array()
+	for i in pts.size():
+		if i > 0:
+			var a := pts[i - 1]
+			var b := pts[i]
+			var n := int(ceil(a.distance_to(b) / step))
+			for k in range(1, n):
+				var t := float(k) / float(n)
+				out.append(a.lerp(b, t))
+				if has_z:
+					oz.append(lerpf(zs[i - 1], zs[i], t))
+		map.append(out.size())
+		out.append(pts[i])
+		if has_z:
+			oz.append(zs[i])
+	return {"p": out, "z": oz, "map": map}
 
 
 ## World-space planar UV, `sx` / `sz` metres per texture repeat (tiles line up across chunks).
@@ -421,9 +656,13 @@ func _add_area(a: Dictionary) -> void:
 	var poly := _poly(a["p"])
 	if poly.size() < 3:
 		return
+	if _is_tinted(kind, poly):
+		return             # painted into the ground colours (see _prepare_terrain)
 	var surf_name: String = AREA_SURFACE.get(kind, "ground")
 	var s: Surf = ground[surf_name]
 	var scale := 12.0 if surf_name == "water" else 8.0
+	# lakes and rivers: a flat sheet at the surface level the converter measured (the ground below is carved)
+	var flat_y := float(a["wy"]) if (kind == "water" and a.has("wy") and Terrain.enabled) else NAN
 	# the converter stores a polygon in every chunk it touches; draw only the part inside this one
 	var half := chunk_half + 0.5
 	var inside := true
@@ -432,14 +671,12 @@ func _add_area(a: Dictionary) -> void:
 			inside = false
 			break
 	if inside:
-		_fill_polygon(s, poly, AREA_Y[kind], AREA_COLOR[kind], scale, scale)
+		_paint_area(s, poly, kind, scale, flat_y)
 	else:
 		var rect := PackedVector2Array([Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)])
 		for piece in Geometry2D.intersect_polygons(poly, rect):
-			if piece.size() >= 3 and not Geometry2D.is_polygon_clockwise(piece):
-				_fill_polygon(s, piece, AREA_Y[kind], AREA_COLOR[kind], scale, scale)
-			elif piece.size() >= 3:
-				_fill_polygon(s, piece, AREA_Y[kind], AREA_COLOR[kind], scale, scale)
+			if piece.size() >= 3:
+				_paint_area(s, piece, kind, scale, flat_y)
 	if kind == "water":
 		var world := PackedVector2Array()
 		for p: Array in a["p"]:
@@ -447,6 +684,13 @@ func _add_area(a: Dictionary) -> void:
 		water_polys.append(world)
 	elif kind == "parking":
 		_parking_bays(poly)
+
+
+func _paint_area(s: Surf, piece: PackedVector2Array, kind: String, scale: float, flat_y: float) -> void:
+	if is_nan(flat_y):
+		_fill_draped(s, piece, AREA_BASE + float(AREA_Y[kind]), AREA_COLOR[kind], scale, scale)
+	else:
+		_fill_polygon(s, piece, flat_y, AREA_COLOR[kind], scale, scale)
 
 
 ## Bay lines and parked cars in a parking lot. Stalls are 2.6 m x 5 m in back-to-back double rows with a
@@ -487,7 +731,7 @@ func _parking_bays(poly: PackedVector2Array) -> void:
 		win_u0 = minf(win_u0, c.dot(dir)); win_u1 = maxf(win_u1, c.dot(dir))
 		win_v0 = minf(win_v0, c.dot(nrm)); win_v1 = maxf(win_v1, c.dot(nrm))
 	var paint: Surf = ground["paint"]
-	var y := AREA_Y["parking"] + 0.02
+	var y := AREA_BASE + float(AREA_Y["parking"]) + 0.035
 	var period := 17.0
 	var v_base := lo_v + 0.5
 	var u_base := lo_u + 0.8
@@ -531,15 +775,16 @@ func _add_parked_car(pos: Vector2, facing: Vector2, h: int) -> void:
 	var sn := sin(yaw)
 	var col: Color = CarModel.PALETTE[(h >> 4) % CarModel.PALETTE.size()]
 	var shade := 0.85 + 0.25 * r3
+	var y := _ty(pos) + 0.22
 	parked_data.append_array(PackedFloat32Array([
 		cs * sx, 0.0, sn * sz, pos.x,
-		0.0, sy, 0.0, 0.22,
+		0.0, sy, 0.0, y,
 		-sn * sx, 0.0, cs * sz, pos.y,
 		col.r * shade, col.g * shade, col.b * shade, 1.0]))
 	parked_count += 1
 	var d: Array = CarModel.DIMS[CarModel.SEDAN]
 	var half := Vector3(float(d[0]) * 0.5 * sx, 0.78 * sy, float(d[2]) * 0.5 * sz)
-	_obox_collision(Vector3(pos.x, 0.22 + 0.78 * sy + 0.1, pos.y), yaw, half)
+	_obox_collision(Vector3(pos.x, y + 0.78 * sy + 0.1, pos.y), yaw, half)
 
 
 ## Oriented box (centre, yaw about Y, half extents) as collision triangles.
@@ -555,36 +800,49 @@ func _obox_collision(center: Vector3, yaw: float, half: Vector3) -> void:
 		col_faces.append_array(PackedVector3Array([c[f[0]], c[f[1]], c[f[2]], c[f[0]], c[f[2]], c[f[3]]]))
 
 
-## Flat quad strip between two points at height y.
-func _flat_strip(s: Surf, a: Vector2, b: Vector2, width: float, y: float, col: Color) -> void:
+## Quad strip between two points, `off` above the ground.
+func _flat_strip(s: Surf, a: Vector2, b: Vector2, width: float, off: float, col: Color) -> void:
 	var d := (b - a)
 	if d.length() < 0.05:
 		return
 	var nrm := Vector2(-d.y, d.x).normalized() * width * 0.5
-	var z := Vector2.ZERO
-	s.quad(_v3(a - nrm, y), _v3(a + nrm, y), _v3(b + nrm, y), _v3(b - nrm, y), UP, col, z, z, z, z)
+	_quad_d(s, a - nrm, a + nrm, b + nrm, b - nrm, off, col)
 
 
 func _add_water_line(wl: Dictionary) -> void:
-	var pts := _poly(wl["p"])
+	var dense := _densify_ground(_poly(wl["p"]))
+	var pts: PackedVector2Array = dense["p"]
 	if pts.size() < 2:
 		return
 	var norms := _miter_normals(pts)
 	var arcs := _arcs(pts)
 	var w: float = wl.get("w", 2.5)
-	_ribbon_uv(ground["water"], pts, norms, arcs, -w * 0.5, w * 0.5, 0.075, WATER_STREAM_COLOR, 12.0, 12.0)
+	_ribbon_uv(ground["water"], pts, norms, arcs, -w * 0.5, w * 0.5, AREA_BASE + 0.075, WATER_STREAM_COLOR, 12.0, 12.0)
 
 
-func _add_rail(rl: Array) -> void:
-	var pts := _poly(rl)
+## Railway: `rl` is a polyline [[x, z], ...] or, on bridges, {"p": polyline, "z": height per vertex}.
+func _add_rail(rl: Variant) -> void:
+	var zs := PackedFloat32Array()
+	var raw: Array = []
+	if rl is Dictionary:
+		raw = rl["p"]
+		for z in rl.get("z", []):
+			zs.append(float(z))
+	else:
+		raw = rl
+	var dense := _densify(_poly(raw), zs, ROAD_STEP) if not zs.is_empty() else _densify_ground(_poly(raw))
+	var pts: PackedVector2Array = dense["p"]
+	var dz: PackedFloat32Array = dense["z"]
 	if pts.size() < 2:
 		return
 	var norms := _miter_normals(pts)
 	var arcs := _arcs(pts)
-	_ribbon_uv(ground["ground"], pts, norms, arcs, -1.7, 1.7, 0.10, Color(0.34, 0.31, 0.28), 6.0, 6.0)
+	_ribbon_uv(ground["ground"], pts, norms, arcs, -1.7, 1.7, 0.10, Color(0.34, 0.31, 0.28), 6.0, 6.0, 0.0, dz)
 	var paint: Surf = ground["paint"]
-	_ribbon_uv(paint, pts, norms, arcs, -0.78, -0.66, 0.13, Color(0.6, 0.6, 0.62), 1.0, 1.0)
-	_ribbon_uv(paint, pts, norms, arcs, 0.66, 0.78, 0.13, Color(0.6, 0.6, 0.62), 1.0, 1.0)
+	_ribbon_uv(paint, pts, norms, arcs, -0.78, -0.66, 0.13, Color(0.6, 0.6, 0.62), 1.0, 1.0, 0.0, dz)
+	_ribbon_uv(paint, pts, norms, arcs, 0.66, 0.78, 0.13, Color(0.6, 0.6, 0.62), 1.0, 1.0, 0.0, dz)
+	if not dz.is_empty():
+		_add_deck(pts, dz, 3.6, 0.0, false)
 
 
 # ------------------------------------------------------------------ roads
@@ -618,29 +876,42 @@ static func _miter_normals(pts: PackedVector2Array) -> PackedVector2Array:
 	return out
 
 
-## Flat ribbon between lateral offsets off_a..off_b. UV: u = arc / us, v = offset / vs.
+## Ribbon between lateral offsets off_a..off_b lying `yo` above the ground, or above the deck line `zs`
+## (one height per vertex) on bridges and in tunnels. UV: u = arc / us, v = offset / vs.
 func _ribbon_uv(s: Surf, pts: PackedVector2Array, norms: PackedVector2Array, arcs: PackedFloat32Array,
-		off_a: float, off_b: float, y: float, col: Color, us: float, vs: float, u0 := 0.0) -> void:
+		off_a: float, off_b: float, yo: float, col: Color, us: float, vs: float, u0 := 0.0,
+		zs := PackedFloat32Array()) -> void:
+	var has_z := zs.size() == pts.size()
+	var pa := PackedVector3Array()
+	var pb := PackedVector3Array()
+	for i in pts.size():
+		var a := pts[i] + norms[i] * off_a
+		var b := pts[i] + norms[i] * off_b
+		if has_z:
+			pa.append(Vector3(a.x, zs[i] + yo, a.y))
+			pb.append(Vector3(b.x, zs[i] + yo, b.y))
+		else:
+			# the edges follow the ground across the road, but a steep bank beside it must not drag them up
+			var yc := _ty(pts[i])
+			pa.append(Vector3(a.x, clampf(_ty(a), yc - CROSS_MAX, yc + CROSS_MAX) + yo, a.y))
+			pb.append(Vector3(b.x, clampf(_ty(b), yc - CROSS_MAX, yc + CROSS_MAX) + yo, b.y))
 	for i in pts.size() - 1:
-		var a0 := pts[i] + norms[i] * off_a
-		var b0 := pts[i] + norms[i] * off_b
-		var a1 := pts[i + 1] + norms[i + 1] * off_a
-		var b1 := pts[i + 1] + norms[i + 1] * off_b
 		var ua := (arcs[i] + u0) / us
 		var ub := (arcs[i + 1] + u0) / us
-		s.quad(_v3(a0, y), _v3(b0, y), _v3(b1, y), _v3(a1, y), UP, col,
+		s.quad(pa[i], pb[i], pb[i + 1], pa[i + 1], _qn(pa[i], pb[i], pb[i + 1], pa[i + 1]), col,
 			Vector2(ua, off_a / vs), Vector2(ua, off_b / vs), Vector2(ub, off_b / vs), Vector2(ub, off_a / vs))
 
 
-## Sloped ribbon (curb faces): rises from (off_a, y_a) to (off_b, y_b). Also feeds the collision mesh.
-func _slope_uv(s: Surf, pts: PackedVector2Array, norms: PackedVector2Array, arcs: PackedFloat32Array,
-		off_a: float, y_a: float, off_b: float, y_b: float, col: Color, us: float, vs: float,
-		u0: float, collide: bool) -> void:
+## Sloped ribbon (curb faces): rises from (off_a, ya[i]) to (off_b, yb[i]) at every vertex i.
+## Also feeds the collision mesh.
+func _slope_arr(s: Surf, pts: PackedVector2Array, norms: PackedVector2Array, arcs: PackedFloat32Array,
+		off_a: float, ya: PackedFloat32Array, off_b: float, yb: PackedFloat32Array, col: Color, us: float,
+		vs: float, u0: float, collide: bool) -> void:
 	for i in pts.size() - 1:
-		var a0 := _v3(pts[i] + norms[i] * off_a, y_a)
-		var b0 := _v3(pts[i] + norms[i] * off_b, y_b)
-		var a1 := _v3(pts[i + 1] + norms[i + 1] * off_a, y_a)
-		var b1 := _v3(pts[i + 1] + norms[i + 1] * off_b, y_b)
+		var a0 := _v3(pts[i] + norms[i] * off_a, ya[i])
+		var b0 := _v3(pts[i] + norms[i] * off_b, yb[i])
+		var a1 := _v3(pts[i + 1] + norms[i + 1] * off_a, ya[i + 1])
+		var b1 := _v3(pts[i + 1] + norms[i + 1] * off_b, yb[i + 1])
 		var nrm := (b0 - a0).cross(a1 - a0)
 		if nrm.length_squared() < 1e-9:
 			continue
@@ -676,9 +947,10 @@ static func _sub(pts: PackedVector2Array, arcs: PackedFloat32Array, s0: float, s
 
 
 func _dashes(s: Surf, pts: PackedVector2Array, junctions: Array, offset: float, col: Color, y: float,
-		dash := 3.0, period := 9.0, width := 0.15) -> void:
-	## Dashed line at lateral `offset` (left positive). Dashes stop 6 m before
-	## and after every junction vertex so they never paint over cross streets.
+		dash := 3.0, period := 9.0, width := 0.15, zs := PackedFloat32Array()) -> void:
+	## Dashed line at lateral `offset` (left positive), `y` above the ground (or the deck line `zs`).
+	## Dashes stop 6 m before and after every junction vertex so they never paint over cross streets.
+	var has_z := zs.size() == pts.size()
 	var arc := 0.0
 	var junc_arcs: Array[float] = []
 	var arcs: Array[float] = [0.0]
@@ -714,14 +986,32 @@ func _dashes(s: Surf, pts: PackedVector2Array, junctions: Array, offset: float, 
 			var p0 := pts[i] + dir * (s0 - arcs[i]) + nrm * offset
 			var p1 := pts[i] + dir * (s1 - arcs[i]) + nrm * offset
 			var hw := width * 0.5
-			s.quad(_v3(p0 - nrm * hw, y), _v3(p0 + nrm * hw, y), _v3(p1 + nrm * hw, y), _v3(p1 - nrm * hw, y),
-				UP, col, z, z, z, z)
+			if has_z:
+				var y0 := lerpf(zs[i], zs[i + 1], (s0 - arcs[i]) / seg_len) + y
+				var y1 := lerpf(zs[i], zs[i + 1], (s1 - arcs[i]) / seg_len) + y
+				var va := _v3(p0 - nrm * hw, y0)
+				var vb := _v3(p0 + nrm * hw, y0)
+				var vc := _v3(p1 + nrm * hw, y1)
+				var vd := _v3(p1 - nrm * hw, y1)
+				s.quad(va, vb, vc, vd, _qn(va, vb, vc, vd), col, z, z, z, z)
+			else:
+				_quad_d(s, p0 - nrm * hw, p0 + nrm * hw, p1 + nrm * hw, p1 - nrm * hw, y, col)
 
 
 func _add_road(r: Dictionary) -> void:
-	var pts := _poly(r["p"])
+	# structure: 1 = bridge (deck follows "z", the straight line between the abutments),
+	# 2 = tunnel (road floor follows "z"); otherwise the road lies on the ground
+	var st := int(r.get("st", 0))
+	var zs_in := PackedFloat32Array()
+	if st != 0:
+		for z in r.get("z", []):
+			zs_in.append(float(z))
+	var dense := _densify(_poly(r["p"]), zs_in, ROAD_STEP) if st != 0 else _densify_ground(_poly(r["p"]))
+	var pts: PackedVector2Array = dense["p"]
 	if pts.size() < 2:
 		return
+	var dz: PackedFloat32Array = dense["z"]
+	var jmap: PackedInt32Array = dense["map"]
 	var norms := _miter_normals(pts)
 	var arcs := _arcs(pts)
 	var w: float = r.get("w", 7.0)
@@ -733,50 +1023,194 @@ func _add_road(r: Dictionary) -> void:
 	# footpaths / cycleways / steps / tracks: just a narrow strip
 	if lanes == 0:
 		if srf == 2 or hw == "track":
-			_ribbon_uv(ground["ground"], pts, norms, arcs, -w * 0.5, w * 0.5, Y_FOOT, ROAD_DIRT_COLOR, 8.0, 8.0)
+			_ribbon_uv(ground["ground"], pts, norms, arcs, -w * 0.5, w * 0.5, Y_FOOT, ROAD_DIRT_COLOR, 8.0, 8.0, 0.0, dz)
 		else:
-			_ribbon_uv(ground["sidewalk"], pts, norms, arcs, -w * 0.5, w * 0.5, Y_FOOT, FOOTWAY_COLOR, 3.0, 3.0)
+			_ribbon_uv(ground["sidewalk"], pts, norms, arcs, -w * 0.5, w * 0.5, Y_FOOT, FOOTWAY_COLOR, 3.0, 3.0, 0.0, dz)
+		if st == 1:
+			_add_deck(pts, dz, w, Y_FOOT, true)
 		return
 
 	# sidewalks with sloped curbs where they fit (the converter cut them at side streets / driveways)
-	for side in [1, -1]:
-		var spans: Array = r.get("sp" if side > 0 else "sn", [])
-		for i in range(0, spans.size(), 2):
-			_add_sidewalk(pts, arcs, float(spans[i]), float(spans[i + 1]), float(side), w, y)
-		if hw != "service" and not spans.is_empty():
-			_add_lamps(pts, arcs, spans, float(side), w, y, hw, int(r.get("i", 0)))
+	if st == 0:
+		for side in [1, -1]:
+			var spans: Array = r.get("sp" if side > 0 else "sn", [])
+			for i in range(0, spans.size(), 2):
+				_add_sidewalk(pts, arcs, float(spans[i]), float(spans[i + 1]), float(side), w, y)
+			if hw != "service" and not spans.is_empty():
+				_add_lamps(pts, arcs, spans, float(side), w, y, hw, int(r.get("i", 0)))
 
 	var major := hw in ["motorway", "trunk", "primary", "secondary"]
 	if srf == 2:
-		_ribbon_uv(ground["ground"], pts, norms, arcs, -w * 0.5, w * 0.5, y, ROAD_DIRT_COLOR, 8.0, 8.0)
+		_ribbon_uv(ground["ground"], pts, norms, arcs, -w * 0.5, w * 0.5, y, ROAD_DIRT_COLOR, 8.0, 8.0, 0.0, dz)
 	else:
 		var col := ROAD_CONCRETE_COLOR if srf == 1 else (ROAD_MAJOR_COLOR if major else ROAD_COLOR)
-		_ribbon_uv(ground["asphalt"], pts, norms, arcs, -w * 0.5, w * 0.5, y, col, 6.0, 3.5)
+		_ribbon_uv(ground["asphalt"], pts, norms, arcs, -w * 0.5, w * 0.5, y, col, 6.0, 3.5, 0.0, dz)
+	if st == 1:
+		_add_deck(pts, dz, w, y, true)
 	if srf == 2:
 		return
 
 	# markings
 	var paint: Surf = ground["paint"]
 	var ym := y + 0.025
-	var junctions: Array = r.get("j", [])
+	var junctions: Array = []
+	for j in r.get("j", []):          # junction vertex indices -> indices in the resampled line
+		var ji := int(j)
+		if ji >= 0 and ji < jmap.size():
+			junctions.append(jmap[ji])
 	var oneway := int(r.get("o", 0)) != 0
 	var lane_w := clampf(w / float(maxi(lanes, 1)), 2.8, 4.2)
 	if oneway:
 		for k in range(1, lanes):
-			_dashes(paint, pts, junctions, (float(k) - float(lanes) * 0.5) * lane_w, MARK_WHITE, ym)
+			_dashes(paint, pts, junctions, (float(k) - float(lanes) * 0.5) * lane_w, MARK_WHITE, ym, 3.0, 9.0, 0.15, dz)
 	elif lanes >= 2 and hw in ["primary", "secondary", "tertiary", "trunk", "unclassified"]:
 		if lanes >= 4:   # double solid centre line
-			_dashes(paint, pts, junctions, 0.14, MARK_YELLOW, ym, 6.0, 6.0, 0.12)
-			_dashes(paint, pts, junctions, -0.14, MARK_YELLOW, ym, 6.0, 6.0, 0.12)
+			_dashes(paint, pts, junctions, 0.14, MARK_YELLOW, ym, 6.0, 6.0, 0.12, dz)
+			_dashes(paint, pts, junctions, -0.14, MARK_YELLOW, ym, 6.0, 6.0, 0.12, dz)
 		else:
-			_dashes(paint, pts, junctions, 0.0, MARK_YELLOW, ym, 4.0, 8.0, 0.18)
+			_dashes(paint, pts, junctions, 0.0, MARK_YELLOW, ym, 4.0, 8.0, 0.18, dz)
 		var per_dir := int(lanes * 0.5)
 		for k in range(1, per_dir):
-			_dashes(paint, pts, junctions, float(k) * lane_w, MARK_WHITE, ym)
-			_dashes(paint, pts, junctions, -float(k) * lane_w, MARK_WHITE, ym)
+			_dashes(paint, pts, junctions, float(k) * lane_w, MARK_WHITE, ym, 3.0, 9.0, 0.15, dz)
+			_dashes(paint, pts, junctions, -float(k) * lane_w, MARK_WHITE, ym, 3.0, 9.0, 0.15, dz)
 	if hw in ["primary", "secondary", "trunk", "motorway"]:   # solid white edge lines
-		_dashes(paint, pts, junctions, w * 0.5 - 0.3, MARK_WHITE, ym, 6.0, 6.0, 0.12)
-		_dashes(paint, pts, junctions, -w * 0.5 + 0.3, MARK_WHITE, ym, 6.0, 6.0, 0.12)
+		_dashes(paint, pts, junctions, w * 0.5 - 0.3, MARK_WHITE, ym, 6.0, 6.0, 0.12, dz)
+		_dashes(paint, pts, junctions, -w * 0.5 + 0.3, MARK_WHITE, ym, 6.0, 6.0, 0.12, dz)
+
+
+## Bridge deck under a road / path / railway: solid slab with sides and underside, parapets and piers.
+## `zs` = deck line height per vertex (the road surface is `yo` above it). `solid` adds collision,
+## parapets and piers (railways get the slab only).
+func _add_deck(pts: PackedVector2Array, zs: PackedFloat32Array, width: float, yo: float, solid: bool) -> void:
+	if zs.size() != pts.size() or pts.size() < 2:
+		return
+	var norms := _miter_normals(pts)
+	var arcs := _arcs(pts)
+	var sw: Surf = ground["sidewalk"]
+	var half := width * 0.5 + 0.1
+	var n := pts.size()
+	var top_l := PackedVector3Array()
+	var top_r := PackedVector3Array()
+	for i in n:
+		var yt := zs[i] + yo
+		top_l.append(_v3(pts[i] + norms[i] * half, yt))
+		top_r.append(_v3(pts[i] - norms[i] * half, yt))
+	var drop := Vector3(0.0, -DECK_THICK, 0.0)
+	for i in n - 1:
+		var al := top_l[i]
+		var bl := top_l[i + 1]
+		var ar := top_r[i]
+		var br := top_r[i + 1]
+		# underside (visible from the valley), left and right faces
+		var nu := Vector3.DOWN
+		sw.quad(ar + drop, br + drop, bl + drop, al + drop, nu, DECK_UNDER_COLOR,
+			_uv(ar, 3.0, 3.0), _uv(br, 3.0, 3.0), _uv(bl, 3.0, 3.0), _uv(al, 3.0, 3.0))
+		var nl := Vector3(norms[i].x, 0.0, norms[i].y).normalized()
+		sw.quad(al + drop, bl + drop, bl, al, nl, DECK_COLOR, _uv(al, 3.0, 3.0), _uv(bl, 3.0, 3.0), _uv(bl, 3.0, 3.0), _uv(al, 3.0, 3.0))
+		sw.quad(br + drop, ar + drop, ar, br, -nl, DECK_COLOR, _uv(br, 3.0, 3.0), _uv(ar, 3.0, 3.0), _uv(ar, 3.0, 3.0), _uv(br, 3.0, 3.0))
+		if solid:
+			col_faces.append_array(PackedVector3Array([al, bl, br, al, br, ar]))
+	if not solid:
+		return
+	# parapets: a low concrete wall along both edges (collision: inner face + top)
+	var lift := Vector3(0.0, PARAPET_H, 0.0)
+	for side: float in [1.0, -1.0]:
+		for i in n - 1:
+			var a0 := (top_l[i] if side > 0.0 else top_r[i])
+			var a1 := (top_l[i + 1] if side > 0.0 else top_r[i + 1])
+			var o0 := Vector3(norms[i].x, 0.0, norms[i].y) * PARAPET_W * side
+			var o1 := Vector3(norms[i + 1].x, 0.0, norms[i + 1].y) * PARAPET_W * side
+			var inner_n := -Vector3(norms[i].x, 0.0, norms[i].y).normalized() * side
+			var outer_n := -inner_n
+			sw.quad(a0, a1, a1 + lift, a0 + lift, inner_n, DECK_COLOR, _uv(a0, 3.0, 3.0), _uv(a1, 3.0, 3.0), _uv(a1, 3.0, 3.0), _uv(a0, 3.0, 3.0))
+			sw.quad(a0 + o0, a1 + o1, a1 + o1 + lift, a0 + o0 + lift, outer_n, DECK_COLOR, _uv(a0, 3.0, 3.0), _uv(a1, 3.0, 3.0), _uv(a1, 3.0, 3.0), _uv(a0, 3.0, 3.0))
+			sw.quad(a0 + lift, a1 + lift, a1 + o1 + lift, a0 + o0 + lift, UP, DECK_COLOR, _uv(a0, 3.0, 3.0), _uv(a1, 3.0, 3.0), _uv(a1, 3.0, 3.0), _uv(a0, 3.0, 3.0))
+			col_faces.append_array(PackedVector3Array([a0, a1, a1 + lift, a0, a1 + lift, a0 + lift,
+				a0 + lift, a1 + lift, a1 + o1 + lift, a0 + lift, a1 + o1 + lift, a0 + o0 + lift]))
+	# piers every ~22 m wherever the deck is well above the ground
+	var next_pier := 0.0
+	for i in n:
+		if arcs[i] < next_pier:
+			continue
+		next_pier = arcs[i] + 22.0
+		var gap := zs[i] + yo - DECK_THICK - _ty(pts[i])
+		if gap < 1.8:
+			continue
+		var along := pts[mini(i + 1, n - 1)] - pts[maxi(i - 1, 0)]
+		if along.length() < 0.01:
+			continue
+		_pier(pts[i], along.normalized(), _ty(pts[i]) - 0.6, zs[i] + yo - DECK_THICK, 1.5, width * 0.7)
+
+
+## Column under a deck: an oriented box (visual + collision), `len` along `dir`, `wid` across.
+func _pier(c: Vector2, dir: Vector2, y0: float, y1: float, len: float, wid: float) -> void:
+	if y1 - y0 < 0.5:
+		return
+	var nrm := Vector2(-dir.y, dir.x)
+	var corners := [c - dir * len * 0.5 - nrm * wid * 0.5, c + dir * len * 0.5 - nrm * wid * 0.5,
+		c + dir * len * 0.5 + nrm * wid * 0.5, c - dir * len * 0.5 + nrm * wid * 0.5]
+	var sw: Surf = ground["sidewalk"]
+	var inside := Vector3(c.x, (y0 + y1) * 0.5, c.y)
+	for k in 4:
+		var p: Vector2 = corners[k]
+		var q: Vector2 = corners[(k + 1) % 4]
+		var a := _v3(p, y0)
+		var b := _v3(q, y0)
+		var d := _v3(q, y1)
+		var e := _v3(p, y1)
+		_tri_out(sw, a, b, d, inside, DECK_COLOR)
+		_tri_out(sw, a, d, e, inside, DECK_COLOR)
+	_obox_collision(inside, atan2(-dir.x, -dir.y), Vector3(wid * 0.5, (y1 - y0) * 0.5, len * 0.5))
+
+
+## Concrete roof slab with side walls over a tunnel; the ground inside the corridor was cut down in
+## tools/convert.py (bake_terrain). Only the chunk that holds the middle of the tunnel builds it.
+func _add_tunnel(tn: Dictionary) -> void:
+	var raw := _poly(tn["p"])
+	var zs_in := PackedFloat32Array()
+	for z in tn.get("z", []):
+		zs_in.append(float(z))
+	var tops := PackedFloat32Array()
+	for t in tn.get("top", []):
+		tops.append(float(t))
+	if raw.size() < 2 or zs_in.size() != raw.size() or tops.size() != raw.size():
+		return
+	var mid := raw[raw.size() / 2]
+	if absf(mid.x) > chunk_half or absf(mid.y) > chunk_half:
+		return
+	var w: float = tn.get("w", 7.0) + 2.0 * TUNNEL_SIDE
+	var dense := _densify(raw, zs_in, 4.0)
+	var floor_z: PackedFloat32Array = dense["z"]
+	var top_z: PackedFloat32Array = _densify(raw, tops, 4.0)["z"]
+	var pts: PackedVector2Array = dense["p"]
+	var norms := _miter_normals(pts)
+	var sw: Surf = ground["sidewalk"]
+	var half := w * 0.5 + 0.6
+	var n := pts.size()
+	for i in n - 1:
+		var nl0 := Vector3(norms[i].x, 0.0, norms[i].y)
+		var nl1 := Vector3(norms[i + 1].x, 0.0, norms[i + 1].y)
+		var l0 := _v3(pts[i] + norms[i] * half, top_z[i])
+		var l1 := _v3(pts[i + 1] + norms[i + 1] * half, top_z[i + 1])
+		var r0 := _v3(pts[i] - norms[i] * half, top_z[i])
+		var r1 := _v3(pts[i + 1] - norms[i + 1] * half, top_z[i + 1])
+		var thick := Vector3(0.0, -TUNNEL_ROOF, 0.0)
+		# top, underside (the ceiling you drive under)
+		sw.quad(l0, r0, r1, l1, UP, DECK_COLOR, _uv(l0, 3.0, 3.0), _uv(r0, 3.0, 3.0), _uv(r1, 3.0, 3.0), _uv(l1, 3.0, 3.0))
+		sw.quad(l0 + thick, r0 + thick, r1 + thick, l1 + thick, Vector3.DOWN, DECK_UNDER_COLOR,
+			_uv(l0, 3.0, 3.0), _uv(r0, 3.0, 3.0), _uv(r1, 3.0, 3.0), _uv(l1, 3.0, 3.0))
+		# collision: the slab top (the embankment / road / rails over the tunnel are carried by it) and its underside
+		col_faces.append_array(PackedVector3Array([l0, r0, r1, l0, r1, l1,
+			l0 + thick, r0 + thick, r1 + thick, l0 + thick, r1 + thick, l1 + thick]))
+		# side walls from the floor to the roof, facing the road
+		var fl0 := _v3(pts[i] + norms[i] * half, floor_z[i] - 0.4)
+		var fl1 := _v3(pts[i + 1] + norms[i + 1] * half, floor_z[i + 1] - 0.4)
+		var fr0 := _v3(pts[i] - norms[i] * half, floor_z[i] - 0.4)
+		var fr1 := _v3(pts[i + 1] - norms[i + 1] * half, floor_z[i + 1] - 0.4)
+		sw.quad(fl0, fl1, l1 + thick, l0 + thick, -nl0, DECK_COLOR, _uv(fl0, 3.0, 3.0), _uv(fl1, 3.0, 3.0), _uv(l1, 3.0, 3.0), _uv(l0, 3.0, 3.0))
+		sw.quad(fr1, fr0, r0 + thick, r1 + thick, nl1, DECK_COLOR, _uv(fr1, 3.0, 3.0), _uv(fr0, 3.0, 3.0), _uv(r0, 3.0, 3.0), _uv(r1, 3.0, 3.0))
+		col_faces.append_array(PackedVector3Array([fl0, fl1, l1 + thick, fl0, l1 + thick, l0 + thick,
+			fr1, fr0, r0 + thick, fr1, r0 + thick, r1 + thick]))
 
 
 ## One sidewalk (side = +1 / -1 of the road's normal) between arc lengths s0..s1: sloped inner curb,
@@ -794,18 +1228,30 @@ func _add_sidewalk(pts: PackedVector2Array, arcs: PackedFloat32Array, s0: float,
 	var e1 := side * (w * 0.5 + CURB_W)
 	var e2 := side * (w * 0.5 + CURB_W + SIDEWALK_W)
 	var e3 := side * (w * 0.5 + 2.0 * CURB_W + SIDEWALK_W)
-	_slope_uv(s, p, n, a, e0, y_road, e1, Y_SIDEWALK, CURB_COLOR, 3.0, 3.0, 0.0, true)
+	# heights at every vertex: the kerb foot on the road, the pavement edges (they follow the ground but
+	# never stray far from the kerb height), and the outer foot on the ground
+	var y0 := PackedFloat32Array()
+	var y1 := PackedFloat32Array()
+	var y2 := PackedFloat32Array()
+	var y3 := PackedFloat32Array()
+	for i in p.size():
+		var foot := _ty(p[i] + n[i] * e0) + y_road
+		y0.append(foot)
+		y1.append(clampf(_ty(p[i] + n[i] * e1) + Y_SIDEWALK, foot + CURB_H - 0.12, foot + CURB_H + 0.45))
+		y2.append(clampf(_ty(p[i] + n[i] * e2) + Y_SIDEWALK, foot + CURB_H - 0.3, foot + CURB_H + 0.8))
+		y3.append(_ty(p[i] + n[i] * e3) + Y_ROAD)
+	_slope_arr(s, p, n, a, e0, y0, e1, y1, CURB_COLOR, 3.0, 3.0, 0.0, true)
 	for i in p.size() - 1:
-		var a0 := _v3(p[i] + n[i] * e1, Y_SIDEWALK)
-		var b0 := _v3(p[i] + n[i] * e2, Y_SIDEWALK)
-		var a1 := _v3(p[i + 1] + n[i + 1] * e1, Y_SIDEWALK)
-		var b1 := _v3(p[i + 1] + n[i + 1] * e2, Y_SIDEWALK)
+		var a0 := _v3(p[i] + n[i] * e1, y1[i])
+		var b0 := _v3(p[i] + n[i] * e2, y2[i])
+		var a1 := _v3(p[i + 1] + n[i + 1] * e1, y1[i + 1])
+		var b1 := _v3(p[i + 1] + n[i + 1] * e2, y2[i + 1])
 		var ua := a[i] / 3.0
 		var ub := a[i + 1] / 3.0
-		s.quad(a0, b0, b1, a1, UP, SIDEWALK_COLOR, Vector2(ua, e1 / 3.0), Vector2(ua, e2 / 3.0),
+		s.quad(a0, b0, b1, a1, _qn(a0, b0, b1, a1), SIDEWALK_COLOR, Vector2(ua, e1 / 3.0), Vector2(ua, e2 / 3.0),
 			Vector2(ub, e2 / 3.0), Vector2(ub, e1 / 3.0))
 		col_faces.append_array(PackedVector3Array([a0, b0, b1, a0, b1, a1]))
-	_slope_uv(s, p, n, a, e2, Y_SIDEWALK, e3, Y_ROAD, CURB_COLOR, 3.0, 3.0, 0.0, true)
+	_slope_arr(s, p, n, a, e2, y2, e3, y3, CURB_COLOR, 3.0, 3.0, 0.0, true)
 
 
 ## Street lamps on the sidewalk every ~40 m (every other one per side on busy roads): a pole, a glowing
@@ -832,28 +1278,29 @@ func _add_lamps(pts: PackedVector2Array, arcs: PackedFloat32Array, spans: Array,
 				var nrm := Vector2(-dir.y, dir.x) * side
 				var c := sp[0].lerp(sp[sp.size() - 1], 0.5)
 				var foot := c + nrm * (w * 0.5 + CURB_W + 0.55)
-				var base := _v3(foot, Y_SIDEWALK)
+				var base := _vt(foot, Y_SIDEWALK)
 				box_surf(props["props"], base, Vector3(0.12, 6.4, 0.12), Color(0.34, 0.35, 0.37))
 				var head := foot - nrm * 0.9
-				box_surf(lamp, Vector3(head.x, Y_SIDEWALK + 6.4, head.y), Vector3(0.55, 0.16, 0.55), Color(0.92, 0.9, 0.82))
-				box_surf(props["props"], Vector3((foot.x + head.x) * 0.5, Y_SIDEWALK + 6.35, (foot.y + head.y) * 0.5),
+				box_surf(lamp, Vector3(head.x, base.y + 6.4, head.y), Vector3(0.55, 0.16, 0.55), Color(0.92, 0.9, 0.82))
+				box_surf(props["props"], Vector3((foot.x + head.x) * 0.5, base.y + 6.35, (foot.y + head.y) * 0.5),
 					Vector3(0.9 * absf(nrm.x) + 0.08, 0.08, 0.9 * absf(nrm.y) + 0.08), Color(0.34, 0.35, 0.37))
 				_light_spot(pool, head - nrm * 0.5, y_road + 0.035, 4.2)
 		s += spacing
 
 
-## Soft round light spot: a fan whose alpha fades from the centre to the rim.
-func _light_spot(s: Surf, c: Vector2, y: float, radius: float) -> void:
+## Soft round light spot: a fan whose alpha fades from the centre to the rim; it lies `off` above the ground.
+func _light_spot(s: Surf, c: Vector2, off: float, radius: float) -> void:
 	var n := 8
 	var z := Vector2.ZERO
 	var centre := Color(1, 1, 1, 0.9)
 	var rim := Color(1, 1, 1, 0.0)
+	var vc := _vt(c, off)
 	for i in n:
 		var a0 := TAU * float(i) / float(n)
 		var a1 := TAU * float(i + 1) / float(n)
 		var p0 := c + Vector2(cos(a0), sin(a0)) * radius
 		var p1 := c + Vector2(cos(a1), sin(a1)) * radius
-		s.v.append(_v3(c, y)); s.v.append(_v3(p0, y)); s.v.append(_v3(p1, y))
+		s.v.append(vc); s.v.append(_vt(p0, off)); s.v.append(_vt(p1, off))
 		s.n.append(UP); s.n.append(UP); s.n.append(UP)
 		s.c.append(centre); s.c.append(rim); s.c.append(rim)
 		s.uv.append(z); s.uv.append(z); s.uv.append(z)
@@ -873,9 +1320,8 @@ func _add_crossing(c: Dictionary) -> void:
 	var z := Vector2.ZERO
 	while off < half - 0.3:
 		var p := pos + nrm * off
-		paint.quad(_v3(p - dir * 1.5 - nrm * 0.25, Y_MARK), _v3(p - dir * 1.5 + nrm * 0.25, Y_MARK),
-			_v3(p + dir * 1.5 + nrm * 0.25, Y_MARK), _v3(p + dir * 1.5 - nrm * 0.25, Y_MARK), UP, MARK_WHITE,
-			z, z, z, z)
+		_quad_d(paint, p - dir * 1.5 - nrm * 0.25, p - dir * 1.5 + nrm * 0.25, p + dir * 1.5 + nrm * 0.25,
+			p + dir * 1.5 - nrm * 0.25, Y_MARK, MARK_WHITE)
 		off += 1.0
 
 
@@ -891,8 +1337,17 @@ func _add_building(b: Dictionary, surfs: Dictionary, detailed: bool, collide: bo
 		return
 	var id := int(b.get("i", 0))
 	var kind := int(b.get("k", 0))
-	var h: float = b.get("h", 7.0)
-	var y0: float = b.get("m", 0.0)
+	# the floor is the mean ground level under the footprint; every wall corner reaches down to the ground
+	# at that corner (so walls never float on a slope), the roof is flat over the floor
+	var gy := PackedFloat32Array()
+	var gsum := 0.0
+	for p in poly:
+		var g := _ty(p)
+		gy.append(g)
+		gsum += g
+	var base := gsum / float(n)
+	var h: float = base + float(b.get("h", 7.0))
+	var y0: float = float(b.get("m", 0.0))        # parts that start above the ground (min_height)
 	var wall_col: Color
 	if b.has("c"):
 		wall_col = Color.html(String(b["c"]))
@@ -905,8 +1360,7 @@ func _add_building(b: Dictionary, surfs: Dictionary, detailed: bool, collide: bo
 	var ccw := _signed_area(poly) > 0.0
 	var walls: Surf = surfs["w%d" % kind]
 	var u_off := float(_hash(id, 7) % 800) * 0.01      # windows do not line up between neighbours
-	var v0 := 1.0 - y0 / 6.4
-	var v1 := 1.0 - h / 6.4
+	var v1 := 1.0 - (h - base) / 6.4
 	var acc := u_off
 	for i in n:
 		var p := poly[i]
@@ -918,13 +1372,16 @@ func _add_building(b: Dictionary, surfs: Dictionary, detailed: bool, collide: bo
 		var nrm := Vector3(d.y, 0.0, -d.x).normalized()
 		if not ccw:
 			nrm = -nrm
-		var a := Vector3(p.x, y0, p.y)
-		var bb := Vector3(q.x, y0, q.y)
+		var yp := base + y0 if y0 > 0.0 else minf(gy[i], base) - 0.3
+		var yq := base + y0 if y0 > 0.0 else minf(gy[(i + 1) % n], base) - 0.3
+		var a := Vector3(p.x, yp, p.y)
+		var bb := Vector3(q.x, yq, q.y)
 		var c := Vector3(q.x, h, q.y)
 		var e := Vector3(p.x, h, p.y)
 		var u0 := acc / 8.0
 		var u1 := (acc + seg_len) / 8.0
-		walls.quad(a, bb, c, e, nrm, wall_col, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v1))
+		walls.quad(a, bb, c, e, nrm, wall_col, Vector2(u0, 1.0 - (yp - base) / 6.4), Vector2(u1, 1.0 - (yq - base) / 6.4),
+			Vector2(u1, v1), Vector2(u0, v1))
 		if collide:
 			col_faces.append_array(PackedVector3Array([a, bb, c, a, c, e]))
 		acc += seg_len
@@ -977,7 +1434,7 @@ func _add_stop_sign(sg: Dictionary) -> void:
 	if dir.length() > 0.1:
 		var nrm := Vector2(-dir.normalized().y, dir.normalized().x)
 		pos += nrm * (float(sg.get("w", 7.0)) * 0.5 + 1.2)
-	var base := _v3(pos, Y_SIDEWALK)
+	var base := _vt(pos, Y_SIDEWALK)
 	box_surf(props["props"], base, Vector3(0.1, 2.2, 0.1), Color(0.6, 0.6, 0.6))
 	box_surf(props["props"], base + Vector3(0, 2.2, 0), Vector3(0.7, 0.7, 0.08), Color(0.8, 0.1, 0.1))
 
@@ -988,7 +1445,7 @@ func _add_poi(p: Dictionary) -> void:
 	if not POI_COLOR.has(kind):
 		return
 	var pos := _v2([p["x"], p["z"]])
-	var base := Vector3(pos.x, Y_ROAD, pos.y)
+	var base := _vt(pos, Y_ROAD)
 	box_surf(props["props"], base, Vector3(0.14, 5.0, 0.14), Color(0.55, 0.55, 0.58))
 	box_surf(props["props"], base + Vector3(0, 5.0, 0), Vector3(1.5, 1.0, 0.1), POI_COLOR[kind])
 
@@ -1011,14 +1468,15 @@ func _add_tree(t: Array) -> void:
 	var sn := sin(yaw) * sxz
 	var tint := 0.82 + 0.34 * r3
 	var warm := r2 * 0.12
+	var ty := _ty(Vector2(x, z)) + Y_TREE
 	var buf := tree_data[kind]
 	# row-major 3x4 transform: basis X, Y, Z as columns, then origin; then RGBA
 	buf.append_array(PackedFloat32Array([
 		cs, 0.0, sn, x,
-		0.0, sc, 0.0, Y_TREE,
+		0.0, sc, 0.0, ty,
 		-sn, 0.0, cs, z,
 		tint * (1.0 + warm), tint, tint * (1.0 - warm), 1.0]))
 	tree_data[kind] = buf
 	tree_count[kind] += 1
 	if int(t[4]) == 1:
-		_box_collision(Vector3(x, Y_TREE, z), Vector3(0.5, 3.0, 0.5))
+		_box_collision(Vector3(x, ty, z), Vector3(0.5, 3.0, 0.5))

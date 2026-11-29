@@ -23,6 +23,7 @@ class Edge:
 	var speed := 8.0
 	var street := ""
 	var sidewalk := true
+	var z := PackedFloat32Array()      # road height per vertex on bridges / in tunnels; empty = on the ground
 
 	func _segment(s: float) -> int:
 		for i in range(1, cum.size()):
@@ -36,6 +37,17 @@ class Edge:
 		var seg := cum[i + 1] - cum[i]
 		var t := 0.0 if seg < 0.001 else (s - cum[i]) / seg
 		return pts[i].lerp(pts[i + 1], t)
+
+	## Height of the road surface line at arc length s: the deck / floor profile on a structure, else the ground.
+	func y_at(s: float) -> float:
+		s = clampf(s, 0.0, length)
+		var i := _segment(s)
+		var seg := cum[i + 1] - cum[i]
+		var t := 0.0 if seg < 0.001 else (s - cum[i]) / seg
+		if z.size() == pts.size():
+			return lerpf(z[i], z[i + 1], t)
+		var p := pts[i].lerp(pts[i + 1], t)
+		return Terrain.height(p.x, p.y)
 
 	## Unit direction of travel in the +dir sense of increasing s.
 	func tangent_at(s: float) -> Vector2:
@@ -54,6 +66,7 @@ class GNode:
 	var sig := -1            # signal group id, -1 = no light
 	var stop := false        # stop sign
 	var stop_off := 6.0      # distance of the stop line before the node centre
+	var y := 0.0             # height of the road at the node (the deck on a bridge)
 	var edges: Array[int] = []
 
 const GRID := 100.0
@@ -83,6 +96,8 @@ func load_world() -> bool:
 		ed.speed = SPEED.get(String(e["hw"]), 8.0)
 		ed.street = String(e["n"])
 		ed.sidewalk = int(e.get("sw", 1)) == 1
+		for zz in e.get("z", []):
+			ed.z.append(float(zz))
 		var acc := 0.0
 		for i in e["p"].size():
 			var p := Vector2(e["p"][i][0], e["p"][i][1])
@@ -99,6 +114,10 @@ func load_world() -> bool:
 		if ed.b != ed.a:
 			nodes[ed.b].edges.append(idx)
 	_build_grid()
+	for g: GNode in nodes.values():
+		if not g.edges.is_empty():
+			var e := edges[g.edges[0]]
+			g.y = e.y_at(0.0 if e.a == g.id else e.length)
 	# the stop line sits before the widest crossing road
 	for g: GNode in nodes.values():
 		var w := 0.0
@@ -126,6 +145,23 @@ func _build_grid() -> void:
 					if cell.is_empty() or cell[cell.size() - 1] != ei:
 						cell.append(ei)
 					_grid[key] = cell
+
+
+## Height of the road surface line at (or next to) `p`: the deck on a bridge, else the ground.
+func surface_y(p: Vector2) -> float:
+	var best := 12.0
+	var y := Terrain.height(p.x, p.y)
+	for ei in edges_near(p, 12.0):
+		var e := edges[ei]
+		if e.z.is_empty():
+			continue
+		for i in e.pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(p, e.pts[i], e.pts[i + 1])
+			var d := q.distance_to(p)
+			if d < best:
+				best = d
+				y = e.y_at(e.cum[i] + q.distance_to(e.pts[i]))
+	return y
 
 
 ## Edge indices that have a piece within roughly `radius` of `p` (may include a few farther ones).

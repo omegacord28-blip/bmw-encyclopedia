@@ -27,6 +27,7 @@ func _init() -> void:
 		await physics_frame
 	var graph: RoadGraph = main._graph
 	var peds: PedestrianManager = main._peds
+	main._quality.apply(2)       # (the saved profile may hold a lower preset from an earlier test)
 
 	# --- pedestrians
 	var samples := 0

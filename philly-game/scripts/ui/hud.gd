@@ -78,7 +78,7 @@ func _ready() -> void:
 	cam_btn.tapped.connect(func() -> void: camera_pressed.emit())
 	time_btn.tapped.connect(func() -> void: time_pressed.emit())
 	quality_btn.tapped.connect(func() -> void: quality_pressed.emit())
-	_attrib.text = "© учасники OpenStreetMap · ліцензія ODbL"
+	_attrib.text = "© учасники OpenStreetMap · ліцензія ODbL · висоти: USGS 3DEP"
 	_style(_attrib, 15, 4)
 	_attrib.modulate = Color(1, 1, 1, 0.75)
 	_attrib.mouse_filter = Control.MOUSE_FILTER_IGNORE

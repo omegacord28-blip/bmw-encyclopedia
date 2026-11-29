@@ -20,7 +20,8 @@ No third-party game names, logos or assets.
 | 10 | Carjacking, wanted level with AI police, animated pedestrians, car types, Ukrainian UI | done |
 | 11 | Car damage / fire / explosions, player health and death, repair shops (respray), pharmacies, hospitals | done |
 | 12 | **Real map**: the OSM extract of Northeast Philadelphia (ZIP 19115 / 19116 / Southampton), textured 3D world, curbs, trees, water, night lighting, threaded streaming, quality presets | done |
-| 13 | City life: full-screen map + GPS (route line, turn instructions, rerouting), real named places (tags, missions), parked cars in lots | **done (this commit)** |
+| 13 | City life: full-screen map + GPS (route line, turn instructions, rerouting), real named places (tags, missions), parked cars in lots | done |
+| 14 | **Real terrain**: USGS 3DEP 1 m elevation (hills, valleys, slopes), everything draped on it, bridges / tunnels / lake beds, terrain chunks with LOD and heightmap collision | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -29,6 +30,15 @@ cd philly-game
 python tools/convert.py source/northeast-philadelphia.osm.pbf --out data/world     # the real map, ~20 s
 python tools/make_textures.py                                                      # assets/textures/*.png
 python tools/test_convert.py                                                       # unit tests
+```
+
+Real elevation (offline tools; `dem_build.py` needs numpy + Pillow, everything else is stdlib):
+
+```bash
+python tools/dem_fetch.py --out /tmp/dem                       # USGS 3DEP 1 m GeoTIFFs, 6 tiles, ~2.3 GB
+python tools/dem_build.py --dem /tmp/dem --preview relief.png  # -> source/terrain_raw/ (2 240 tiles, 19 MB)
+python tools/convert.py source/northeast-philadelphia.osm.pbf --out data/world   # also writes data/world/terrain/
+python tools/dem_check.py                                      # OSM streams must lie in the lowest ground
 ```
 
 `source/northeast-philadelphia.osm.pbf` is the OpenStreetMap extract the game is built from
@@ -72,6 +82,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_terrain.gd   # real elevation: DEM values, collision == surface, bridges, tunnel, lake bed, graph heights, car on a 14 % hill
 ```
 (Prints a harmless `mesh_get_surface_count` error from the dummy renderer.)
 
@@ -248,15 +259,60 @@ height (they cross flat), building courtyards (holes), interiors, photo textures
 
 Not done: turn-by-turn voice, public transport, stealing parked cars (they are scenery), parking-lot traffic.
 
+## Real terrain (stage 14)
+
+**Data.** USGS 3DEP 1 m DEM, project `PA_17County_D24` (lidar, NAD83 / UTM 18N, NAVD88 m): six 10 x 10 km GeoTIFFs
+cover the PBF bbox (`tools/dem_fetch.py` lists the public bucket `prd-tnm.s3.amazonaws.com` directly because the
+National Map search API host may be blocked). `tools/dem_build.py` converts every lattice point of the game's
+projection exactly to UTM (grid convergence included) and averages the 4 x 4 one-metre pixels around it. Result: one
+65 x 65 lattice per 250 m chunk (cell 3.90625 m, int16 centimetres, edge samples shared, 8.4 KB each),
+`t_<cx>_<cz>.ter`. Range -1.5 .. 115 m; median grade 4 %, 99th percentile 36 %. `tools/dem_check.py` proves the
+alignment independently: OSM streams lie deepest (2.7 m below their banks) at exactly zero shift.
+
+**Runtime** (`Terrain`, `TerrainMesh`): `Terrain.height(x, z)` is thread safe (tile cache, lazy load) and follows the
+very triangles of the mesh and of Godot's `HeightMapShape3D` (anti-diagonal split; the test fires 300 rays and
+agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more.
+
+- **Terrain chunks + LOD**: per chunk a fine mesh (64 x 64 cells, 8 192 triangles, within 320 m) and a coarse one
+  (16 x 16, 640 triangles, 0.35 m lower with skirts so LOD borders never crack), swapped by `visibility_range`.
+  Slopes turn from grass to bare earth. Large forests / parks / land-use zones are painted into the vertex colours
+  (cheap), small patches are draped overlays cut into triangles until they follow the ground within 4 cm.
+- **Collision**: a `HeightMapShape3D` per chunk, `Y_ROAD` (16 cm) above the drawn ground, plus the old trimesh
+  (buildings, curbs, bridges, tunnels). Cars never fall through; a parked car whose chunk is unloaded is frozen.
+- **Draped**: roads and paths (resampled every 5 m and finer on curved ground; the edges follow the ground across
+  the road but never differ more than 35 cm from the centre line), markings, sidewalks and curbs (heights follow
+  the ground within limits), lamps, light pools, zebras, buildings (floor = mean ground, every wall corner reaches
+  the ground, window rows start at the floor), trees, stop signs, parking bays and parked cars, streams, rails.
+- **Systems**: traffic cars drive on the road profile and tilt with the slope (`RoadGraph.Edge.y_at`), pedestrians
+  stand on the pavement height, police spawn on the ground, markers / name tags / traffic lights / the GPS ribbon
+  follow the terrain; the player snaps to the ground downhill (`floor_snap_length`) and climbs up to 52 degrees.
+- **Bridges** (`tools/convert.py structure_heights`): a deck is the straight line between its abutments; bridges
+  made of several OSM ways, or with ramps, are solved together so the deck is continuous. The game builds slab,
+  sides, underside, 95 cm parapets with collision and piers every ~22 m where the deck is > 1.8 m above the ground
+  (118 bridge ways, 4.1 km; the biggest, Bustleton Ave over the Pennypack, stands 10.8 m above the valley). Railway
+  bridges get a slab too. Structures have no sidewalks, so no pedestrians walk on them.
+- **Tunnels**: the three OSM road tunnels (Bristol Rd, Buck Rd, a 134 m service way) are real passages now:
+  road floor = straight line between the portals (lowest ground just outside them), the corridor is cut flat
+  into the terrain tiles (`bake_terrain`, so every system sees it), and a concrete roof slab with walls carries
+  the embankment / rails above (5.4 m clearance).
+- **Lakes and rivers**: 31 of 37 water polygons get a measured surface level (lowest shore point; polygons whose
+  shore varies by > 2 m, long creeks, stay draped) and a bed cut 1.4 m below it; the surface is a flat sheet.
+- Honest limits: flat shading of overlays vs smooth terrain normals, 3.9 m resolution (curbs and the like are
+  modelled, not measured), railways cross roads without bridges, no landslides... see below.
+
 ## Physics notes
 
-- Collision per chunk: one flat slab at road height (y=0.16) + one trimesh of building walls.
+- Collision per chunk: a `HeightMapShape3D` over the terrain lattice (surface 16 cm above the drawn ground, see
+  stage 14) + one trimesh of building walls, curbs, bridge decks and tunnels.
 - `VehicleBody3D` drives toward +Z for positive `engine_force`; `Car` negates it so the nose is -Z.
 - Camera has a ray against layer 1 so buildings don't block the view.
 
 ## Performance design
 
-- Chunk streaming (radius 3 chunks, unload at 4.5), one chunk built per frame.
+- Chunk streaming (radius 3 chunks, unload at 4.5), one chunk built per frame; terrain tiles are read lazily
+  (700-tile cache) and the whole terrain is 8.4 KB per chunk (APK +~11 MB).
+- Chunk build time on a worker thread: mean 36 ms, worst 125 ms (desktop); the ground costs 6 % of the frame's
+  triangles.
 - Per chunk only 3–4 meshes / draw calls: ground+roads+markings, buildings (hi + lo LOD, switched
   by `visibility_range` at 320 m), props.
 - Mobile renderer, per-vertex shading, no shadows, distance fog hides pop-in.

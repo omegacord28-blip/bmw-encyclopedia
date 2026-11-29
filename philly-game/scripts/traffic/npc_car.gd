@@ -138,7 +138,13 @@ func _enter_node(graph: RoadGraph, node_id: int, over: float) -> void:
 func _apply() -> void:
 	var c := _edge.point_at(s) + _nrm * _lat
 	var yaw := atan2(-_fwd.x, -_fwd.y)
-	var t := Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, Y, c.y))
+	# height of the road under the car (deck / floor profile on structures, else the ground), and the
+	# pitch of the road ahead so the car climbs hills nose up
+	var ahead := _edge.y_at(s + dir * 1.7)
+	var behind := _edge.y_at(s - dir * 1.7)
+	var gy := _edge.y_at(s) if not _edge.z.is_empty() else Terrain.height(c.x, c.y)
+	var pitch := atan2(ahead - behind, 3.4)
+	var t := Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch), Vector3(c.x, gy + Y, c.y))
 	if is_inside_tree():
 		global_transform = t
 	else:

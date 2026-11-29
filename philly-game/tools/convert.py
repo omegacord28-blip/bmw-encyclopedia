@@ -29,11 +29,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # also under python -I
 import world_index as wi  # noqa: E402
+import terrain_field as tfield  # noqa: E402
 
 CHUNK_SIZE = 250.0
 EARTH_R = 6378137.0
 EXT = ".osmc"
 
+TUNNEL_SIDE = 3.0      # m: clear width beside the road inside a tunnel (game: chunk_builder.gd TUNNEL_SIDE)
+WATER_DEPTH = 1.4      # m: lake / river beds are cut this far below the surface (game: chunk_builder.gd)
 LEVEL_H = 3.2          # m per building:levels
 DEFAULT_H = 7.0        # m when no height information
 DEFAULT_ROOF_H = 2.5   # m for pitched roofs without roof:height
@@ -369,16 +372,171 @@ def build_graph(road_ways, node_use, sig_group, stop_ids):
             a, b = ids[c0], ids[c1]
             if c1 <= c0 or len(seg) < 2 or (a == b and len(seg) < 3):
                 continue
-            edges.append({"a": a, "b": b, "p": [list(p) for p in seg], "w": prm["w"],
-                          "l": prm["l"], "o": 1 if prm["o"] else 0, "sw": prm["sw"], "hw": prm["hw"],
-                          "n": r["name"]})
+            edge = {"a": a, "b": b, "p": [list(p) for p in seg], "w": prm["w"],
+                    "l": prm["l"], "o": 1 if prm["o"] else 0, "sw": prm["sw"], "hw": prm["hw"],
+                    "n": r["name"]}
+            if r.get("z"):      # bridge / tunnel: height of the road at every vertex
+                edge["z"] = r["z"][c0:c1 + 1]
+            edges.append(edge)
             for nid, p in ((a, seg[0]), (b, seg[-1])):
                 nodes[nid] = [nid, p[0], p[1], sig_group.get(nid, -1), 1 if nid in stop_ids else 0]
     return {"nodes": list(nodes.values()), "edges": edges}
 
 
+# ----------------------------------------------------------------- terrain: structures, water
+def is_tunnel(tags):
+    return tags.get("tunnel") not in (None, "no", "building_passage")
+
+
+def corridor_ring(pts, half):
+    """Closed ring around a polyline (used to find the chunks a corridor touches)."""
+    left, right = [], []
+    for i, p in enumerate(pts):
+        a, b = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
+        d = dist(a, b) or 1.0
+        nx, nz = -(b[1] - a[1]) / d, (b[0] - a[0]) / d
+        left.append((p[0] + nx * half, p[1] + nz * half))
+        right.append((p[0] - nx * half, p[1] - nz * half))
+    return left + right[::-1]
+
+
+def water_level(ring, terrain):
+    """Surface height of a lake / river polygon: the lowest ground on its shore. None when the shore
+    varies by more than 2 m (a long river polygon that runs downhill has no single level)."""
+    hs = []
+    n = len(ring)
+    for i in range(n):
+        a, b = ring[i], ring[(i + 1) % n]
+        steps = max(1, int(dist(a, b) // 25))
+        for k in range(steps):
+            t = k / steps
+            hs.append(terrain.height(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    if not hs or max(hs) - min(hs) > 2.0:
+        return None
+    return round(min(hs), 2)
+
+
+def portal_height(terrain, end, inner):
+    """Road level at a tunnel portal: the lowest ground within 18 m outside the end (the OSM end node
+    often already sits on the embankment above the tunnel)."""
+    d = dist(end, inner) or 1.0
+    ux, uz = (end[0] - inner[0]) / d, (end[1] - inner[1]) / d
+    return min(terrain.height(end[0] + ux * s, end[1] + uz * s) for s in (0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0))
+
+
+def bake_terrain(raw_dir, out_dir, chunks, stats):
+    """Writes the terrain tiles the game loads: the raw DEM with lake / river beds and tunnel corridors
+    cut in, so Terrain.height() in the game is the truth everywhere (roads next to a tunnel portal,
+    traffic, physics...). Features are taken from the converted chunks (each is listed in every chunk
+    it touches; ids de-duplicate)."""
+    lat = tfield.Lattice(raw_dir)
+    done = set()
+    for data in chunks.values():
+        for a in data["a"]:
+            if a["k"] == "water" and "wy" in a and id(a) not in done:
+                done.add(id(a))
+                lat.carve_polygon(a["p"], a["wy"] - WATER_DEPTH)
+                stats["water_beds"] = stats.get("water_beds", 0) + 1
+        for tn in data["tn"]:
+            if id(tn) not in done:
+                done.add(id(tn))
+                lat.carve_corridor(tn["p"], tn["z"], tn["w"] * 0.5 + TUNNEL_SIDE + 1.8)
+    lat.write(out_dir, {"baked": "lake / river beds and tunnel cuts", "source_raw": os.path.basename(raw_dir)})
+    stats["terrain_points_cut"] = lat.cut_points
+
+
+def structure_heights(road_ways, terrain, stats):
+    """Gives bridge and tunnel ways a height `z` per vertex and `st` (1 bridge, 2 tunnel).
+
+    Bridge: the deck is a straight line between the abutments. A bridge may be several OSM ways end to
+    end, or branch (ramps); the height of every node where bridge ways meet is solved so the deck is
+    continuous (a node that also belongs to an ordinary road is an abutment: ground height there).
+    Tunnel: the floor is the straight line between the two portals; the returned feature list also
+    carries the height of the roof slab that is put on top (the ground in between is cut away by the game).
+    Structures get no sidewalks."""
+    tunnels = []
+    bridges = [r for r in road_ways if r["prm"].get("br") == 1 and not r["tunnel"] and len(r["pts"]) >= 2]
+    for r in road_ways:
+        if r["prm"].get("br") == 1 or r["tunnel"]:
+            r["prm"]["sd"] = 0
+            r["prm"]["sw"] = 0
+
+    def key(r, which):
+        i = r["ids"][0] if which == 0 else r["ids"][-1]
+        return i if i is not None else ("end", r["id"], which)
+
+    bridge_ids = {id(r) for r in bridges}
+    grade_nodes = set()
+    for r in road_ways:
+        if id(r) not in bridge_ids:
+            grade_nodes.update(i for i in r["ids"] if i is not None)
+    interior = set()
+    for r in bridges:
+        interior.update(i for i in r["ids"][1:-1] if i is not None)
+    count = collections.Counter()
+    pos = {}
+    for r in bridges:
+        for which in (0, 1):
+            k = key(r, which)
+            count[k] += 1
+            pos[k] = r["pts"][0 if which == 0 else -1]
+    height, free = {}, []
+    for k in count:
+        if k in grade_nodes or count[k] == 1 or k in interior or isinstance(k, tuple):
+            height[k] = terrain.height(*pos[k])              # abutment
+        else:
+            free.append(k)
+    nb = collections.defaultdict(list)
+    length = {}
+    for r in bridges:
+        a, b = key(r, 0), key(r, 1)
+        L = wi.arcs_of(r["pts"])[-1]
+        length[id(r)] = L
+        nb[a].append((b, max(L, 1.0)))
+        nb[b].append((a, max(L, 1.0)))
+    base = [height[k] for k in height] or [0.0]
+    for k in free:
+        height[k] = sum(base) / len(base)
+    for _ in range(300):                      # harmonic relaxation of the free junctions
+        for k in free:
+            num = sum(height[o] / L for o, L in nb[k])
+            den = sum(1.0 / L for o, L in nb[k])
+            height[k] = num / den
+    for r in bridges:
+        arcs = wi.arcs_of(r["pts"])
+        h0, h1 = height[key(r, 0)], height[key(r, 1)]
+        L = max(arcs[-1], 0.1)
+        r["z"] = [round(h0 + (h1 - h0) * a / L, 2) for a in arcs]
+        r["st"] = 1
+        stats["bridge_ways"] += 1
+        stats["bridge_metres"] += int(arcs[-1])
+
+    for r in road_ways:
+        if not r["tunnel"]:
+            continue
+        pts = r["pts"]
+        arcs = wi.arcs_of(pts)
+        h0 = portal_height(terrain, pts[0], pts[1])
+        h1 = portal_height(terrain, pts[-1], pts[-2])
+        L = max(arcs[-1], 0.1)
+        floor = [h0 + (h1 - h0) * a / L for a in arcs]
+        half = r["prm"]["w"] * 0.5 + 1.0
+        tops = []
+        for i, p in enumerate(pts):
+            a, b = pts[max(i - 1, 0)], pts[min(i + 1, len(pts) - 1)]
+            d = dist(a, b) or 1.0
+            nx, nz = -(b[1] - a[1]) / d, (b[0] - a[0]) / d
+            ground = max(terrain.height(p[0] + nx * o, p[1] + nz * o) for o in (-half, 0.0, half))
+            tops.append(round(max(ground + 0.2, floor[i] + 6.5), 2))      # at least 5 m of clearance
+        r["z"] = [round(f, 2) for f in floor]
+        r["st"] = 2
+        tunnels.append({"p": [list(p) for p in pts], "w": r["prm"]["w"], "z": r["z"], "top": tops})
+        stats["tunnel_ways"] += 1
+    return tunnels
+
+
 # ----------------------------------------------------------------- main conversion
-def convert(raw, bbox_arg=None, decor_trees=True):
+def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
     """decor_trees: also plant trees by rule where OSM has none (along residential streets, in house
     yards). Trees that OSM maps (natural=tree, tree rows) and trees inside mapped woods / parks /
     grass are always placed."""
@@ -419,7 +577,7 @@ def convert(raw, bbox_arg=None, decor_trees=True):
     proj = Projection(lat0, lon0)
 
     chunks = collections.defaultdict(lambda: {
-        "b": [], "r": [], "a": [], "rl": [], "sg": [], "st": [], "cr": [], "poi": [], "wl": [], "tr": []})
+        "b": [], "r": [], "a": [], "rl": [], "sg": [], "st": [], "cr": [], "poi": [], "wl": [], "tr": [], "tn": []})
     streets = []
     stats = collections.Counter()
 
@@ -429,8 +587,8 @@ def convert(raw, bbox_arg=None, decor_trees=True):
     for w_ in ways:
         tg = w_["tags"]
         hw = tg.get("highway")
-        if hw in DRIVABLE and tg.get("tunnel") in (None, "no") or \
-                (hw in WALKWAY and tg.get("tunnel") in (None, "no")):
+        tunnel = is_tunnel(tg) and terrain is not None      # needs the terrain to know how deep it runs
+        if (hw in DRIVABLE or hw in WALKWAY) and (tg.get("tunnel") in (None, "no") or tunnel):
             pts = [proj(*p) for p in w_["ll"]]
             ids = w_["nodes"] or [None] * len(pts)
             if len(ids) != len(pts):
@@ -450,12 +608,13 @@ def convert(raw, bbox_arg=None, decor_trees=True):
                 if tg.get("footway") == "crossing" or tg.get("footway") == "sidewalk":
                     continue  # crossings are drawn from nodes; sidewalks are generated
                 prm = {"hw": hw, "w": 1.6 if hw not in ("steps", "track") else (1.2 if hw == "steps" else 3.0),
-                       "l": 0, "o": 0, "sw": 0, "sd": 0, "br": 0}
+                       "l": 0, "o": 0, "sw": 0, "sd": 0,
+                       "br": 1 if tg.get("bridge") not in (None, "no") else 0}
                 srf = surface_class(tg)
                 if srf or hw == "track":
                     prm["s"] = srf or 2
             road_ways.append({"id": w_["id"], "name": tg.get("name", ""), "pts": pts,
-                              "ids": ids, "prm": prm})
+                              "ids": ids, "prm": prm, "tunnel": tunnel})
             if hw in DRIVABLE:
                 for nid in set(i for i in ids if i is not None):
                     node_use[nid] += 1
@@ -478,6 +637,13 @@ def convert(raw, bbox_arg=None, decor_trees=True):
         b = r["pts"][min(i + 1, len(r["pts"]) - 1)]
         d = dist(a, b) or 1.0
         return (round((b[0] - a[0]) / d, 3), round((b[1] - a[1]) / d, 3), r["prm"]["w"])
+
+    # bridges and tunnels: their own height profile instead of following the ground
+    tunnels = structure_heights(road_ways, terrain, stats) if terrain is not None else []
+    for tn in tunnels:
+        ring = corridor_ring(tn["p"], tn["w"] * 0.5 + TUNNEL_SIDE + 3.0)
+        for key in wi.chunks_overlapping(ring, CHUNK_SIZE):
+            chunks[key]["tn"].append(tn)
 
     roads = wi.RoadIndex()
     for r in road_ways:
@@ -514,6 +680,9 @@ def convert(raw, bbox_arg=None, decor_trees=True):
             rec = {"i": r["id"], "n": r["name"], **prm,
                    "p": [list(pts[i]) for i in idx],
                    "k": [r["ids"][i] for i in idx]}
+            if r.get("z"):
+                rec["st"] = r["st"]
+                rec["z"] = [r["z"][i] for i in idx]
             if prm["hw"] in DRIVABLE:
                 rec["j"] = [n for n, i in enumerate(idx)
                             if r["ids"][i] is not None and node_use[r["ids"][i]] >= 2]
@@ -555,8 +724,18 @@ def convert(raw, bbox_arg=None, decor_trees=True):
                     houses.append((w_["id"], c, abs(signed_area(ring))))
         elif tg.get("railway") in ("rail", "light_rail", "tram", "subway", "narrow_gauge") \
                 and tg.get("tunnel") in (None, "no"):
+            zs = None
+            if terrain is not None and tg.get("bridge") not in (None, "no") and len(pts) >= 2:
+                # a railway bridge: straight between the abutments
+                arcs = wi.arcs_of(pts)
+                h0, h1 = terrain.height(*pts[0]), terrain.height(*pts[-1])
+                zs = [round(h0 + (h1 - h0) * a / max(arcs[-1], 0.1), 2) for a in arcs]
+                stats["rail_bridges"] += 1
             for key, idx in split_polyline(pts):
-                chunks[key]["rl"].append([list(pts[i]) for i in idx])
+                if zs:
+                    chunks[key]["rl"].append({"p": [list(pts[i]) for i in idx], "z": [zs[i] for i in idx]})
+                else:
+                    chunks[key]["rl"].append([list(pts[i]) for i in idx])
                 stats["rail_pieces"] += 1
         elif tg.get("waterway") in STREAM_W and tg.get("tunnel") in (None, "no") and not closed \
                 and tg.get("layer") not in ("-1", "-2"):
@@ -579,6 +758,11 @@ def convert(raw, bbox_arg=None, decor_trees=True):
                 min_area = 3.0 if kind == "pool" else 9.0
                 if len(ring) >= 3 and abs(signed_area(ring)) >= min_area:
                     rec = {"k": kind, "p": [list(p) for p in ring]}
+                    if kind == "water" and terrain is not None:
+                        wy = water_level(ring, terrain)
+                        if wy is not None:
+                            rec["wy"] = wy              # flat surface; the game cuts the bed below it
+                            stats["water_levelled"] += 1
                     for key in wi.chunks_overlapping(ring, CHUNK_SIZE):   # the game clips it to each chunk
                         chunks[key]["a"].append(rec)
                     stats["areas"] += 1
@@ -736,6 +920,10 @@ def main():
     ap.add_argument("input", help="Overpass JSON from fetch_osm.py / merge_osm.py, or an .osm.pbf extract")
     ap.add_argument("--out", default="data/world")
     ap.add_argument("--bbox", help="south,west,north,east (overrides the one stored in the input)")
+    ap.add_argument("--terrain", default="source/terrain_raw",
+                    help="raw terrain tiles from dem_build.py; the tiles the game loads are written to "
+                    "<out>/terrain with lake beds and tunnel cuts baked in (without raw tiles the ground, "
+                    "bridges, tunnels and lakes stay flat)")
     ap.add_argument("--no-decor-trees", action="store_true",
                     help="only trees that OSM maps or that stand in mapped woods/parks/grass")
     args = ap.parse_args()
@@ -746,8 +934,12 @@ def main():
         with open(args.input, encoding="utf-8") as f:
             raw = json.load(f)
     bbox = [float(v) for v in args.bbox.split(",")] if args.bbox else None
-    meta, chunks, streets, graph = convert(raw, bbox, not args.no_decor_trees)
+    terrain = tfield.TerrainField.load(args.terrain)
+    print("terrain: %s" % (args.terrain if terrain else "none (flat ground)"), file=sys.stderr)
+    meta, chunks, streets, graph = convert(raw, bbox, not args.no_decor_trees, terrain)
     write_world(args.out, meta, chunks, streets, graph)
+    if terrain is not None:
+        bake_terrain(args.terrain, os.path.join(args.out, "terrain"), chunks, meta["stats"])
     print(f"{len(chunks)} chunks -> {args.out}", file=sys.stderr)
     for k, v in sorted(meta["stats"].items()):
         print(f"  {k}: {v}", file=sys.stderr)

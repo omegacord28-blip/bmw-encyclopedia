@@ -192,7 +192,6 @@ func _process(delta: float) -> void:
 
 
 func _draw_peds() -> void:
-	var y0 := ChunkBuilder.Y_SIDEWALK
 	for i in max_peds:
 		if i >= peds.size():
 			_torso.set_instance_transform(i, _hidden)
@@ -202,6 +201,7 @@ func _draw_peds() -> void:
 				_legs.set_instance_transform(i * 2 + k, _hidden)
 			continue
 		var p := peds[i]
+		var y0 := Terrain.height(p.pos.x, p.pos.y) + ChunkBuilder.Y_SIDEWALK      # stands on the pavement
 		var root: Transform3D
 		var sw := 0.0
 		if p.state == DOWN:

@@ -86,7 +86,7 @@ func _process(delta: float) -> void:
 			var k: int = places[i]["kind"]
 			var m := MissionMarker.new(COLORS[k], label(i), RADIUS[k], 0.25)   # flat ring + sign
 			var pos: Vector2 = places[i]["pos"]
-			m.position = Vector3(pos.x, ChunkBuilder.Y_ROAD, pos.y)
+			m.position = Vector3(pos.x, Terrain.height(pos.x, pos.y) + ChunkBuilder.Y_ROAD, pos.y)
 			add_child(m)
 			_markers[i] = m
 		elif not near and _markers.has(i):

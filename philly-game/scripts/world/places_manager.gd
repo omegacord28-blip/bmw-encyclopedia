@@ -56,6 +56,6 @@ func _make_label(idx: int) -> void:
 	l.pixel_size = 0.014
 	l.no_depth_test = true
 	l.modulate = MapScreen.KIND_COLOR.get(p["kind"], Color.WHITE).lightened(0.35)
-	l.position = Vector3(p["pos"].x, TAG_HEIGHT, p["pos"].y)
+	l.position = Vector3(p["pos"].x, Terrain.height(p["pos"].x, p["pos"].y) + TAG_HEIGHT, p["pos"].y)
 	add_child(l)
 	_labels[idx] = l

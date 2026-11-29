@@ -24,7 +24,8 @@ func _init() -> void:
 	var player: Player = main._player
 	var car: Car = main._car
 	check(player.is_on_floor(), "player stands on ground (y=%.2f)" % player.global_position.y)
-	check(absf(car.global_position.y - 0.45) < 0.5, "car rests on ground (y=%.2f)" % car.global_position.y)
+	var above := car.global_position.y - Terrain.height(car.global_position.x, car.global_position.z)
+	check(absf(above - 0.45) < 0.5, "car rests on the real ground (%.2f m above it, y=%.1f)" % [above, car.global_position.y])
 	check(car.linear_velocity.length() < 0.5, "parked car is still")
 
 	var start := player.global_position
@@ -63,15 +64,17 @@ func _init() -> void:
 	await frames(30)
 	check(main._state == 0, "exited the car")
 	check(player.global_position.distance_to(car.global_position) < 4.0, "player next to car")
-	check(player.global_position.y < 2.0, "player on ground after exit (y=%.2f)" % player.global_position.y)
+	var feet := player.global_position.y - Terrain.height(player.global_position.x, player.global_position.z)
+	check(feet < 2.0 and feet > -0.5, "player on ground after exit (%.2f m above it)" % feet)
 	# building collision: a ray dropped on a building's centroid must hit its roof
 	var key: Vector2i = main._loader.chunk_of(car.global_position)
 	var data := WorldData.load_chunk(key.x, key.y)
 	var b: Dictionary = data["b"][0]
-	var c := Vector3(float(b["p"][0][0]), 40.0, float(b["p"][0][1]))
+	var gy := Terrain.height(float(b["p"][0][0]), float(b["p"][0][1]))
+	var c := Vector3(float(b["p"][0][0]), gy + 40.0, float(b["p"][0][1]))
 	var hit := car.get_world_3d().direct_space_state.intersect_ray(
 		PhysicsRayQueryParameters3D.create(c, c + Vector3(0, -60, 0), 1))
-	check(not hit.is_empty() and hit["position"].y > 2.5, "building has collision (roof hit y=%.1f, h=%.1f)" % [
-		hit["position"].y if not hit.is_empty() else -1.0, float(b["h"])])
+	check(not hit.is_empty() and hit["position"].y > gy + 2.5, "building has collision (roof %.1f m above the ground, h=%.1f)" % [
+		hit["position"].y - gy if not hit.is_empty() else -1.0, float(b["h"])])
 	print("RESULT: %s" % ("OK" if fails == 0 else "%d FAILED" % fails))
 	quit(fails)

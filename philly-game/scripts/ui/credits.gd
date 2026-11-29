@@ -14,6 +14,11 @@ https://www.openstreetmap.org/copyright
 перетворено на ігрові ділянки, висоти будинків оцінено за тегами.
 Дерева й ліхтарі додано правилами (без прив'язки до OSM), де в карті їх немає.
 
+[b]Рельєф:[/b] USGS 3D Elevation Program (3DEP), цифрова модель висот 1 м
+(проєкт PA_17County_D24), громадське надбання: https://www.usgs.gov/3d-elevation-program
+Висоти осереднено до сітки 3,9 м; русла водойм і тунелі вирізано, мости
+розраховано між опорами. Мости й тунелі — за тегами OSM.
+
 Рушій Godot Engine (ліцензія MIT): https://godotengine.org/license
 Текстури створено програмно (tools/make_textures.py).
 
@@ -27,8 +32,9 @@ func _init() -> void:
 	add_child(box)
 	var label := RichTextLabel.new()
 	label.bbcode_enabled = true
-	label.fit_content = true
-	label.custom_minimum_size = Vector2(780, 370)
+	label.fit_content = false              # long text scrolls instead of growing past the screen
+	label.scroll_active = true
+	label.custom_minimum_size = Vector2(780, 360)
 	label.text = TEXT
 	box.add_child(label)
 	var close := Button.new()
