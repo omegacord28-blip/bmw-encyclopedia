@@ -45,7 +45,7 @@ enum class TimeOfDay(
 enum class Weather(val label: String, val fogMul: Float, val flakeMul: Float, val flakeSpeed: Float, val wind: Float, val cover: Float) {
     CLEAR("ЯСНО", 0.8f, 0f, 1f, 0.5f, 0.0f),
     SNOW("СНІГОПАД", 1.3f, 1f, 1f, 1f, 0.35f),
-    STORM("ЗАВІРЮХА", 3.4f, 2.1f, 2.6f, 3f, 0.92f),
+    STORM("ЗАВІРЮХА", 4.5f, 2.1f, 2.6f, 3f, 0.92f),
 }
 
 object Shaders {

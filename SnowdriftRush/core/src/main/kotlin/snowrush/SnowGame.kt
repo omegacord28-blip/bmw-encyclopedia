@@ -418,10 +418,10 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.draw(batch, def.name, b.x + pad, b.y + b.h - pad - font.height(s), s, WHITE)
         font.draw(batch, def.desc, b.x + pad, b.y + b.h * 0.5f - font.height(s * 0.75f) / 2f, s * 0.75f, CYAN)
         val rec = recs[i]
-        font.draw(batch, "КРАЩЕ КОЛО " + formatTime(rec.bestLap) + "   ${def.laps} КОЛА", b.x + pad, b.y + pad, s * 0.75f, GOLD)
+        font.draw(batch, "КРАЩЕ " + formatTime(rec.bestLap) + "  ${def.laps} КОЛА", b.x + pad, b.y + pad, s * 0.75f, GOLD)
         val big = def.rampK.maxOrNull() ?: 1f
         val jump = "СТРИБКИ: " + "*".repeat(((big - 0.5f) * 1.6f).toInt().coerceIn(1, 5))
-        font.drawRight(batch, jump, b.x + b.w - pad, b.y + b.h - pad - font.height(s * 0.75f), s * 0.75f, ORANGE)
+        font.drawRight(batch, jump, b.x + b.w - pad, b.y + pad, s * 0.75f, ORANGE)
     }
 
     private fun drawVehicleCard(b: MenuButton) {
