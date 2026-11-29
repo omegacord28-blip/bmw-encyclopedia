@@ -48,6 +48,9 @@ class Ramp(val s0: Float, val k: Float = 1f) {
     }
 }
 
+/** A log cabin beside the road (solid). */
+class Cabin(val x: Float, val z: Float)
+
 /** A tree: decorative and a solid obstacle. */
 class TreeSpot(val x: Float, val z: Float, val sc: Float, val variant: Int, val near: Boolean, val onIsland: Boolean = false) {
     val trunk get() = 0.34f * sc
@@ -93,6 +96,7 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
     val patches: List<Patch>
     val rocks = ArrayList<Rock>()
     val trees = ArrayList<TreeSpot>()
+    val cabins = ArrayList<Cabin>()
     private val treeGrid = HashMap<Long, ArrayList<TreeSpot>>()
 
     val minX: Float
@@ -190,13 +194,26 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
         if (def.forkU != null) for (sTip in floatArrayOf(forkS0 + 0.30f * (forkS1 - forkS0) - 3f, forkS1 - 0.30f * (forkS1 - forkS0) + 3f)) {
             rocks.add(Rock(xAt(sTip, 0f), zAt(sTip, 0f), 2.8f))
         }
+        generateCabins()
         generateTrees()
     }
 
     private fun gridKey(x: Float, z: Float): Long =
         (floor(x / 16f).toInt().toLong() shl 32) xor (floor(z / 16f).toInt().toLong() and 0xffffffffL)
 
+    private fun generateCabins() {
+        var side = 1
+        for (u in floatArrayOf(0.22f, 0.47f, 0.68f, 0.93f)) {
+            val s0 = u * length
+            if (ramps.any { s0 > it.s0 - 20f && s0 < it.sEnd + 10f } || (s0 > forkS0 - 20f && s0 < forkS1 + 20f)) { side = -side; continue }
+            val d = side * (halfWidth(s0) + 17f)
+            cabins.add(Cabin(xAt(s0, d), zAt(s0, d)))
+            side = -side
+        }
+    }
+
     private fun addTree(t: TreeSpot) {
+        for (c in cabins) { val dx = t.x - c.x; val dz = t.z - c.z; if (dx * dx + dz * dz < 100f) return }
         trees.add(t)
         treeGrid.getOrPut(gridKey(t.x, t.z)) { ArrayList() }.add(t)
     }

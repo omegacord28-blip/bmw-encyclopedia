@@ -259,6 +259,30 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
     }
 
     // ---- decor ---------------------------------------------------------------------------------------
+    /** Log cabin: banded log walls, snowy gable roof, stone chimney, door and warm windows. */
+    private fun cabin(c: Cabin, y0: Float) {
+        val g = bin(c.x, c.z)
+        val x0 = c.x - 3.2f; val x1 = c.x + 3.2f; val z0 = c.z - 2.6f; val z1 = c.z + 2.6f
+        val logA = Geo.rgb(0x6B4529); val logB = Geo.rgb(0x5A3920)
+        val y = y0 - 0.4f
+        val logs = 7; val wallH = 2.8f
+        for (i in 0 until logs) {
+            val ya = y + wallH * i / logs; val yb = y + wallH * (i + 1) / logs
+            val o = if (i % 2 == 0) 0.06f else 0f
+            g.box(x0 - o, ya, z0 - o, x1 + o, yb, z1 + o, if (i % 2 == 0) logA else logB)
+        }
+        val snow = Geo.rgb(0xEEF4FF)
+        g.frustum(x0 - 0.6f, x1 + 0.6f, z0 - 0.7f, z1 + 0.7f, y + wallH, x0 - 0.6f, x1 + 0.6f, c.z - 0.08f, c.z + 0.08f, y + wallH + 2.2f, snow)
+        g.box(x0 + 0.8f, y + wallH, z0 + 0.6f, x0 + 1.5f, y + wallH + 2.6f, z0 + 1.3f, Geo.rgb(0x6E6A66), snow)
+        g.box(c.x - 0.55f, y, z1, c.x + 0.55f, y + 2.0f, z1 + 0.08f, Geo.rgb(0x3A2414))
+        g.defaultAlpha = 0.9f // emissive windows
+        val win = Geo.rgb(0xFFC766)
+        for (wx in floatArrayOf(x0 + 1.2f, x1 - 1.2f)) g.box(wx - 0.45f, y + 1.1f, z1, wx + 0.45f, y + 1.9f, z1 + 0.07f, win)
+        g.box(x1, y + 1.1f, c.z - 0.5f, x1 + 0.07f, y + 1.9f, c.z + 0.5f, win)
+        g.box(x0 - 0.07f, y + 1.1f, c.z - 0.5f, x0, y + 1.9f, c.z + 0.5f, win)
+        g.defaultAlpha = 1f
+    }
+
     /** Conifer: tapered trunk and many drooping, snow-laden branch skirts (detailed near the road, simple far away). */
     private fun tree(g: Geo, x: Float, y: Float, z: Float, sc: Float, variant: Int, near: Boolean) {
         val r = java.util.Random((x * 73856093f + z * 19349663f).toLong() xor variant.toLong())
@@ -317,6 +341,7 @@ class World(private val track: Track, private val modern: Boolean = false) : Dis
     private fun buildDecor() {
         val ptmp = TrackPos()
         fun groundAt(x: Float, z: Float): Float { return track.heightAt(x, z, ptmp) }
+        for (c in track.cabins) cabin(c, groundAt(c.x, c.z))
         for (t in track.trees) tree(bin(t.x, t.z), t.x, groundAt(t.x, t.z), t.z, t.sc, t.variant, t.near)
         // boulders on the banks
         val rock = Geo.rgb(0x7B8798)

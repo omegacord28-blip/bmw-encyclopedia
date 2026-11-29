@@ -354,6 +354,18 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     }
 
     fun collideRocks(track: Track, ev: SledEvents?) {
+        for (c in track.cabins) {
+            val dx = x - c.x; val dz = z - c.z
+            if (abs(dx) > 8f || abs(dz) > 8f) continue
+            val dist = sqrt(dx * dx + dz * dz)
+            val minD = 4.3f + Tune.SLED_RADIUS
+            if (dist < minD && dist > 0.001f) {
+                val nx = dx / dist; val nz = dz / dist
+                x += nx * (minD - dist); z += nz * (minD - dist)
+                val vn = vx * nx + vz * nz
+                if (vn < 0f) { vx -= 1.3f * vn * nx; vz -= 1.3f * vn * nz; vx *= 0.6f; vz *= 0.6f; if (-vn > 5f) ev?.onWall(this, -vn); if (-vn > 18f) wipeOut(ev) }
+            }
+        }
         for (r in track.rocks) {
             val dx = x - r.x; val dz = z - r.z
             if (abs(dx) > 6f || abs(dz) > 6f) continue

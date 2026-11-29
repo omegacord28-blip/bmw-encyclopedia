@@ -157,14 +157,17 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     private fun layoutPads() {
         val h = sh.toFloat(); val w = sw.toFloat()
+        val k = floatArrayOf(0.85f, 1f, 1.15f)[settings.buttonSize.coerceIn(0, 2)]
         fun set(p: Pad, cx: Float, cy: Float, half: Float) { p.x = cx - half; p.y = cy - half; p.w = half * 2; p.h = half * 2 }
-        set(pads[PAD_LEFT], 0.17f * h, 0.19f * h, 0.135f * h)
-        set(pads[PAD_RIGHT], 0.47f * h, 0.19f * h, 0.135f * h)
-        set(pads[PAD_GAS], w - 0.17f * h, 0.20f * h, 0.15f * h)
-        set(pads[PAD_BRAKE], w - 0.50f * h, 0.15f * h, 0.115f * h)
-        set(pads[PAD_TURBO], w - 0.17f * h, 0.55f * h, 0.10f * h)
-        set(pads[PAD_TRICK1], w - 0.47f * h, 0.40f * h, 0.095f * h)
-        set(pads[PAD_TRICK2], w - 0.74f * h, 0.27f * h, 0.095f * h)
+        fun l(off: Float) = off * k * h
+        fun r(off: Float) = w - off * k * h
+        set(pads[PAD_LEFT], l(0.17f), l(0.19f), l(0.135f))
+        set(pads[PAD_RIGHT], l(0.47f), l(0.19f), l(0.135f))
+        set(pads[PAD_GAS], r(0.17f), l(0.20f), l(0.15f))
+        set(pads[PAD_BRAKE], r(0.50f), l(0.15f), l(0.115f))
+        set(pads[PAD_TURBO], r(0.17f), l(0.55f), l(0.10f))
+        set(pads[PAD_TRICK1], r(0.47f), l(0.40f), l(0.095f))
+        set(pads[PAD_TRICK2], r(0.74f), l(0.27f), l(0.095f))
     }
 
     // ================================================================================================
@@ -252,8 +255,12 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     private fun buildSettings() {
         screen = Screen.SETTINGS
+        val lvl = arrayOf("НИЗЬКА", "ЗВИЧАЙНА", "ВИСОКА")
+        val size = arrayOf("МАЛІ", "СЕРЕДНІ", "ВЕЛИКІ")
         menuButtons = arrayListOf(
             MenuButton({ "КЕРУВАННЯ: " + if (settings.tilt) "НАХИЛ" else "КНОПКИ" }) { settings.tilt = !settings.tilt; sound.click() },
+            MenuButton({ "ЧУТЛИВІСТЬ: " + lvl[settings.sensitivity.coerceIn(0, 2)] }) { settings.sensitivity = (settings.sensitivity + 1) % 3; sound.click() },
+            MenuButton({ "КНОПКИ: " + size[settings.buttonSize.coerceIn(0, 2)] }) { settings.buttonSize = (settings.buttonSize + 1) % 3; layoutPads(); sound.click() },
             MenuButton({ "ЗВУК: " + if (settings.sound) "УВІМК." else "ВИМК." }) {
                 settings.sound = !settings.sound; sound.enabled = settings.sound; sound.click()
             },
@@ -266,6 +273,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             MenuButton({ "СКЛАДНІСТЬ: " + arrayOf("ЛЕГКО", "ЗВИЧАЙНО", "СКЛАДНО")[settings.difficulty.coerceIn(0, 2)] }) {
                 settings.difficulty = (settings.difficulty + 1) % 3; sound.click()
             },
+            MenuButton({ "ПРИВИД КОЛА: " + if (settings.ghost) "УВІМК." else "ВИМК." }) { settings.ghost = !settings.ghost; sound.click() },
             MenuButton({ "ВІБРАЦІЯ: " + if (settings.vibration) "УВІМК." else "ВИМК." }) { settings.vibration = !settings.vibration; sound.click() },
             MenuButton({ "НАЗАД" }) { sound.back(); buildMainMenu() },
         )
@@ -338,7 +346,15 @@ class SnowGame : ApplicationListener, RaceEvents {
             }
             Screen.SETTINGS -> {
                 font.drawShadow(batch, "НАЛАШТУВАННЯ", sw / 2f - font.width("НАЛАШТУВАННЯ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
-                layoutMenuButtons(sh * 0.80f, sh * 0.70f, sh * 0.078f, sh * 0.017f)
+                // two columns of options, back button centred at the bottom
+                val bw = min(sh * 0.82f, sw * 0.44f); val bh = sh * 0.105f; val gap = sh * 0.025f
+                for ((i, b) in menuButtons.withIndex()) {
+                    if (i == menuButtons.size - 1) { b.w = sh * 0.5f; b.h = sh * 0.09f; b.x = (sw - b.w) / 2f; b.y = sh * 0.03f; continue }
+                    val row = i / 2; val col = i % 2
+                    b.w = bw; b.h = bh
+                    b.x = sw / 2f - bw - gap / 2f + col * (bw + gap)
+                    b.y = sh * 0.80f - (row + 1) * bh - row * gap
+                }
             }
             Screen.RECORDS -> {
                 drawRecords()
@@ -430,6 +446,8 @@ class SnowGame : ApplicationListener, RaceEvents {
         r.events = this
         race = r
         bot = null
+        r.ghost = if (settings.ghost && champ == null) records.loadGhost() else null
+        renderer.ghostVisible = settings.ghost
         r.fauna.onEvent = { a, k ->
             val dx = a.x - r.player.x; val dz = a.z - r.player.z
             val vol = (1f - Math.sqrt((dx * dx + dz * dz).toDouble()).toFloat() / 140f).coerceIn(0f, 1f)
@@ -468,7 +486,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             val acc = Gdx.input.accelerometerY
             val rot = Gdx.input.rotation
             val sign = if (rot == 270) -1f else 1f
-            steer = (acc * sign / 4.0f).let { if (abs(it) < 0.06f) 0f else it }.coerceIn(-1f, 1f)
+            steer = (acc * sign / (4.0f * floatArrayOf(1.4f, 1f, 0.7f)[settings.sensitivity.coerceIn(0, 2)])).let { if (abs(it) < 0.06f) 0f else it }.coerceIn(-1f, 1f)
         }
         gas = if (pads[PAD_GAS].down) 1f else 0f
         brake = if (pads[PAD_BRAKE].down) 1f else 0f
@@ -484,7 +502,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         if (k.isKeyPressed(Input.Keys.Z)) t1 = true
         if (k.isKeyPressed(Input.Keys.X)) t2 = true
         steer = steer.coerceIn(-1f, 1f)
-        steerSmooth = approach(steerSmooth, steer, (if (steer == 0f) 7f else 5.5f) * Gdx.graphics.deltaTime)
+        steerSmooth = approach(steerSmooth, steer, (if (steer == 0f) 7f else 5.5f) * floatArrayOf(0.65f, 1f, 1.45f)[settings.sensitivity.coerceIn(0, 2)] * Gdx.graphics.deltaTime)
         inp.steer = steerSmooth; inp.throttle = gas; inp.brake = brake; inp.turbo = turbo; inp.trick1 = t1; inp.trick2 = t2
     }
 
@@ -918,6 +936,11 @@ class SnowGame : ApplicationListener, RaceEvents {
     override fun onLap(s: Sled, lapTime: Float, lap: Int, best: Boolean) {
         if (!s.isPlayer) return
         val r = race ?: return
+        val g = r.lastLapGhost
+        if (g != null && (records.ghostTime <= 0f || lapTime < records.ghostTime)) {
+            records.saveGhost(g, lapTime)
+            if (settings.ghost && champ == null) { r.ghost = g; popup("НОВИЙ ПРИВИД КОЛА", CYAN, 2.0f, 1.2f) }
+        }
         if (lap < r.laps) {
             sound.lap(best)
             popup("КОЛО $lap  ${formatTime(lapTime)}", if (best) GOLD else WHITE, 2.4f, 1.6f)

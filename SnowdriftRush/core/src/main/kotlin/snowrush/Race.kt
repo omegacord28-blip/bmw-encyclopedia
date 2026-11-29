@@ -142,6 +142,11 @@ class Race(
     val rng = Random(seed)
     val sleds = ArrayList<Sled>()
     val fauna = Fauna(track, seed)
+    private val recorder = GhostRecorder()
+    /** Ghost of the lap the player has just completed (set right before onLap). */
+    var lastLapGhost: Ghost? = null
+    /** Ghost to race against (best lap on this track), or null. */
+    var ghost: Ghost? = null
     val drivers = ArrayList<AiDriver?>()
     val input = PlayerInput()
     var state = RaceState.COUNTDOWN
@@ -247,6 +252,8 @@ class Race(
             if (sl.stuckTime > 2.0f && state == RaceState.RACING) { sl.recover(track); sl.stuckTime = 0f }
         }
         collideSleds()
+        val pl = sleds[0]
+        if (state == RaceState.RACING && pl.lapCount >= 0 && !pl.finished) recorder.tick(dt, pl)
         fauna.update(dt, sleds)
         updateRanks()
     }
@@ -258,12 +265,14 @@ class Race(
             sl.lapCount++
             if (sl.lapCount == 0) {
                 sl.lapStart = clock
+                if (sl.isPlayer) recorder.reset(sl)
             } else if (sl.lapCount >= 1) {
                 val lt = clock - sl.lapStart
                 sl.lapStart = clock
                 sl.lastLap = lt
                 val best = lt < sl.bestLap
                 if (best) sl.bestLap = lt
+                if (sl.isPlayer) { lastLapGhost = recorder.finish(sl); recorder.reset(sl) }
                 events?.onLap(sl, lt, sl.lapCount, best && sl.isPlayer)
                 if (sl.lapCount >= laps && !sl.finished) {
                     sl.finished = true
@@ -326,5 +335,8 @@ class Race(
     }
 
     // helpers for the HUD
+    /** Lap time used to play back the ghost (negative = not running). */
+    fun ghostTime(): Float = if (state == RaceState.RACING && player.lapCount >= 0 && !player.finished) clock - player.lapStart else -1f
+
     fun playerLapTime(): Float = if (player.lapCount < 0) 0f else clock - player.lapStart
 }

@@ -15,6 +15,7 @@ enum class Species(val label: String, val walk: Float, val run: Float, val scare
     FOX("ЛИСИЦЯ", 1.4f, 10f, 24f, false),
     WOLF("ВОВК", 1.6f, 9f, 20f, false),
     BEAR("ВЕДМІДЬ", 1.0f, 6f, 14f, false),
+    DEER("ОЛЕНЬ", 1.3f, 12f, 32f, false),
 }
 
 class Animal(val species: Species, var x: Float, var z: Float) {
@@ -40,7 +41,7 @@ class Fauna(private val track: Track, seed: Long) {
     private val rng = Random(seed * 31L + 7L)
 
     init {
-        val mix = listOf(Species.HARE to 7, Species.FOX to 4, Species.WOLF to 3, Species.BEAR to 2)
+        val mix = listOf(Species.HARE to 7, Species.FOX to 4, Species.WOLF to 3, Species.BEAR to 2, Species.DEER to 4)
         val p = TrackPos()
         for ((sp, n) in mix) {
             var placed = 0; var tries = 0

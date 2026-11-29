@@ -95,6 +95,7 @@ uniform vec3 u_skyHor;
 uniform vec3 u_lampPos;
 uniform vec3 u_lampDir;
 uniform float u_lampOn;
+uniform vec4 u_tint;
 
 vec3 toLin(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -207,6 +208,9 @@ void main() {
         // soft sheen at grazing angles
         col += amb * pow(1.0 - max(dot(N, V), 0.0), 4.0) * 0.18;
         col += albedo * lamp;
+    } else if (mat > 0.86 && mat < 0.94) {
+        // ---------- emissive: lit cabin windows (glow at night) ----------
+        col = albedo * (1.3 + 3.5 * u_lampOn);
     } else {
         // ---------- solid objects: trees, rocks, sleds, poles ----------
         float ndl = dot(N, L);
@@ -221,7 +225,7 @@ void main() {
     col = mix(col, fogc, f);
     col = aces(col * u_exposure);
     col = pow(col, vec3(1.0 / 2.2));
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(col * u_tint.rgb, alpha * u_tint.a);
 }
 """
 

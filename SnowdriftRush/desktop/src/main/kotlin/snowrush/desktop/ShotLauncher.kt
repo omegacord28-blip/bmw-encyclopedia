@@ -47,9 +47,9 @@ object ShotLauncher {
                     game.debugOpenTracks()
                 } else if (game.currentScreen == Screen.TRACKS && !started && frame == 40) {
                     take(dir, "tracks", w, h)
-                    game.debugOpenRecords()
-                } else if (game.currentScreen == Screen.RECORDS && !started && frame == 50) {
-                    take(dir, "records", w, h)
+                    if (System.getenv("SET") != null) game.debugOpenSettings() else game.debugOpenRecords()
+                } else if ((game.currentScreen == Screen.RECORDS || game.currentScreen == Screen.SETTINGS) && !started && frame == 50) {
+                    take(dir, if (game.currentScreen == Screen.SETTINGS) "settings" else "records", w, h)
                     game.debugStartRace(); started = true; frame = 0
                 } else if (started && System.getenv("STAND") != null) {
                     if (frame == 30) game.debugStandings()

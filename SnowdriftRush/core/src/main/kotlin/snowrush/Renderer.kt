@@ -134,7 +134,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     private val rnd = Random(77)
 
     // ---- particles ---------------------------------------------------------------------------------
-    private class Particle { var x = 0f; var y = 0f; var z = 0f; var vx = 0f; var vy = 0f; var vz = 0f; var life = 0f; var max = 1f; var size = 1f; var alive = false }
+    private class Particle { var x = 0f; var y = 0f; var z = 0f; var vx = 0f; var vy = 0f; var vz = 0f; var life = 0f; var max = 1f; var size = 1f; var alive = false; var smoke = false }
     private val particles = Array(360) { Particle() }
     private var nextParticle = 0
     private var pMesh: Mesh? = null
@@ -175,7 +175,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         lampMesh = Mesh(false, 12 * 6, 0, Geo.ATTRS)
     }
 
-    fun setTrack(t: Track) { track = t; rebuildWorld() }
+    fun setTrack(t: Track) { track = t; cabinY = null; rebuildWorld() }
 
     /** Rebuilds the scenery after the graphics mode changed (PS1 flat <-> modern smooth). */
     fun rebuildWorld() {
@@ -393,6 +393,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
                 body = c(214, 96, 28); top = c(190, 78, 20); belly = c(245, 238, 228); dark = c(30, 24, 22); tail = c(220, 100, 30); tip = c(250, 250, 250) }
             Species.BEAR -> { bl = 1.7f; bh = 0.78f; bw = 0.62f; hip = 0.64f; legL = 0.62f; legR = 0.15f; hl = 0.42f; hh = 0.3f; hw = 0.3f; ear = 0.08f; earW = 0.07f; tailR = 0.07f; tailL = 0.12f
                 body = c(86, 56, 36); top = c(64, 40, 26); belly = c(96, 64, 42); dark = c(24, 18, 14); tail = c(70, 46, 30); tip = null }
+            Species.DEER -> { bl = 1.35f; bh = 0.5f; bw = 0.32f; hip = 0.95f; legL = 0.95f; legR = 0.055f; hl = 0.32f; hh = 0.18f; hw = 0.16f; ear = 0.14f; earW = 0.05f; tailR = 0.07f; tailL = 0.12f
+                body = c(150, 108, 70); top = c(126, 88, 56); belly = c(226, 212, 192); dark = c(40, 30, 24); tail = c(240, 235, 228); tip = null }
             Species.HARE -> { bl = 0.46f; bh = 0.24f; bw = 0.17f; hip = 0.2f; legL = 0.2f; legR = 0.04f; hl = 0.12f; hh = 0.1f; hw = 0.09f; ear = 0.2f; earW = 0.035f; tailR = 0.05f; tailL = 0.08f
                 body = c(232, 234, 240); top = c(212, 214, 222); belly = c(248, 248, 252); dark = c(40, 38, 40); tail = c(255, 255, 255); tip = null }
         }
@@ -409,6 +411,19 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         }
         g.ellipsoid(-bl * 0.55f - tailL * 0.35f, hip + bh * 0.05f, 0f, tailL * 0.5f, tailR, tailR, 8, 5, tail)
         if (tip != null) g.ellipsoid(-bl * 0.55f - tailL * 0.8f, hip + bh * 0.02f, 0f, tailL * 0.22f, tailR * 0.95f, tailR * 0.95f, 8, 5, tip)
+        if (sp == Species.DEER) {
+            // long neck lifting a second, higher head, plus branching antlers
+            g.ellipsoid(bl * 0.5f, hip + bh * 0.55f, 0f, 0.12f, 0.34f, 0.1f, 8, 5, body, top, rotZ = -0.45f)
+            g.ellipsoid(bl * 0.62f, hip + bh * 0.95f, 0f, hl * 0.55f, hh * 0.55f, hw * 0.5f, 10, 6, body, top)
+            g.ellipsoid(bl * 0.62f + hl * 0.45f, hip + bh * 0.9f, 0f, hl * 0.32f, hh * 0.3f, hw * 0.3f, 8, 5, belly)
+            val ant = c(214, 196, 160)
+            for (side in intArrayOf(-1, 1)) {
+                g.ellipsoid(bl * 0.6f, hip + bh * 1.35f, side * 0.12f, 0.025f, 0.22f, 0.025f, 5, 3, ant, rotZ = 0.35f)
+                g.ellipsoid(bl * 0.55f, hip + bh * 1.6f, side * 0.2f, 0.02f, 0.16f, 0.02f, 5, 3, ant, rotZ = 0.9f)
+                g.ellipsoid(bl * 0.66f, hip + bh * 1.6f, side * 0.15f, 0.02f, 0.12f, 0.02f, 5, 3, ant, rotZ = -0.3f)
+                g.ellipsoid(bl * 0.6f, hip + bh * 1.05f, side * 0.1f, earW, ear * 0.5f, 0.018f, 6, 4, body, rotZ = 0.8f * side)
+            }
+        }
         // leg: pivot at the hip joint, hangs down
         lg.ellipsoid(0f, -legL / 2f, 0f, legR, legL / 2f, legR, 7, 4, top)
         lg.ellipsoid(legR * 0.6f, -legL + legR * 0.5f, 0f, legR * 1.5f, legR * 0.7f, legR * 1.1f, 7, 4, if (sp == Species.FOX || sp == Species.WOLF) dark else belly)
@@ -519,8 +534,9 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     }
 
     // ---- particles -----------------------------------------------------------------------------------
-    private fun spawn(x: Float, y: Float, z: Float, vx: Float, vy: Float, vz: Float, life: Float, size: Float) {
+    private fun spawn(x: Float, y: Float, z: Float, vx: Float, vy: Float, vz: Float, life: Float, size: Float, smoke: Boolean = false) {
         val p = particles[nextParticle]
+        p.smoke = smoke
         nextParticle = (nextParticle + 1) % particles.size
         p.x = x; p.y = y; p.z = z; p.vx = vx; p.vy = vy; p.vz = vz
         p.life = life; p.max = life; p.size = size; p.alive = true
@@ -535,14 +551,28 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         }
     }
 
+    private var smokeAcc = 0f
+    private var cabinY: FloatArray? = null
+
     fun updateParticles(dt: Float, race: Race) {
         updateTrails(dt, race)
+        // chimney smoke
+        val cy = cabinY ?: FloatArray(track.cabins.size) { track.heightAt(track.cabins[it].x, track.cabins[it].z) }.also { cabinY = it }
+        smokeAcc += dt * 5f
+        while (smokeAcc >= 1f) {
+            smokeAcc -= 1f
+            for ((i, c) in track.cabins.withIndex()) {
+                val dx = c.x - cam.position.x; val dz = c.z - cam.position.z
+                if (dx * dx + dz * dz > 180f * 180f || i >= cy.size) continue
+                spawn(c.x - 2.05f, cy[i] - 0.4f + 2.8f + 2.7f, c.z - 1.65f, 0.5f + rnd.nextFloat() * 0.4f, 1.0f + rnd.nextFloat() * 0.5f, 0.2f, 3.5f + rnd.nextFloat(), 0.9f, smoke = true)
+            }
+        }
         for (p in particles) {
             if (!p.alive) continue
             p.life -= dt
             if (p.life <= 0f) { p.alive = false; continue }
             p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
-            p.vy -= 6f * dt
+            p.vy -= (if (p.smoke) -0.2f else 6f) * dt
             val d = exp(-1.4f * dt); p.vx *= d; p.vz *= d
         }
         val px = cam.position.x; val pz = cam.position.z
@@ -577,7 +607,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             val t = 1f - p.life / p.max
             val sz = p.size * (0.6f + 1.2f * t)
             val a = (1f - t) * 0.7f
-            val bits = Color.toFloatBits(0.97f, 0.98f, 1f, a)
+            val bits = if (p.smoke) Color.toFloatBits(0.62f, 0.64f, 0.68f, a * 0.55f) else Color.toFloatBits(0.97f, 0.98f, 1f, a)
             val x0 = p.x - rx * sz; val y0 = p.y - ry * sz; val z0 = p.z - rz * sz
             val x1 = p.x + rx * sz; val y1 = p.y + ry * sz; val z1 = p.z + rz * sz
             val tx = ux * sz * 1.6f; val ty = uy * sz * 1.6f; val tz = uz * sz * 1.6f
@@ -650,6 +680,32 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         trailMesh!!.render(shader, GL20.GL_TRIANGLES, 0, n * 6)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+    }
+
+    private val ghostState = FloatArray(Ghost.F)
+    var ghostVisible = true
+
+    /** Translucent blue machine replaying the best lap on this track. */
+    private fun drawGhost(race: Race) {
+        val g = race.ghost ?: return
+        if (!ghostVisible) return
+        val t = race.ghostTime()
+        if (t < 0f || !g.at(t, ghostState)) return
+        val p = race.player
+        val dx = ghostState[0] - p.x; val dz = ghostState[2] - p.z
+        val near = sqrt(dx * dx + dz * dz)
+        if (near < 2.5f) return
+        q1.setFromAxisRad(0f, 1f, 0f, -ghostState[3])
+        q2.setFromAxisRad(0f, 0f, 1f, ghostState[4]); q1.mul(q2)
+        q3.setFromAxisRad(1f, 0f, 0f, ghostState[5]); q1.mul(q3)
+        m.set(tmpV.set(ghostState[0], ghostState[1] + 0.02f, ghostState[2]), q1)
+        setModel(m)
+        val a = (0.45f * min(1f, (near - 2.5f) / 6f)).coerceAtLeast(0.12f)
+        shader.setUniformf("u_tint", 0.55f, 0.85f, 1.35f, a)
+        Gdx.gl.glDepthMask(false)
+        (if (g.vehicle == Vehicle.BIKE.ordinal) bikeMeshes[0] else sledMeshes[0])?.render(shader, GL20.GL_TRIANGLES)
+        Gdx.gl.glDepthMask(true)
+        shader.setUniformf("u_tint", 1f, 1f, 1f, 1f)
     }
 
     /** Glowing headlights and red tail lights on every machine at night. */
@@ -756,6 +812,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         sh.setUniformf("u_shadowTexel", 1f / max(1, shadowMap?.size ?: 1024))
         sh.setUniformf("u_exposure", tod.exposure)
         sh.setUniformMatrix("u_lightVP", lightVP)
+        sh.setUniformf("u_tint", 1f, 1f, 1f, 1f)
         texSnow.bind(0); sh.setUniformi("u_snowTex", 0)
         texIce.bind(1); sh.setUniformi("u_iceTex", 1)
         texGlint.bind(2); sh.setUniformi("u_glintTex", 2)
@@ -918,6 +975,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
 
         drawAnimals(shader, race.fauna, cam.position.x, cam.position.z, 190f)
         Gdx.gl.glEnable(GL20.GL_BLEND)
+        drawGhost(race)
         if (tod.lamps) drawLamps(race)
         drawParticles()
         drawSnow(time, q)
