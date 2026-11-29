@@ -118,7 +118,7 @@ func _choose_mission() -> void:
 	t.add_theme_font_size_override("font_size", 44)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var missions := [[1, "Місія 1: Втеча з острова"], [2, "Місія 2: Нічний рейд"]]
+	var missions := [[1, "Місія 1: Втеча з острова"], [2, "Місія 2: Нічний рейд"], [3, "Місія 3: Оборона села"]]
 	for mdef in missions:
 		var b := UiTheme.button("%s  (%s)" % [mdef[1], Game.record_text(mdef[0])], 680)
 		var id: int = mdef[0]

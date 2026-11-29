@@ -13,7 +13,7 @@ var _weather_btn: Button
 var _sens_lbl: Label
 var _vol_lbl: Label
 
-const QUALITY := ["Низька", "Середня", "Висока"]
+const QUALITY := ["Низька", "Середня", "Висока", "Ультра"]
 const DIFF := ["Легка", "Нормальна", "Складна"]
 
 func _ready() -> void:
@@ -34,7 +34,7 @@ func _ready() -> void:
 	_stepper("Розмір кнопок", func(d): Game.btn_scale = clampf(Game.btn_scale + d * 0.1, 0.7, 1.5), func(): return "%d%%" % int(Game.btn_scale * 100.0))
 	_quality_btn = UiTheme.button("", 560)
 	_quality_btn.pressed.connect(func():
-		Game.quality = (Game.quality + 1) % 3
+		Game.quality = (Game.quality + 1) % 4
 		Game.quality_auto_done = true
 		_refresh()
 		Game.save_settings()

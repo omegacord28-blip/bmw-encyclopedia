@@ -92,20 +92,20 @@ func save_settings() -> void:
 	settings_changed.emit()
 
 func view_far() -> float:
-	return [450.0, 700.0, 1100.0][quality]
+	return [450.0, 700.0, 1100.0, 1400.0][quality]
 
 func veg_scale() -> float:
-	return [0.7, 1.0, 1.3][quality]
+	return [0.7, 1.0, 1.3, 1.6][quality]
 
 func apply_graphics(vp: Viewport, sun: DirectionalLight3D) -> void:
-	vp.scaling_3d_scale = [0.62, 0.8, 1.0][quality]
+	vp.scaling_3d_scale = [0.62, 0.8, 1.0, 1.0][quality]
 	# MSAA breaks the depth texture the water shader needs on the Mobile renderer -> use FXAA
 	vp.msaa_3d = Viewport.MSAA_DISABLED
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality == 2 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if quality >= 2 else Viewport.SCREEN_SPACE_AA_DISABLED
 	if sun:
 		sun.shadow_enabled = quality > 0
-		sun.directional_shadow_max_distance = [40.0, 75.0, 150.0][quality]
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality == 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = [40.0, 75.0, 150.0, 220.0][quality]
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun.shadow_blur = 1.5
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.001)))
 

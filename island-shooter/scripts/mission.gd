@@ -20,6 +20,16 @@ const OBJECTIVES_2 := [
 
 var stage: int = 0
 var hostage: Hostage = null
+const OBJECTIVES_3 := [
+	"Оборона села: готуйтеся — збирайте набої, займіть позицію (найманці вже йдуть)",
+	"Хвиля 1 з 3: відбийте атаку на село",
+	"Хвиля 2 з 3: важкі найманці та офіцер",
+	"Хвиля 3 з 3: остання атака з патрульним джипом",
+	"Евакуація: доберіться до пристані на заході",
+]
+var wave: Array = []
+var _prep: float = 0.0
+var _push_t: float = 0.0
 var cage: PrisonCage = null
 var elapsed: float = 0.0
 var finished: bool = false
@@ -58,9 +68,11 @@ func _apply_stage(silent: bool = false) -> void:
 		Sfx.play("pickup")
 
 func _objs() -> Array:
-	return OBJECTIVES if Game.mission_id == 1 else OBJECTIVES_2
+	return [OBJECTIVES, OBJECTIVES, OBJECTIVES_2, OBJECTIVES_3][Game.mission_id]
 
 func _marker() -> Variant:
+	if Game.mission_id == 3:
+		return Game.poi["jetty"] if stage == 4 else Game.poi["village"]
 	if Game.mission_id == 2:
 		match stage:
 			0: return Game.poi.get("cage")
@@ -155,7 +167,9 @@ func _process(delta: float) -> void:
 	var p := Game.player as Player
 	if p == null or p.dead:
 		return
-	if Game.mission_id == 2:
+	if Game.mission_id == 3:
+		_process_m3(p, 0.25)
+	elif Game.mission_id == 2:
 		_process_m2(p)
 	else:
 		_process_m1(p)
@@ -196,8 +210,8 @@ func _process_m1(p: Player) -> void:
 
 func _victory() -> void:
 	finished = true
-	Game.unlock("escape" if Game.mission_id == 1 else "rescue")
-	main.hud.banner("ВДАЛОСЯ ВТЕКТИ!" if Game.mission_id == 1 else "РЕЙД УСПІШНИЙ!", 3.0)
+	Game.unlock(["", "escape", "rescue", "defender"][Game.mission_id])
+	main.hud.banner(["", "ВДАЛОСЯ ВТЕКТИ!", "РЕЙД УСПІШНИЙ!", "СЕЛО ВИСТОЯЛО!"][Game.mission_id], 3.0)
 	Sfx.play("pickup")
 	await get_tree().create_timer(2.5).timeout
 	main.screens.show_victory(elapsed)
@@ -246,6 +260,8 @@ func restore(d: Dictionary) -> void:
 			if n is RadioTerminal:
 				(n as RadioTerminal).captured = true
 	start(int(d["stage"]))
+	if Game.mission_id == 3 and stage >= 1 and stage <= 3:
+		_spawn_wave(stage)
 
 func _spawn_interceptors() -> void:
 	_interceptors = true
@@ -271,3 +287,118 @@ func setup_mission2() -> void:
 	hostage.global_position = pos + Vector3(0, 0.3, 0)
 	cage.hostage = hostage
 	Game.poi["cage"] = pos
+
+# ------------------------------------------------------------------ mission 3: village defence
+func start_mission3() -> void:
+	_prep = 35.0
+
+func _wave_spawns() -> Array[Vector3]:
+	var w: IslandWorld = main.world
+	var v: Vector3 = Game.poi["village"]
+	var out: Array[Vector3] = []
+	for p in w.patrol_route:
+		var d := Vector2(p.x - v.x, p.z - v.z).length()
+		if d > 115.0 and d < 170.0:
+			out.append(p)
+	if out.is_empty():
+		out.append(v + Vector3(140, 0, 0))
+	return out
+
+func _spawn_wave(n: int) -> void:
+	wave.clear()
+	var spawns := _wave_spawns()
+	var comp := {
+		1: [["rifle", "soldier"], ["rifle", "soldier"], ["rifle", "soldier"], ["shotgun", "soldier"], ["rifle", "soldier"]],
+		2: [["rifle", "soldier"], ["rifle", "soldier"], ["shotgun", "heavy"], ["pistol", "officer"], ["rifle", "soldier"], ["shotgun", "soldier"]],
+		3: [["rifle", "heavy"], ["shotgun", "heavy"], ["rifle", "soldier"], ["rifle", "soldier"], ["rifle", "soldier"], ["pistol", "officer"], ["rifle", "soldier"]],
+	}
+	var list: Array = comp.get(n, comp[1])
+	var p := Game.player as Player
+	var w: IslandWorld = main.world
+	for i in list.size():
+		var sp: Vector3 = spawns[(i * 7 + n * 3) % spawns.size()]
+		var off := Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
+		var pos := sp + off
+		pos.y = w.get_height(pos.x, pos.z)
+		var e := Enemy.spawn(main.structures.enemies, "w%d_%d_%d" % [n, i, randi() % 100000], pos, list[i][0], list[i][1], [] as Array[Vector3], 0.0, "wave")
+		if e:
+			e.force_alert(Game.poi["village"] if p == null else p.global_position)
+			wave.append(e)
+	if n == 3:
+		var pj := PatrolJeep.new()
+		main.add_child(pj)
+		pj.global_position = spawns[0] + Vector3(0, 1.2, 0)
+		pj.alerted = true
+		wave.append(pj)
+	main.hud.banner("ХВИЛЯ %d" % n, 2.5)
+	Sfx.play("warn")
+
+func _alive_wave() -> int:
+	var n := 0
+	for e in wave:
+		if not is_instance_valid(e):
+			continue
+		if e is Enemy and not (e as Enemy).dead:
+			n += 1
+		elif e is PatrolJeep and not (e as PatrolJeep).seat.dead:
+			n += 1
+	return n
+
+func _resupply() -> void:
+	var v: Vector3 = Game.poi["village"]
+	var tag := str(randi() % 100000)
+	Pickup.spawn(v + Vector3(2, 0, 4), "ammo", "", 40, "")
+	Pickup.spawn(v + Vector3(-2, 0, 4), "health", "", 40, "")
+	Pickup.spawn(v + Vector3(0, 0, 6), "armor", "", 40, "")
+	Pickup.spawn(v + Vector3(4, 0, 6), "grenade", "", 2, "")
+	main.hud.message("Селяни принесли припаси до криниці", 3.0)
+
+func _process_m3(p: Player, dt: float) -> void:
+	if stage == 0:
+		_prep -= dt
+		main.hud.side_text = "Хвиля почнеться через %d с" % int(maxf(_prep, 0.0))
+		if _prep <= 0.0:
+			_advance(1)
+			_spawn_wave(1)
+			save_game("wave1")
+		return
+	if stage >= 1 and stage <= 3:
+		if _between:
+			return
+		var alive := _alive_wave()
+		main.hud.side_text = "Хвиля %d з 3 — ворогів: %d" % [stage, alive]
+		# keep the attackers pushing towards the player
+		_push_t -= dt
+		if _push_t <= 0.0:
+			_push_t = 3.0
+			for e in wave:
+				if is_instance_valid(e) and e is Enemy and not (e as Enemy).dead and not (e as Enemy).can_see:
+					(e as Enemy).force_alert(p.global_position)
+		if alive == 0:
+			if stage < 3:
+				_resupply()
+				_prep = 20.0
+				_advance(stage + 1)
+				_between = true
+			else:
+				_advance(4)
+				main.hud.side_text = ""
+				save_game("evac")
+		return
+	if stage == 4:
+		main.hud.side_text = ""
+		if p.global_position.distance_to(Game.poi["jetty"]) < 28.0:
+			_victory()
+
+var _between: bool = false
+
+func _physics_process(delta: float) -> void:
+	# short breather between waves: the next wave spawns after a countdown
+	if Game.mission_id != 3 or not _between or finished:
+		return
+	_prep -= delta
+	main.hud.side_text = "Наступна хвиля через %d с" % int(maxf(_prep, 0.0))
+	if _prep <= 0.0:
+		_between = false
+		_spawn_wave(stage)
+		save_game("wave%d" % stage)

@@ -18,6 +18,44 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_M3LIVE") != "":
+		var mi: Mission = m.mission
+		if mi._prep > 1.0 and mi.stage == 0:
+			mi._prep = 0.5
+		if _f % 300 == 0 and not mi.wave.is_empty():
+			var ds := []
+			for e in mi.wave:
+				if is_instance_valid(e) and e is Enemy and not e.dead:
+					ds.append(int(e.global_position.distance_to(player.global_position)))
+			print("M3LIVE t=", _f / 60, "s stage=", mi.stage, " dists=", ds, " hp=", int(player.health), " armor=", int(player.armor))
+		if _f == 2700:
+			get_tree().quit()
+		return
+	if OS.get_environment("ISLAND_M3TEST") != "":
+		var mi: Mission = m.mission
+		if _f == 3:
+			var ve := 0
+			for e in get_tree().get_nodes_in_group("enemies"):
+				if (e as Node3D).global_position.distance_to(Game.poi["village"]) < 50.0:
+					ve += 1
+			print("M3 start: mission=", Game.mission_id, " stage=", mi.stage, " tod=", snappedf(world.tod, 0.1), " rain=", (m.get_node("Weather") as Weather)._target, " village_enemies=", ve, " slots=", player.weapons.slots)
+		if mi._prep > 1.0:
+			mi._prep = 0.5
+		if _f % 30 == 0 and mi.stage >= 1 and mi.stage <= 3 and not mi._between and not mi.wave.is_empty():
+			print("M3 wave ", mi.stage, " size=", mi.wave.size(), " alive=", mi._alive_wave(), " side='", m.hud.side_text, "'")
+			for e in mi.wave:
+				if is_instance_valid(e):
+					if e is Enemy:
+						e.take_hit(9999.0, e.global_position, Vector3.ZERO, false, "test")
+					elif e is PatrolJeep:
+						e.seat.blow_up()
+		if mi.stage == 4 and _f % 30 == 0:
+			print("M3 evac stage, save stage=", Game.read_save().get("stage"))
+			player.global_position = Game.poi["jetty"] + Vector3(8, 1.4, 0)
+		if mi.finished:
+			print("M3 finished=true ach_defender=", Game.ach.has("defender"))
+			get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_M2TEST") != "":
 		var mi: Mission = m.mission
 		var hs: Hostage = mi.hostage

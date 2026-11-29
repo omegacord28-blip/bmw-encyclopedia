@@ -373,7 +373,7 @@ func _noise_tex(freq: float, normal: bool, octaves: int = 3, bump: float = 7.0) 
 func _build_water() -> void:
 	water_mat = ShaderMaterial.new()
 	var wsh: Shader = load("res://shaders/water.gdshader")
-	if Game.quality == 2:
+	if Game.quality >= 2:
 		var refr := Shader.new()
 		refr.code = wsh.code.replace("// QUALITY_DEFINES", "#define REFRACT")
 		wsh = refr
@@ -589,7 +589,7 @@ func _build_vegetation() -> void:
 	grass_mat.set_shader_parameter("sway", 0.5)
 	grass_mat.set_shader_parameter("speed", 2.0)
 	var kinds := ["palm", "tree", "bush", "fern", "rock", "grass"]
-	var targets := {"palm": 1000, "tree": 1300, "bush": 1700, "fern": 1700, "rock": 140, "grass": [0, 1800, 4200][Game.quality]}
+	var targets := {"palm": 1000, "tree": 1300, "bush": 1700, "fern": 1700, "rock": 140, "grass": [0, 1800, 4200, 7000][Game.quality]}
 	var vs := Game.veg_scale()
 	for kind in kinds:
 		var want: int = int(targets[kind] * (0.75 + 0.25 * vs))

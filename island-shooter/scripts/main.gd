@@ -71,6 +71,10 @@ func _ready() -> void:
 	if save.is_empty() and Game.mission_id == 2:
 		_start_mission2()
 		mission.start(0)
+	elif save.is_empty() and Game.mission_id == 3:
+		_start_mission3()
+		mission.start(0)
+		mission.start_mission3()
 	elif save.is_empty():
 		mission.start(0)
 		hud.message("Острів Ілха-Верде. Озбройтесь на пляжі — мішені для тренування тут же.", 6.0)
@@ -85,12 +89,41 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "" or OS.get_environment("ISLAND_M2TEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "" or OS.get_environment("ISLAND_M2TEST") != "" or OS.get_environment("ISLAND_M3TEST") != "" or OS.get_environment("ISLAND_M3LIVE") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)
 
 var _hints: Dictionary = {}
+
+func _start_mission3() -> void:
+	var v: Vector3 = Game.poi["village"]
+	player.global_position = v + Vector3(4, 1.0, 8)
+	player.weapons.give_weapon("rifle", 150)
+	player.weapons.give_weapon("shotgun", 24)
+	player.weapons.add_grenades(3)
+	player.armor = 50.0
+	world.tod = 18.2
+	var wt: Weather = get_node_or_null("Weather")
+	if wt:
+		wt._target = 1.0
+		wt.rain = 0.6
+		wt._timer = 9999.0
+	for s in [["ammo", "", 40, Vector3(-3, 0, 3)], ["health", "", 50, Vector3(3, 0, -3)], ["ammo", "", 40, Vector3(-6, 0, -6)]]:
+		Pickup.spawn(v + s[3], s[0], s[1], s[2], "m3_%s_%d" % [s[0], int(s[3].x)])
+	for lp in [Vector3(10, 0, 0), Vector3(-12, 0, 8), Vector3(0, 0, -16), Vector3(14, 0, 16)]:
+		var at: Vector3 = v + lp
+		at.y = world.get_height(at.x, at.z)
+		MeshLib.cyl_node(self, at + Vector3(0, 1.4, 0), 0.06, 2.8, Color(0.3, 0.25, 0.2), false)
+		var lamp := MeshLib.box_node(self, at + Vector3(0, 2.9, 0), Vector3(0.3, 0.35, 0.3), Color(1.0, 0.75, 0.35), false) as MeshInstance3D
+		lamp.material_override = MeshLib.mat(Color(1.0, 0.75, 0.35), 0.5, true)
+		var ol := OmniLight3D.new()
+		ol.light_color = Color(1.0, 0.75, 0.4)
+		ol.omni_range = 14.0
+		ol.light_energy = 1.4
+		add_child(ol)
+		ol.global_position = at + Vector3(0, 2.7, 0)
+	hud.message("Найманці йдуть на село. Займіть позицію між хатинами — у вас 35 секунд.", 6.0)
 
 func _start_mission2() -> void:
 	var j: Vector3 = Game.poi["jetty"]

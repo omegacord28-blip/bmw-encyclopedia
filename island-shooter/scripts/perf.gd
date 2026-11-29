@@ -27,10 +27,10 @@ func _probe(delta: float) -> void:
 	Game.quality_auto_done = true
 	var avg := _probe_sum / maxf(_probe_n, 1.0)
 	if avg >= 75.0:
-		Game.quality = 2
+		Game.quality = 3 if avg >= 105.0 else 2
 		Game.apply_graphics(get_viewport(), (Game.world as IslandWorld).sun if Game.world else null)
 		if Game.hud:
-			Game.hud.message("Ваш телефон потужний (%d FPS) — увімкнено «Високу» графіку. Повністю — з наступного запуску місії." % int(avg), 6.0)
+			Game.hud.message("Ваш телефон потужний (%d FPS) — увімкнено графіку «%s». Повністю — з наступного запуску місії." % [int(avg), SettingsPanel.QUALITY[Game.quality]], 6.0)
 	Game.save_settings()
 
 func _process(delta: float) -> void:
@@ -43,7 +43,7 @@ func _process(delta: float) -> void:
 	_t = 0.0
 	var vp := get_viewport()
 	var fps := Engine.get_frames_per_second()
-	var cap: float = [0.62, 0.8, 1.0][Game.quality]
+	var cap: float = [0.62, 0.8, 1.0, 1.0][Game.quality]
 	if fps < 27:
 		_low += 1
 		_high = 0

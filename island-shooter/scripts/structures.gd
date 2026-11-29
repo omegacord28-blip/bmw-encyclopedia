@@ -189,6 +189,8 @@ func _village() -> void:
 	_campfire(v + Vector3(8, 0, -2))
 	Game.poi["village"] = v
 	Game.poi["jeep_village"] = v + Vector3(10, 0.6, 12)
+	if Game.mission_id == 3:
+		return
 	var loop := _loop(v, [[-14, 0], [0, 14], [14, 0], [0, -14]])
 	var loop2 := _loop(v, [[18, 16], [-18, 16], [-18, -16], [18, -16]])
 	_en(Vector3(v.x - 14, 0, v.z), "rifle", "soldier", loop, 0.0, "village")
