@@ -70,5 +70,6 @@ func _apply() -> void:
 	env.fog_light_color = horizon * 0.9
 	env.ambient_light_color = Color(0.10, 0.12, 0.25).lerp(Color(0.72, 0.78, 0.9), day)
 	env.ambient_light_energy = lerpf(0.8, 1.0, day)
+	WorldMaterials.set_night(1.0 - day)
 	if car != null:
 		car.set_headlights(night_factor() > 0.5)

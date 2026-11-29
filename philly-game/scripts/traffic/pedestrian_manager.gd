@@ -49,13 +49,16 @@ class Ped:
 	var skin := Color.WHITE
 	var stray := false       # carjacked driver: no sidewalk to return to
 
-var max_peds := 50
+var max_peds := 50           # size of the draw buffers
+var limit := 50              # how many may be alive (quality setting)
 var graph: RoadGraph
 var reference: Node3D
 var peds: Array[Ped] = []
 ## Cars that can run pedestrians over: [{node: Node3D, by_player: bool}], set every frame by Main.
 var danger: Array[Dictionary] = []
 
+var _near := PackedInt32Array()     # edges around the player, refreshed once a second
+var _near_timer := 0.0
 var _torso: MultiMesh
 var _head: MultiMesh
 var _arms: MultiMesh
@@ -176,8 +179,14 @@ func _process(delta: float) -> void:
 		gone = gone or (p.stray and p.state != FLEE and p.pos.distance_to(ref) > 35.0)
 		if gone:
 			peds.remove_at(i)
+	_near_timer -= delta
+	if _near_timer <= 0.0:
+		_near_timer = 1.0
+		_near = graph.edges_near(ref, SPAWN_MAX)
+	while peds.size() > limit:
+		peds.pop_back()
 	for k in 3:
-		if peds.size() < max_peds:
+		if peds.size() < limit:
 			_try_spawn(ref)
 	_draw_peds()
 
@@ -228,8 +237,10 @@ func _new_ped() -> Ped:
 
 
 func _try_spawn(ref: Vector2) -> void:
+	if _near.is_empty():
+		return
 	for attempt in 12:
-		var ei := _rng.randi() % graph.edges.size()
+		var ei := _near[_rng.randi() % _near.size()]
 		var e := graph.edges[ei]
 		if not e.sidewalk or e.length < 12.0:
 			continue

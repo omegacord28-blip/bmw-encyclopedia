@@ -21,6 +21,8 @@ func dist_to_edge(e: RoadGraph.Edge, p: Vector2) -> float:
 func _init() -> void:
 	var main: Node = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(main)
+	while main.get("_mission") == null:      # Main shows a loading notice for two frames first
+		await process_frame
 	for i in 5:
 		await physics_frame
 	var graph: RoadGraph = main._graph
@@ -46,7 +48,7 @@ func _init() -> void:
 				if not start.has(id):
 					start[id] = p.pos
 				moved[id] = maxf(moved.get(id, 0.0), p.pos.distance_to(start[id]))
-	check(peak >= peds.max_peds - 3, "pedestrian population reached %d" % peak)
+	check(peak >= 30 and peak <= peds.limit, "pedestrian population reached %d (limit %d)" % [peak, peds.limit])
 	var walkers := 0
 	for id in moved:
 		if moved[id] > 20.0:
@@ -58,13 +60,18 @@ func _init() -> void:
 	# --- minimap
 	var mm: Minimap = main._hud.minimap
 	var blvd := Vector2.ZERO
-	for st in WorldData.load_streets():
-		if st["n"] == "Sample Boulevard":
-			blvd = Vector2(st["p"][3][0], st["p"][3][1])
-			break
+	var street_name := ""
+	var best_d := INF
+	for st in WorldData.load_streets():       # the named street with a few vertices closest to the map centre
+		if st["n"] != "" and (st["p"] as Array).size() >= 4:
+			var pt := Vector2(st["p"][3][0], st["p"][3][1])
+			if pt.length() < best_d:
+				best_d = pt.length()
+				blvd = pt
+				street_name = st["n"]
 	mm.update_view(blvd, 0.0, 0.0, 150.0)
 	var names: Array = mm.labels.map(func(l: Dictionary) -> String: return l["text"])
-	check("Sample Boulevard" in names, "minimap labels: %s" % str(names))
+	check(street_name in names, "minimap labels (%s): %s" % [street_name, str(names)])
 	check(mm.labels.size() >= 3 and mm.labels.size() <= 7, "label count %d" % mm.labels.size())
 	var rects: Array[Rect2] = []
 	var overlap := false

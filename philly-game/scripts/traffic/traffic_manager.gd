@@ -68,14 +68,27 @@ func _physics_process(delta: float) -> void:
 			npcs.remove_at(i)
 
 	_spawn_timer -= delta
+	if npcs.size() > max_npcs + 2:      # quality lowered: retire the farthest car
+		var far: NpcCar = null
+		var far_d := -1.0
+		for n in npcs:
+			var d := n.pos2().distance_to(ref)
+			if d > far_d:
+				far_d = d
+				far = n
+		if far != null:
+			remove_npc(far)
 	if npcs.size() < max_npcs and _spawn_timer <= 0.0:
 		_spawn_timer = 0.4 if npcs.size() > 3 else 0.0
 		_try_spawn(ref, all)
 
 
 func _try_spawn(ref: Vector2, occupied: PackedVector2Array) -> void:
+	var near := graph.edges_near(ref, SPAWN_MAX)
+	if near.is_empty():
+		return
 	for attempt in 30:
-		var ei := _rng.randi() % graph.edges.size()
+		var ei := near[_rng.randi() % near.size()]
 		var e := graph.edges[ei]
 		if e.length < 25.0:
 			continue

@@ -10,7 +10,9 @@ and the files are exported to the APK as raw bytes):
     streets.osmc                named street polylines (minimap, signposts)
     graph.osmc                  road graph for NPC traffic (nodes: id,x,z,signal group,stop; edges)
     services.osmc               usable places: [{k: fuel|car_repair|pharmacy|hospital|clinic|police, n, x, z}]
-    chunks/c_<cx>_<cz>.osmc     one file per 250x250 m chunk
+    chunks/c_<cx>_<cz>.osmc     one file per 250x250 m chunk: b buildings, r roads (with sidewalk spans
+                                sp/sn), a areas, wl streams/rivers, tr trees, rl rails, sg/st/cr signals,
+                                stop signs, crossings, poi places
 
 Coordinates: local metres, x = east, z = SOUTH (so -z is north, the Godot
 "forward" direction), y = up. Origin = centre of the bbox.
@@ -24,6 +26,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # also under python -I
+import world_index as wi  # noqa: E402
+
 CHUNK_SIZE = 250.0
 EARTH_R = 6378137.0
 EXT = ".osmc"
@@ -33,13 +38,32 @@ DEFAULT_H = 7.0        # m when no height information
 DEFAULT_ROOF_H = 2.5   # m for pitched roofs without roof:height
 LANE_W = 3.5
 SIDEWALK_W = 2.0
+CURB_W = 0.15          # sloped curb face between road and sidewalk
+MAX_TREES_PER_CHUNK = 650
 
 DRIVABLE = {
     "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
     "secondary", "secondary_link", "tertiary", "tertiary_link", "unclassified",
     "residential", "service", "living_street",
 }
-WALKWAY = {"footway", "pedestrian", "path", "cycleway", "steps"}
+WALKWAY = {"footway", "pedestrian", "path", "cycleway", "steps", "track", "bridleway"}
+STREET_TREE_ROADS = {"residential", "tertiary", "secondary", "unclassified", "living_street"}
+HOUSE_TAGS = {"house", "detached", "semidetached_house", "residential", "terrace", "bungalow"}
+CANOPY_TAGS = {"roof", "carport", "canopy"}
+METAL_TAGS = {"industrial", "warehouse", "factory", "hangar", "barn", "shed", "garage", "garages", "service",
+              "static_caravan", "manufacture", "storage_tank", "farm_auxiliary", "silo"}
+GLASS_TAGS = {"commercial", "office", "hotel", "hospital", "university", "civic", "public", "government",
+              "supermarket", "retail"}
+# open land that gets trees: (spacing m, keep probability, scale range, conifer share)
+TREE_AREAS = {
+    "wood": (9.0, 0.85, (0.9, 1.35), 0.25),
+    "scrub": (10.0, 0.5, (0.45, 0.8), 0.0),
+    "park": (22.0, 0.6, (0.8, 1.3), 0.1),
+    "golf": (30.0, 0.4, (0.8, 1.2), 0.0),
+    "cemetery": (18.0, 0.5, (0.8, 1.2), 0.15),
+    "grass": (45.0, 0.3, (0.8, 1.25), 0.1),
+}
+STREAM_W = {"stream": 2.5, "river": 18.0, "canal": 8.0}
 # default total lanes (both directions) by class
 DEFAULT_LANES = {
     "motorway": 4, "motorway_link": 1, "trunk": 4, "trunk_link": 1, "primary": 4,
@@ -191,7 +215,24 @@ def building_params(tags):
     col = tags.get("building:colour") or tags.get("building:color")
     if col and re.fullmatch(r"#[0-9a-fA-F]{6}", col):
         out["c"] = col.lower()
+    kind = str(tags.get("building", "")).lower()
+    if kind in CANOPY_TAGS:                      # open-sided shelter: a roof slab on nothing
+        h = min(max(h_tag or 4.5, 3.0), 12.0)
+        out["h"] = round(h, 2)
+        out["m"] = round(h - 0.4, 2)
+        out.pop("r", None)
+        out.pop("rh", None)
     return out
+
+
+def wall_kind(tags, height, area):
+    """0 brick/siding, 1 glass/modern, 2 corrugated metal."""
+    kind = str(tags.get("building", "")).lower()
+    if kind in METAL_TAGS or (kind == "retail" and area > 1500):
+        return 2
+    if kind in GLASS_TAGS or height >= 30 or (kind in ("apartments", "residential") and height >= 24):
+        return 1
+    return 0
 
 
 def road_params(tags):
@@ -218,36 +259,94 @@ def road_params(tags):
             width = 4.0
         else:
             width = max(width, 6.0 if hw in ("residential", "living_street", "unclassified") else 5.0)
-    sw = hw not in NO_SIDEWALK and str(tags.get("sidewalk", "")).lower() not in ("no", "none")
-    return {"hw": hw, "w": round(width, 2), "l": lanes, "o": o, "sw": 1 if sw else 0,
-            "br": 1 if tags.get("bridge") not in (None, "no") else 0}
+    sd = sidewalk_sides(tags, hw)
+    out = {"hw": hw, "w": round(width, 2), "l": lanes, "o": o, "sw": 1 if sd == 3 else 0, "sd": sd,
+           "br": 1 if tags.get("bridge") not in (None, "no") else 0}
+    srf = surface_class(tags)
+    if srf:
+        out["s"] = srf
+    return out
+
+
+def surface_class(tags):
+    """0 asphalt, 1 concrete / paving, 2 unpaved."""
+    s = str(tags.get("surface", "")).lower()
+    if s in ("concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett", "cobblestone",
+             "bricks", "paved_stones"):
+        return 1
+    if s in ("dirt", "gravel", "unpaved", "ground", "grass", "sand", "fine_gravel", "compacted", "earth",
+             "mud", "pebblestone", "woodchips"):
+        return 2
+    return 0
+
+
+def sidewalk_sides(tags, hw):
+    """Bitmask of sidewalk sides: 1 = positive-normal side (OSM right), 2 = negative-normal side (OSM left).
+    Untagged roads of ordinary classes get both; motorways / ramps / driveways none."""
+    def yes(v):
+        return str(v).lower() in ("yes", "both", "left", "right", "separate", "lane")
+    v = str(tags.get("sidewalk", "")).lower()
+    mask = None
+    if v in ("both", "yes"):
+        mask = 3
+    elif v == "right":
+        mask = 1
+    elif v == "left":
+        mask = 2
+    elif v in ("no", "none"):
+        mask = 0
+    elif v == "separate":
+        mask = 0
+    side = (1 if yes(tags.get("sidewalk:right")) or yes(tags.get("sidewalk:both")) else 0) | \
+           (2 if yes(tags.get("sidewalk:left")) or yes(tags.get("sidewalk:both")) else 0)
+    if mask is None and side:
+        mask = side
+    if mask is None:
+        mask = 0 if hw in NO_SIDEWALK else 3
+    return mask
+
+
+def area_info(tags):
+    """(kind drawn by the game, tree class for scattering or None)."""
+    nat = tags.get("natural")
+    lu = tags.get("landuse")
+    lei = tags.get("leisure")
+    if (nat == "water" or tags.get("waterway") == "riverbank" or lu in ("reservoir", "basin")):
+        return "water", None
+    if lei == "swimming_pool":
+        return "pool", None
+    if lei in ("park", "garden", "nature_reserve"):
+        return "park", "park"
+    if lei == "golf_course":
+        return "park", "golf"
+    if lei in ("pitch", "playground"):
+        return "pitch", None
+    if nat == "wood" or lu == "forest":
+        return "wood", "wood"
+    if nat in ("scrub", "wetland"):
+        return "scrub", "scrub"
+    if nat == "sand":
+        return "sand", None
+    if nat == "grassland":
+        return "grass", "grass"
+    if lu == "cemetery":
+        return "grass", "cemetery"
+    if lu in ("grass", "meadow", "village_green", "recreation_ground", "orchard", "farmland", "greenfield",
+              "education", "institutional", "religious"):
+        return "grass", "grass"
+    if lu in ("commercial", "retail", "garages"):
+        return "commercial", None
+    if lu in ("industrial", "railway", "military", "quarry", "construction", "brownfield", "landfill"):
+        return "industrial", None
+    if lu == "residential":
+        return "residential", None
+    if tags.get("amenity") == "parking" or tags.get("parking") in ("surface", "multi-storey"):
+        return "parking", None
+    return None, None
 
 
 def area_kind(tags):
-    if (tags.get("natural") == "water" or tags.get("waterway") == "riverbank"
-            or tags.get("landuse") in ("reservoir", "basin")):
-        return "water"
-    lei = tags.get("leisure")
-    if lei in ("park", "garden", "nature_reserve", "golf_course"):
-        return "park"
-    if lei in ("pitch", "playground"):
-        return "pitch"
-    nat = tags.get("natural")
-    if nat in ("wood", "scrub", "grassland"):
-        return "grass"
-    lu = tags.get("landuse")
-    if lu in ("grass", "meadow", "village_green", "recreation_ground", "forest",
-              "cemetery", "orchard", "farmland", "greenfield"):
-        return "grass"
-    if lu in ("commercial", "retail"):
-        return "commercial"
-    if lu == "industrial":
-        return "industrial"
-    if lu == "residential":
-        return "residential"
-    if tags.get("amenity") == "parking":
-        return "parking"
-    return None
+    return area_info(tags)[0]
 
 
 # ----------------------------------------------------------------- road graph
@@ -278,7 +377,10 @@ def build_graph(road_ways, node_use, sig_group, stop_ids):
 
 
 # ----------------------------------------------------------------- main conversion
-def convert(raw, bbox_arg=None):
+def convert(raw, bbox_arg=None, decor_trees=True):
+    """decor_trees: also plant trees by rule where OSM has none (along residential streets, in house
+    yards). Trees that OSM maps (natural=tree, tree rows) and trees inside mapped woods / parks /
+    grass are always placed."""
     elements = raw.get("elements", [])
     bbox = bbox_arg or raw.get("_bbox")
 
@@ -303,7 +405,7 @@ def convert(raw, bbox_arg=None):
                         and geom[0] == geom[-1]:  # only rings that are closed by themselves
                     ways.append({"id": el["id"], "tags": el["tags"],
                                  "ll": [(g["lat"], g["lon"]) for g in geom], "nodes": None})
-                    # holes are ignored in the MVP
+                    # holes are ignored
 
     if bbox:
         s, w, n, e = bbox
@@ -316,7 +418,7 @@ def convert(raw, bbox_arg=None):
     proj = Projection(lat0, lon0)
 
     chunks = collections.defaultdict(lambda: {
-        "b": [], "r": [], "a": [], "rl": [], "sg": [], "st": [], "cr": [], "poi": []})
+        "b": [], "r": [], "a": [], "rl": [], "sg": [], "st": [], "cr": [], "poi": [], "wl": [], "tr": []})
     streets = []
     stats = collections.Counter()
 
@@ -342,11 +444,15 @@ def convert(raw, bbox_arg=None):
                 prm = road_params(tg)
                 if prm["o"] == -1:
                     pts.reverse(); ids.reverse(); prm["o"] = 1
+                    prm["sd"] = ((prm["sd"] & 1) << 1) | ((prm["sd"] & 2) >> 1)   # direction flipped
             else:
                 if tg.get("footway") == "crossing" or tg.get("footway") == "sidewalk":
                     continue  # crossings are drawn from nodes; sidewalks are generated
-                prm = {"hw": hw, "w": 1.6 if hw != "steps" else 1.2, "l": 0, "o": 0, "sw": 0,
-                       "br": 0}
+                prm = {"hw": hw, "w": 1.6 if hw not in ("steps", "track") else (1.2 if hw == "steps" else 3.0),
+                       "l": 0, "o": 0, "sw": 0, "sd": 0, "br": 0}
+                srf = surface_class(tg)
+                if srf or hw == "track":
+                    prm["s"] = srf or 2
             road_ways.append({"id": w_["id"], "name": tg.get("name", ""), "pts": pts,
                               "ids": ids, "prm": prm})
             if hw in DRIVABLE:
@@ -372,20 +478,62 @@ def convert(raw, bbox_arg=None):
         d = dist(a, b) or 1.0
         return (round((b[0] - a[0]) / d, 3), round((b[1] - a[1]) / d, 3), r["prm"]["w"])
 
+    roads = wi.RoadIndex()
     for r in road_ways:
-        for key, idx in split_polyline(r["pts"]):
-            rec = {"i": r["id"], "n": r["name"], **r["prm"],
-                   "p": [list(r["pts"][i]) for i in idx],
+        if r["prm"]["hw"] in DRIVABLE:
+            roads.add_way(r["id"], r["pts"], r["prm"]["w"] * 0.5)
+
+    street_tree_spots = []          # candidate (x, z) beside sidewalks, filtered once buildings are known
+    for r in road_ways:
+        prm = r["prm"]
+        pts = r["pts"]
+        arcs = wi.arcs_of(pts)
+        spans = {}
+        if prm["hw"] in DRIVABLE and prm["sd"]:
+            for bit, side in ((1, 1), (2, -1)):
+                if prm["sd"] & bit:
+                    spans[bit] = wi.sidewalk_spans(pts, arcs, side, prm["w"] * 0.5, r["id"], roads,
+                                                   CURB_W, SIDEWALK_W)
+            if decor_trees and prm["hw"] in STREET_TREE_ROADS:
+                rng = wi.make_rng(r["id"])
+                junction_arcs = [arcs[i] for i, nid in enumerate(r["ids"])
+                                 if nid is not None and node_use[nid] >= 2]
+                for bit, side in ((1, 1), (2, -1)):
+                    if bit not in spans:
+                        continue
+                    s_ = rng.uniform(6, 16)
+                    while s_ < arcs[-1] - 6:
+                        if wi.covered(spans[bit], s_) and rng.random() < 0.55 \
+                                and all(abs(s_ - ja) > 12 for ja in junction_arcs):
+                            x, z, nx, nz = wi.point_at(pts, arcs, s_)
+                            off = prm["w"] * 0.5 + CURB_W + SIDEWALK_W + 1.3
+                            street_tree_spots.append((x + nx * off * side, z + nz * off * side, rng.uniform(0.8, 1.2)))
+                        s_ += rng.uniform(18, 28)
+        for key, idx in split_polyline(pts):
+            rec = {"i": r["id"], "n": r["name"], **prm,
+                   "p": [list(pts[i]) for i in idx],
                    "k": [r["ids"][i] for i in idx]}
-            if r["prm"]["hw"] in DRIVABLE:
+            if prm["hw"] in DRIVABLE:
                 rec["j"] = [n for n, i in enumerate(idx)
                             if r["ids"][i] is not None and node_use[r["ids"][i]] >= 2]
+            if spans:
+                a0, a1 = arcs[idx[0]], arcs[idx[-1]]
+                sp = wi.clip_spans(spans.get(1, []), a0, a1)
+                sn = wi.clip_spans(spans.get(2, []), a0, a1)
+                if sp:
+                    rec["sp"] = sp
+                if sn:
+                    rec["sn"] = sn
             chunks[key]["r"].append(rec)
             stats["road_pieces"] += 1
         if r["name"] and r["prm"]["hw"] in DRIVABLE:
             streets.append({"n": r["name"], "hw": r["prm"]["hw"], "p": [list(p) for p in r["pts"]]})
 
-    # --- pass 2: buildings, areas, rails, POIs from ways
+    # --- pass 2: buildings, areas, rails, water lines, tree rows, POIs from ways
+    buildings = wi.BuildingIndex()
+    houses = []                     # (id, centroid, area) of detached houses, for yard trees
+    tree_areas = []                 # (id, ring, tree class, tags)
+    data_trees = []
     for w_ in ways:
         tg = w_["tags"]
         closed = len(w_["ll"]) > 3 and w_["ll"][0] == w_["ll"][-1]
@@ -394,22 +542,48 @@ def convert(raw, bbox_arg=None):
             ring = clean_ring(pts)
             if len(ring) >= 3 and abs(signed_area(ring)) >= 4.0:
                 c = centroid(ring)
-                rec = {"i": w_["id"], "p": [list(p) for p in ring], **building_params(tg)}
+                prm = building_params(tg)
+                kd = wall_kind(tg, prm["h"], abs(signed_area(ring)))
+                rec = {"i": w_["id"], "p": [list(p) for p in ring], **prm}
+                if kd:
+                    rec["k"] = kd
                 chunks[chunk_of(*c)]["b"].append(rec)
+                buildings.add(ring)
                 stats["buildings"] += 1
+                if str(tg.get("building")).lower() in HOUSE_TAGS and 40 <= abs(signed_area(ring)) <= 450:
+                    houses.append((w_["id"], c, abs(signed_area(ring))))
         elif tg.get("railway") in ("rail", "light_rail", "tram", "subway", "narrow_gauge") \
                 and tg.get("tunnel") in (None, "no"):
             for key, idx in split_polyline(pts):
                 chunks[key]["rl"].append([list(pts[i]) for i in idx])
                 stats["rail_pieces"] += 1
+        elif tg.get("waterway") in STREAM_W and tg.get("tunnel") in (None, "no") and not closed \
+                and tg.get("layer") not in ("-1", "-2"):
+            width = parse_length(tg.get("width")) or STREAM_W[tg["waterway"]]
+            for key, idx in split_polyline(pts):
+                chunks[key]["wl"].append({"w": round(width, 1), "p": [list(pts[i]) for i in idx]})
+                stats["water_lines"] += 1
+        elif tg.get("natural") == "tree_row" and not closed and len(pts) >= 2:
+            arcs = wi.arcs_of(pts)
+            rng = wi.make_rng(w_["id"])
+            s_ = 2.0
+            while s_ < arcs[-1]:
+                x, z, _, _ = wi.point_at(pts, arcs, s_)
+                data_trees.append((x, z, rng.uniform(0.85, 1.15), 0))
+                s_ += 7.0
         elif closed and "highway" not in tg:
-            kind = area_kind(tg)
+            kind, tkey = area_info(tg)
             if kind:
                 ring = clean_ring(pts)
-                if len(ring) >= 3 and abs(signed_area(ring)) >= 9.0:
-                    chunks[chunk_of(*centroid(ring))]["a"].append(
-                        {"k": kind, "p": [list(p) for p in ring]})
+                min_area = 3.0 if kind == "pool" else 9.0
+                if len(ring) >= 3 and abs(signed_area(ring)) >= min_area:
+                    rec = {"k": kind, "p": [list(p) for p in ring]}
+                    for key in wi.chunks_overlapping(ring, CHUNK_SIZE):   # the game clips it to each chunk
+                        chunks[key]["a"].append(rec)
                     stats["areas"] += 1
+                    stats["areas_" + kind] += 1
+                    if tkey:
+                        tree_areas.append((w_["id"], ring, tkey, tg))
         # POIs (also on buildings)
         am, shop = tg.get("amenity"), tg.get("shop")
         if (am in POI_AMENITY or shop) and closed:
@@ -421,7 +595,7 @@ def convert(raw, bbox_arg=None):
                      "x": round(cx, 2), "z": round(cz, 2)})
                 stats["pois"] += 1
 
-    # --- pass 3: nodes (signals, stops, crossings, POI points)
+    # --- pass 3: nodes (signals, stops, crossings, trees, POI points)
     signals = []
     stop_ids = set()
     for nd in nodes:
@@ -440,6 +614,9 @@ def convert(raw, bbox_arg=None):
             if w:
                 chunks[chunk_of(x, z)]["cr"].append({"x": x, "z": z, "dx": dx, "dz": dz, "w": w})
                 stats["crossings"] += 1
+        elif tg.get("natural") == "tree":
+            conifer = str(tg.get("leaf_type", "")).lower() == "needleleaved"
+            data_trees.append((x, z, wi.make_rng(nd["id"]).uniform(0.85, 1.2), 1 if conifer else 0))
         am, shop = tg.get("amenity"), tg.get("shop")
         if am in POI_AMENITY or shop:
             chunks[chunk_of(x, z)]["poi"].append(
@@ -464,13 +641,51 @@ def convert(raw, bbox_arg=None):
         stats["signals"] += 1
     stats["signal_groups"] = next_group
 
+    # --- pass 4: trees
+    trees = collections.defaultdict(list)
+    for x, z, sc, t in data_trees:
+        trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, sc, t, roads))
+        stats["trees_mapped"] += 1
+    for wid, ring, tkey, tg in tree_areas:
+        spacing, keep, scale, conifer = TREE_AREAS[tkey]
+        leaf = str(tg.get("leaf_type", "")).lower()
+        if leaf == "needleleaved":
+            conifer = 1.0
+        elif leaf == "mixed":
+            conifer = 0.5
+        for t in wi.scatter_polygon(ring, spacing, keep, wi.make_rng(wid), roads, buildings, scale, conifer):
+            trees[chunk_of(t[0], t[1])].append(t)
+            stats["trees_in_" + tkey] += 1
+    if decor_trees:
+        for wid, c, area in houses:
+            rng = wi.make_rng(wid)
+            if rng.random() < 0.3:
+                ang = rng.uniform(0, 2 * math.pi)
+                d = math.sqrt(area) * 0.5 + rng.uniform(4.0, 7.5)
+                x, z = c[0] + math.cos(ang) * d, c[1] + math.sin(ang) * d
+                if not buildings.contains(x, z, 1.5) and roads.clearance(x, z) > 3.0:
+                    trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, rng.uniform(0.7, 1.15), 0, roads))
+                    stats["trees_yards"] += 1
+        for x, z, sc in street_tree_spots:
+            if not buildings.contains(x, z, 1.0) and roads.clearance(x, z) > 0.8:
+                trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, sc, 0, roads))
+                stats["trees_street"] += 1
+    import random
+    for key, lst in trees.items():
+        if len(lst) > MAX_TREES_PER_CHUNK:
+            stats["trees_thinned"] += len(lst) - MAX_TREES_PER_CHUNK
+            random.Random(key[0] * 7919 + key[1]).shuffle(lst)
+            del lst[MAX_TREES_PER_CHUNK:]
+        chunks[key]["tr"] = lst
+        stats["trees"] += len(lst)
+
     sig_group = {signals[i]["id"]: group_of[i] for i in range(len(signals))}
     graph = build_graph(road_ways, node_use, sig_group, stop_ids)
     stats["graph_nodes"] = len(graph["nodes"])
     stats["graph_edges"] = len(graph["edges"])
 
     meta = {
-        "version": 1,
+        "version": 2,
         "chunk_size": CHUNK_SIZE,
         "origin": {"lat": lat0, "lon": lon0},
         "bbox": list(bbox),
@@ -479,6 +694,10 @@ def convert(raw, bbox_arg=None):
         "chunks": sorted([k[0], k[1], len(v["b"])] for k, v in chunks.items()),
         "stats": dict(stats),
     }
+    # every chunk inside the bbox is walkable even when nothing is mapped there (no file): [cx0, cz0, cx1, cz1]
+    x0, z0 = proj(bbox[2], bbox[1])     # north-west corner
+    x1, z1 = proj(bbox[0], bbox[3])     # south-east corner
+    meta["bounds"] = [chunk_of(x0, z0)[0], chunk_of(x0, z0)[1], chunk_of(x1, z1)[0], chunk_of(x1, z1)[1]]
     return meta, chunks, streets, graph
 
 
@@ -503,14 +722,20 @@ def write_world(out_dir, meta, chunks, streets, graph):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("input", help="Overpass JSON from fetch_osm.py")
+    ap.add_argument("input", help="Overpass JSON from fetch_osm.py / merge_osm.py, or an .osm.pbf extract")
     ap.add_argument("--out", default="data/world")
     ap.add_argument("--bbox", help="south,west,north,east (overrides the one stored in the input)")
+    ap.add_argument("--no-decor-trees", action="store_true",
+                    help="only trees that OSM maps or that stand in mapped woods/parks/grass")
     args = ap.parse_args()
-    with open(args.input, encoding="utf-8") as f:
-        raw = json.load(f)
+    if args.input.lower().endswith(".pbf"):
+        import merge_osm
+        raw = merge_osm.load_pbf(args.input)
+    else:
+        with open(args.input, encoding="utf-8") as f:
+            raw = json.load(f)
     bbox = [float(v) for v in args.bbox.split(",")] if args.bbox else None
-    meta, chunks, streets, graph = convert(raw, bbox)
+    meta, chunks, streets, graph = convert(raw, bbox, not args.no_decor_trees)
     write_world(args.out, meta, chunks, streets, graph)
     print(f"{len(chunks)} chunks -> {args.out}", file=sys.stderr)
     for k, v in sorted(meta["stats"].items()):

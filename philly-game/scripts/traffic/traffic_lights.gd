@@ -27,7 +27,7 @@ static func key(edge_idx: int, dir: int) -> int:
 
 func setup(graph: RoadGraph) -> void:
 	var ref := {}                       # group -> reference direction (defines axis 0)
-	var poles := ChunkBuilder.Buf.new()
+	var poles := ChunkBuilder.Surf.new()
 	for g: RoadGraph.GNode in graph.nodes.values():
 		if g.sig < 0:
 			continue
@@ -52,8 +52,8 @@ func setup(graph: RoadGraph) -> void:
 					"yaw": atan2(-d.x, -d.y)}
 				_heads.append(head)
 				var base: Vector3 = head["pos"]
-				ChunkBuilder._box(poles, base, Vector3(0.15, POLE_H, 0.15), Color(0.2, 0.2, 0.22))
-				ChunkBuilder._box(poles, base + Vector3(0, POLE_H - 0.1, 0), Vector3(0.42, 1.15, 0.36), Color(0.07, 0.07, 0.07))
+				ChunkBuilder.box_surf(poles, base, Vector3(0.15, POLE_H, 0.15), Color(0.2, 0.2, 0.22))
+				ChunkBuilder.box_surf(poles, base + Vector3(0, POLE_H - 0.1, 0), Vector3(0.42, 1.15, 0.36), Color(0.07, 0.07, 0.07))
 
 	if _heads.is_empty():
 		return

@@ -15,6 +15,7 @@ const MAX_HEALTH := 100.0
 var move_input := Vector2.ZERO
 var cam_yaw := 0.0
 var health := MAX_HEALTH
+var speed_scale := 1.0      # < 1 while wading through water
 
 var _shape: CollisionShape3D
 var _visual: Node3D
@@ -104,7 +105,7 @@ func _physics_process(delta: float) -> void:
 	var target := Vector3.ZERO
 	if mag > 0.05:
 		var dir := Vector3(move_input.x, 0.0, move_input.y).normalized().rotated(Vector3.UP, cam_yaw)
-		target = dir * lerpf(WALK_SPEED, RUN_SPEED, clampf((mag - 0.5) * 2.0, 0.0, 1.0))
+		target = dir * lerpf(WALK_SPEED, RUN_SPEED, clampf((mag - 0.5) * 2.0, 0.0, 1.0)) * speed_scale
 	velocity.x = move_toward(velocity.x, target.x, 45.0 * delta)
 	velocity.z = move_toward(velocity.z, target.z, 45.0 * delta)
 	if is_on_floor():

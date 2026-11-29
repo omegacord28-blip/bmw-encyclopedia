@@ -18,29 +18,34 @@ No third-party game names, logos or assets.
 | 8 | Extended missions: taxi service, multi-point delivery | done |
 | 9 | Police chase mission | done |
 | 10 | Carjacking, wanted level with AI police, animated pedestrians, car types, Ukrainian UI | done |
-| 11 | Car damage / fire / explosions, player health and death, repair shops (respray), pharmacies, hospitals | **done (this commit)** |
+| 11 | Car damage / fire / explosions, player health and death, repair shops (respray), pharmacies, hospitals | done |
+| 12 | **Real map**: the OSM extract of Northeast Philadelphia (ZIP 19115 / 19116 / Southampton), textured 3D world, curbs, trees, water, night lighting, threaded streaming, quality presets | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
 ```bash
 cd philly-game
-python tools/fetch_osm.py --bbox 40.040,-75.070,40.060,-75.040 --out raw/osm.json   # south,west,north,east
-python tools/convert.py raw/osm.json --out data/world
-python tools/test_convert.py                                                         # unit tests
+python tools/convert.py source/northeast-philadelphia.osm.pbf --out data/world     # the real map, ~20 s
+python tools/make_textures.py                                                      # assets/textures/*.png
+python tools/test_convert.py                                                       # unit tests
 ```
 
-`data/world/` currently holds a **synthetic** sample city (`tools/make_sample.py`),
-because the Overpass API could not be reached from the sandbox that generated it.
-The game shows "SYNTHETIC SAMPLE DATA" while `meta.synthetic` is true.
-Running the two commands above with real data overwrites it.
+`source/northeast-philadelphia.osm.pbf` is the OpenStreetMap extract the game is built from
+(bbox 40.054..40.209 N, -75.058..-74.966 W, about 17 x 8 km: ZIP 19115, 19116, Southampton).
+`tools/pbf.py` reads the PBF container itself (no dependencies); `tools/merge_osm.py` filters the feature
+classes the game uses, joins multipolygon rings and also accepts Overpass XML / JSON tiles;
+`convert.py` turns that into game chunks. To use another area, put its `.osm.pbf` (e.g. from
+extract.bbbike.org or Geofabrik) into `source/` and run `convert.py` on it.
+`tools/make_sample.py` (a synthetic grid city) is only the fixture of the converter's unit tests;
+the game itself ships the real data and never the sample.
 
 Output format (JSON text, `.osmc`): see the docstring in `tools/convert.py`.
 Local metres, x = east, z = south, origin = bbox centre; chunks are 250×250 m
-(`c_<cx>_<cz>.osmc`, `cx = floor(x/250)`). Per chunk: buildings (`h` wall height,
-`rh`/`r` roof), roads (`w` width, `l` lanes, `o` oneway, `sw` sidewalk, `j` junction
-vertices, `k` OSM node ids for the road graph), areas, rails, signals (with `g`
-intersection group for synced cycles), stop signs, crossings, POIs.
-Building height = `height` → `building:levels × 3.2 m` → 7 m. Road width = `width`
+(`c_<cx>_<cz>.osmc`, `cx = floor(x/250)`). Per chunk: buildings (`h` wall height, `k` wall kind,
+`rh`/`r` roof), roads (`w` width, `l` lanes, `o` oneway, `s` surface, `sd` sidewalk sides, `sp`/`sn`
+sidewalk spans, `j` junction vertices, `k` OSM node ids), areas (stored in every chunk they touch),
+streams, trees, rails, signals (with `g` intersection group for synced cycles), stop signs,
+crossings, POIs. Building height = `height` → `building:levels × 3.2 m` → 7 m. Road width = `width`
 → `lanes × 3.5 m` (min 5–6 m).
 
 ## Running
@@ -49,7 +54,8 @@ Building height = `height` → `building:levels × 3.2 m` → 7 m. Road width = 
 2. Desktop: WASD walk / drive (W gas, S brake+reverse, A/D steer), F enter/exit car,
    C change camera (near / far / first-person-hood), hold right mouse to orbit.
    Touch: left stick moves (steers in the car), right stick orbits the camera on foot,
-   GAS / BRAKE buttons in the car, Enter/Exit button appears next to the car, Cam button.
+   GAS / BRAKE buttons in the car, Enter/Exit button appears next to the car, Cam button,
+   *Графіка* cycles the quality preset.
    You start next to a car on a main road; walk up to it (< 4.5 m) and press Enter.
 3. Android: install the Android export template + SDK, set the keystore in
    *Project → Export → Android*, export. `.osmc` files are included by
@@ -179,6 +185,43 @@ Minimap: each mission type shows its color. When active, markers update to show 
   the turn it will take; stops behind whatever already boxes you in. Being boxed in no longer counts as
   ramming the police.
 
+## Real map and 3D world (stage 12)
+
+What comes from the OSM file (nothing is invented for geography): roads and their classes, widths, lanes,
+one-way flags, surfaces and sidewalk tags; 42 000 buildings with real footprints, heights (`height`,
+`building:levels`), roof shapes; traffic signals (363), stop signs, 1 850 crossings; parks, woods,
+grass, scrub, sand, pitches, 370 parking lots, 1 260 swimming pools, lakes and ponds, 300 streams and
+rivers, rails; fuel stations, pharmacies, clinics, hospitals, police, car repair shops (they become the
+usable places of stage 11, extra ones are added only where a kind is missing within 0.5-1.4 km).
+
+What the game adds by rule: facade / road / sidewalk textures, trees (mapped trees and tree rows,
+woods, parks, cemeteries, golf, open grass, plus decorative street and yard trees: `--no-decor-trees` turns
+those off), street lamps every ~40 m on sidewalks, window lights at night.
+
+- **Roads**: textured asphalt (tyre-wear tracks, cracks, patches), concrete / dirt surfaces from the tags, lane
+  markings from lanes and class (double yellow centre line on 4+ lanes, white lane and edge lines, zebra
+  crossings), roads of higher class sit a few mm higher so crossings never flicker.
+- **Sidewalks and curbs**: 2 m concrete slabs 12 cm above the road behind a 38 degree sloped curb (walkable
+  and drivable), solid collision; the converter cuts them where a side street or driveway crosses.
+- **Buildings**: three facade textures (brick with windows, glass curtain wall, corrugated metal) chosen from
+  `building=*` and height; hi-LOD (pitched roofs) below 320 m, flat lo-LOD beyond; windows glow at night.
+- **Land**: ground / grass / wood / park / sand / pitch tints, parking lots with painted bays, water with a
+  glossy surface; wading slows you, 6 s in a lake drowns you, a car driven in stalls and is written off.
+- **Trees**: two low-poly species in MultiMeshes (60 triangles each), trunks next to roads are solid.
+- **Streaming**: JSON parsing and mesh building run on `WorkerThreadPool` threads; the main thread only
+  assembles nodes (4 ms budget per frame). 250 m chunks, radius 3 (High) loaded, 4.5 unloaded.
+  `ChunkLoader.load_around_now()` builds the first 3x3 chunks before the first frame.
+- **Quality** (`Quality`, button *Графіка*, saved in `user://save.json`): Low = 75 % render scale, per-vertex
+  lighting, 2-chunk view; Medium = full resolution, per-pixel lighting; High = + 2x MSAA, sun shadows,
+  denser traffic. If the frame rate stays under 27 for 5 s the game steps down by itself (never up).
+- **Attribution**: "© учасники OpenStreetMap · ліцензія ODbL" is on screen all the time; *Автори* shows the
+  full ODbL notice and what was changed. The app has no INTERNET permission and needs no network.
+- Measured on the real map in a software renderer: ~150 000 triangles and ~240 draw calls in the densest
+  neighbourhood, ~170 000 / ~180 in the thickest forest. Phone frame rates are not measured.
+
+Not done: terrain elevation (the extract has none, everything is flat), bridges and overpasses at a different
+height (they cross flat), building courtyards (holes), interiors, photo textures (all textures are generated).
+
 ## Physics notes
 
 - Collision per chunk: one flat slab at road height (y=0.16) + one trimesh of building walls.
@@ -192,14 +235,12 @@ Minimap: each mission type shows its color. When active, markers update to show 
   by `visibility_range` at 320 m), props.
 - Mobile renderer, per-vertex shading, no shadows, distance fog hides pop-in.
 
-## Known limitations / TODO (stage 1)
+## Known limitations / TODO
 
 - Rendering is not tested headlessly: look/feel and FPS on a real phone are unverified.
 - Driving values (power, grip, steering) are first guesses; tune in `scripts/actors/car.gd`.
 - No car-vs-pedestrian interaction; NPC cars have no right-of-way logic at unsignalised junctions.
-- Night is dark except headlights and signals (no street lamps or lit windows yet).
-- Chunk building is on the main thread (hiccups possible on weak phones) → worker thread.
+- Night: lit windows and lamps are fake (texture / emissive), only the player's headlights cast light.
 - Occlusion culling is enabled in project settings but no occluders are baked yet.
-- Multipolygon buildings: only self-closed outer rings, holes ignored.
-- Sidewalks are flat strips under the road layer (no curbs/collision yet).
-- Cull mode is disabled on the city material (see `ChunkBuilder.material`).
+- Multipolygons: outer rings are joined end to end, holes (courtyards, islands) are ignored.
+- Cull mode is disabled on the city materials (OSM footprints have no guaranteed winding).

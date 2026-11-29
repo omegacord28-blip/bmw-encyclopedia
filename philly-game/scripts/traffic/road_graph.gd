@@ -56,8 +56,11 @@ class GNode:
 	var stop_off := 6.0      # distance of the stop line before the node centre
 	var edges: Array[int] = []
 
+const GRID := 100.0
+
 var nodes := {}              # int -> GNode
 var edges: Array[Edge] = []
+var _grid := {}              # Vector2i -> PackedInt32Array of edge indices touching that cell
 
 
 func load_world() -> bool:
@@ -95,6 +98,7 @@ func load_world() -> bool:
 		nodes[ed.a].edges.append(idx)
 		if ed.b != ed.a:
 			nodes[ed.b].edges.append(idx)
+	_build_grid()
 	# the stop line sits before the widest crossing road
 	for g: GNode in nodes.values():
 		var w := 0.0
@@ -102,6 +106,39 @@ func load_world() -> bool:
 			w = maxf(w, edges[ei].width)
 		g.stop_off = maxf(w * 0.5 + 2.0, 6.0)
 	return not edges.is_empty()
+
+
+func _build_grid() -> void:
+	_grid.clear()
+	for ei in edges.size():
+		var pts := edges[ei].pts
+		var last := Vector2i(2147483647, 0)
+		for i in pts.size() - 1:
+			var a := pts[i]
+			var b := pts[i + 1]
+			for cx in range(floori(minf(a.x, b.x) / GRID), floori(maxf(a.x, b.x) / GRID) + 1):
+				for cz in range(floori(minf(a.y, b.y) / GRID), floori(maxf(a.y, b.y) / GRID) + 1):
+					var key := Vector2i(cx, cz)
+					if key == last:
+						continue
+					last = key
+					var cell: PackedInt32Array = _grid.get(key, PackedInt32Array())
+					if cell.is_empty() or cell[cell.size() - 1] != ei:
+						cell.append(ei)
+					_grid[key] = cell
+
+
+## Edge indices that have a piece within roughly `radius` of `p` (may include a few farther ones).
+func edges_near(p: Vector2, radius: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var seen := {}
+	for cx in range(floori((p.x - radius) / GRID), floori((p.x + radius) / GRID) + 1):
+		for cz in range(floori((p.y - radius) / GRID), floori((p.y + radius) / GRID) + 1):
+			for ei in _grid.get(Vector2i(cx, cz), PackedInt32Array()):
+				if not seen.has(ei):
+					seen[ei] = true
+					out.append(ei)
+	return out
 
 
 ## Edges (and directions) a vehicle may take when leaving `node_id`, as Vector2i(edge, dir).

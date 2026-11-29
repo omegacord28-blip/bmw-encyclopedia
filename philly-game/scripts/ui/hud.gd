@@ -6,6 +6,7 @@ extends CanvasLayer
 signal interact_pressed
 signal camera_pressed
 signal time_pressed
+signal quality_pressed
 
 signal set_destination(world_pos: Vector2)
 
@@ -16,6 +17,7 @@ var brake_btn := TouchButton.new("ГАЛЬМО", 60.0)
 var interact_btn := TouchButton.new("Сісти", 58.0)
 var cam_btn := TouchButton.new("Камера", 46.0)
 var time_btn := TouchButton.new("+3 год", 40.0)
+var quality_btn := TouchButton.new("Графіка", 46.0)
 var minimap := Minimap.new()
 var stars := StarsDisplay.new()
 var bars := HealthBars.new()
@@ -31,6 +33,7 @@ var _navigation := Label.new()
 var _toast := Label.new()
 var _toast_time := 0.0
 var _big := Label.new()
+var _attrib := Label.new()
 var _flash := ColorRect.new()
 var _big_time := 0.0
 var _credits := Credits.new()
@@ -42,7 +45,7 @@ func _ready() -> void:
 	_flash.color = Color(0.85, 0.0, 0.0, 0.0)
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash)
-	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn,
+	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn, quality_btn, _attrib,
 			minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits]:
 		add_child(c)
 	_style(_info, 22, 6)
@@ -71,6 +74,11 @@ func _ready() -> void:
 	interact_btn.tapped.connect(func() -> void: interact_pressed.emit())
 	cam_btn.tapped.connect(func() -> void: camera_pressed.emit())
 	time_btn.tapped.connect(func() -> void: time_pressed.emit())
+	quality_btn.tapped.connect(func() -> void: quality_pressed.emit())
+	_attrib.text = "© учасники OpenStreetMap · ліцензія ODbL"
+	_style(_attrib, 15, 4)
+	_attrib.modulate = Color(1, 1, 1, 0.75)
+	_attrib.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	minimap.clicked.connect(_on_minimap_click)
 
 	get_viewport().size_changed.connect(_layout)
@@ -97,6 +105,8 @@ func _layout() -> void:
 	_place(interact_btn, Vector2(s.x - 90, s.y - 340))
 	_place(cam_btn, Vector2(s.x - 70, 135))
 	_place(time_btn, Vector2(s.x - 70, 232))
+	_place(quality_btn, Vector2(s.x - 170, 232))
+	_attrib.position = Vector2(s.x * 0.5 - 150, s.y - 26)
 	minimap.position = Vector2(14, 104)
 	_clock.position = Vector2(s.x * 0.5 - 40, 56)
 	_mission.size = Vector2(s.x * 0.6, 34)

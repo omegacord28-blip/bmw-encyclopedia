@@ -204,7 +204,156 @@ func _initialize() -> void:
 	_expect(at_h < 3.0, "...at a hospital (%.1f m)" % at_h)
 	var tgt: Object = main._interact_target()
 	_expect(tgt != car, "a wrecked car cannot be entered")
+	await _real_world_checks(main)
 	_finish()
+
+
+## Pose of a sidewalk in a loaded chunk: {"c": road centre, "n": normal towards the sidewalk, "w": road width}.
+func _find_sidewalk(loader: ChunkLoader) -> Dictionary:
+	for key: Vector2i in loader._loaded:
+		for r: Dictionary in loader._loaded[key]["roads"]:
+			var sp: Array = r.get("sp", [])
+			if sp.size() < 2 or float(sp[1]) - float(sp[0]) < 12.0 or int(r.get("l", 0)) == 0:
+				continue
+			var pts: Array = r["p"]
+			var target := (float(sp[0]) + float(sp[1])) * 0.5
+			var acc := 0.0
+			for i in pts.size() - 1:
+				var a := Vector2(pts[i][0], pts[i][1])
+				var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+				var l := a.distance_to(b)
+				if acc + l >= target and l > 0.5:
+					var d := (b - a) / l
+					return {"c": a + d * (target - acc), "n": Vector2(-d.y, d.x), "w": float(r["w"])}
+				acc += l
+	return {}
+
+
+func _real_world_checks(main: Node) -> void:
+	var meta: Dictionary = main._meta
+	_expect(not bool(meta.get("synthetic", true)), "the map is the real OSM extract, not the synthetic sample")
+	_expect("OpenStreetMap contributors" in String(meta.get("attribution", "")), "meta carries the OSM attribution")
+	_expect(int(meta["stats"].get("buildings", 0)) > 30000 and int(meta["stats"].get("graph_edges", 0)) > 5000,
+		"real city size (%d buildings, %d road pieces)" % [meta["stats"].get("buildings", 0), meta["stats"].get("graph_edges", 0)])
+	_expect("OpenStreetMap" in main._hud._attrib.text and "ODbL" in main._hud._attrib.text, "OSM / ODbL notice is on screen")
+	var wm := WorldMaterials.get_mat("asphalt")
+	_expect(wm.albedo_texture != null and WorldMaterials.get_mat("w0").albedo_texture != null, "road and facade textures are loaded")
+	var loader: ChunkLoader = main._loader
+	var hero: Player = main._player
+	main.set_physics_process(false)          # drive the player by hand below
+	hero.set_active(true)
+	main._state = 0
+	hero.velocity = Vector3.ZERO
+	hero.heal(100.0)
+
+	# trees: MultiMesh buffers decode to sane transforms inside the chunk
+	var checked := 0
+	for key: Vector2i in loader._loaded:
+		for child in (loader._loaded[key]["node"] as Node3D).get_children():
+			if child is MultiMeshInstance3D and checked == 0:
+				var mm: MultiMesh = (child as MultiMeshInstance3D).multimesh
+				var t := mm.get_instance_transform(0)
+				var half := loader.chunk_size * 0.5 + 1.0
+				var ok := absf(t.origin.x) < half and absf(t.origin.z) < half and t.basis.y.length() > 0.4 \
+					and t.basis.y.length() < 2.0 and absf(t.basis.y.x) < 0.01
+				_expect(ok, "tree transforms decode correctly (%d trees, scale %.2f)" % [mm.instance_count, t.basis.y.length()])
+				checked += 1
+	_expect(checked > 0, "chunks near the player contain trees")
+
+	# curb: walk from the road over the sloped curb onto a raised sidewalk
+	var sw := _find_sidewalk(loader)
+	_expect(not sw.is_empty(), "a sidewalk exists near the player")
+	if not sw.is_empty():
+		var c: Vector2 = sw["c"]
+		var n: Vector2 = sw["n"]
+		var w: float = sw["w"]
+		var start := c + n * (w * 0.5 - 1.0)
+		hero.global_position = Vector3(start.x, 0.4, start.y)
+		hero.cam_yaw = 0.0
+		await _frames(20)
+		hero.move_input = n * 0.5            # walking pace: 3.5 m/s
+		var top := 0.0
+		for i in 40:
+			await physics_frame
+			top = maxf(top, hero.global_position.y)
+		hero.move_input = Vector2.ZERO
+		await _frames(10)
+		var off := (Vector2(hero.global_position.x, hero.global_position.z) - c).dot(n)
+		_expect(off > w * 0.5 + 0.4 and hero.global_position.y > 0.25 and hero.global_position.y < 0.34,
+			"player climbs the curb onto the sidewalk (height %.2f m, %.1f m from the centre line, w/2 = %.1f)" % [hero.global_position.y, off, w * 0.5])
+		hero.move_input = -n * 0.5
+		for i in 70:
+			await physics_frame
+		hero.move_input = Vector2.ZERO
+		await _frames(10)
+		var back := (Vector2(hero.global_position.x, hero.global_position.z) - c).dot(n)
+		_expect(back < w * 0.5 and hero.global_position.y < 0.22, "...and steps back down onto the road (height %.2f m)" % hero.global_position.y)
+
+	# water: wading slows, staying in drowns
+	var lake := Vector2.ZERO
+	var found := false
+	for entry: Variant in WorldData.load_services().slice(0, 0):
+		pass
+	var best := 0.0
+	var dirp := DirAccess.get_files_at("res://data/world/chunks")
+	for f in dirp:
+		var d: Dictionary = WorldData.read_json("res://data/world/chunks/" + f) as Dictionary
+		for a: Dictionary in d.get("a", []):
+			if a["k"] == "water" and (a["p"] as Array).size() > 12:
+				var poly := PackedVector2Array()
+				for p: Array in a["p"]:
+					poly.append(Vector2(p[0], p[1]))
+				var area := absf(ChunkBuilder._signed_area(poly))
+				if area > best:
+					var idx := Geometry2D.triangulate_polygon(poly)
+					if idx.size() >= 3:
+						best = area
+						lake = (poly[idx[0]] + poly[idx[1]] + poly[idx[2]]) / 3.0
+						found = true
+		if best > 20000.0:
+			break
+	_expect(found, "the map has lakes / ponds (largest %.0f m2)" % best)
+	if found:
+		hero.global_position = Vector3(lake.x, 2.0, lake.y)
+		loader.ensure_loaded_at(hero.global_position)
+		await _frames(30)
+		_expect(loader.water_at(lake), "the lake is recognised as water")
+		var died := [false]
+		hero.died.connect(func() -> void: died[0] = true)
+		main._water_time = 0.0
+		var slowed := false
+		for i in 60 * 8:
+			main._check_water(1.0 / 60.0, hero)
+			slowed = slowed or hero.speed_scale < 1.0
+			if died[0]:
+				break
+		_expect(slowed, "wading slows the player down")
+		_expect(died[0], "staying in the water drowns the player")
+		await _frames(10)
+
+	# streaming: a long jump across the city loads the new surroundings from worker threads
+	var far := Vector3(-1734.0, 1.0, 5413.0)
+	hero.set_active(true)
+	main._state = 0
+	hero.global_position = far
+	var waited := 0
+	while not loader.has_ground(Vector3(far.x + 300.0, 0, far.z)) and waited < 900:
+		await physics_frame
+		waited += 1
+	_expect(loader.has_ground(far) and loader.has_ground(Vector3(far.x + 300.0, 0, far.z)),
+		"chunks around a far place stream in (%d frames)" % waited)
+	_expect(loader.street_at(far) != "" or loader.loaded_count() > 10, "real street names are found (%s)" % loader.street_at(far))
+
+	# quality presets and night windows
+	var q: Quality = main._quality
+	q.apply(0)
+	_expect(is_equal_approx(main.get_viewport().scaling_3d_scale, 0.75) and not WorldMaterials.per_pixel, "low quality: 75% render scale, per-vertex lighting")
+	q.apply(2)
+	_expect(main.get_viewport().msaa_3d == Viewport.MSAA_2X and WorldMaterials.per_pixel and main._sun.shadow_enabled, "high quality: MSAA, per-pixel lighting, sun shadows")
+	WorldMaterials.set_night(1.0)
+	_expect(WorldMaterials.get_mat("w0").emission_energy_multiplier > 1.0, "windows glow at night")
+	WorldMaterials.set_night(0.0)
+	main.set_physics_process(true)
 
 
 func _check_scripts(dir: String) -> void:

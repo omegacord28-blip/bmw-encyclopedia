@@ -5,25 +5,30 @@ extends PanelContainer
 
 const TEXT := """[center][b]Philly Sandbox[/b][/center]
 
-Дані карти: © OpenStreetMap contributors.
-Ліцензія Open Database License (ODbL).
+[b]Дані карти:[/b] © учасники OpenStreetMap (OpenStreetMap contributors).
+Дані доступні за ліцензією Open Database License (ODbL) 1.0:
 https://www.openstreetmap.org/copyright
+Вулиці, будинки, парки, ліси, водойми, струмки, парковки, світлофори та місця
+(АЗС, аптеки, лікарні, СТО) узято з OSM для району Північно-Східної
+Філадельфії (приблизно ZIP 19115, 19116, Саутгемптон). Дані змінено:
+перетворено на ігрові ділянки, висоти будинків оцінено за тегами.
+Дерева й ліхтарі додано правилами (без прив'язки до OSM), де в карті їх немає.
 
-Рушій Godot Engine (ліцензія MIT).
-https://godotengine.org/license
+Рушій Godot Engine (ліцензія MIT): https://godotengine.org/license
+Текстури створено програмно (tools/make_textures.py).
 
 Незалежний проєкт, не пов'язаний з жодною комерційною грою."""
 
 
 func _init() -> void:
 	visible = false
-	custom_minimum_size = Vector2(760, 380)
+	custom_minimum_size = Vector2(820, 470)
 	var box := VBoxContainer.new()
 	add_child(box)
 	var label := RichTextLabel.new()
 	label.bbcode_enabled = true
 	label.fit_content = true
-	label.custom_minimum_size = Vector2(720, 280)
+	label.custom_minimum_size = Vector2(780, 370)
 	label.text = TEXT
 	box.add_child(label)
 	var close := Button.new()

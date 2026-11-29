@@ -1,16 +1,24 @@
 class_name ChunkLoader
 extends Node3D
-## Streams chunks in/out around `target`. One chunk is built per frame to keep
-## frame times flat. TODO (perf): move JSON parsing + array building to a
-## WorkerThreadPool task and only create the MeshInstance3D on the main thread.
+## Streams chunks in/out around `target`. Reading + parsing the JSON and building all vertex arrays
+## runs on WorkerThreadPool threads (ChunkBuilder.prepare); the main thread only turns finished
+## arrays into nodes (ChunkBuilder.assemble), at most MAX_ASSEMBLE_MS per frame, so walking or
+## driving across the 12 x 20 km map does not stutter.
+
+const MAX_JOBS := 3                # chunks being prepared at the same time
+const MAX_ASSEMBLE_MS := 4.0       # main-thread budget per frame for creating chunk nodes
 
 var target: Node3D
 var chunk_size := 250.0
 var load_radius := 3.0      # in chunks
 var unload_radius := 4.5
 
-var _available := {}        # Vector2i -> true
-var _loaded := {}           # Vector2i -> {"node": Node3D, "roads": Array}
+var _available := {}        # Vector2i -> true (a chunk file exists)
+var _bounds := Rect2i()     # chunks inside the map's bounding box are ground even without a file
+var _loaded := {}           # Vector2i -> {"node": Node3D, "roads": Array, "water": Array}
+var _jobs := {}             # Vector2i -> WorkerThreadPool task id
+var _done := {}             # Vector2i -> prepared dictionary (filled by workers)
+var _mutex := Mutex.new()
 var _queue: Array[Vector2i] = []
 var _timer := 0.0
 
@@ -20,7 +28,16 @@ func setup(meta: Dictionary, target_node: Node3D) -> void:
 	chunk_size = float(meta.get("chunk_size", 250.0))
 	for c: Array in meta.get("chunks", []):
 		_available[Vector2i(int(c[0]), int(c[1]))] = true
+	var b: Array = meta.get("bounds", [])
+	if b.size() == 4:
+		_bounds = Rect2i(int(b[0]), int(b[1]), int(b[2]) - int(b[0]) + 1, int(b[3]) - int(b[1]) + 1)
 	_timer = 0.0
+
+
+func _exit_tree() -> void:
+	for id: int in _jobs.values():
+		WorkerThreadPool.wait_for_task_completion(id)
+	_jobs.clear()
 
 
 func loaded_count() -> int:
@@ -28,11 +45,20 @@ func loaded_count() -> int:
 
 
 func pending_count() -> int:
-	return _queue.size()
+	return _queue.size() + _jobs.size()
+
+
+## True when this chunk is part of the map (has data or lies inside its bounding box).
+func in_world(key: Vector2i) -> bool:
+	return _available.has(key) or _bounds.has_point(key)
 
 
 func chunk_of(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / chunk_size), floori(p.z / chunk_size))
+
+
+func _center_of(key: Vector2i) -> Vector3:
+	return Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)
 
 
 func _process(delta: float) -> void:
@@ -42,23 +68,90 @@ func _process(delta: float) -> void:
 	if _timer <= 0.0:
 		_timer = 0.25
 		_refresh()
-	while not _queue.is_empty():
+	# start new jobs
+	while _jobs.size() < MAX_JOBS and not _queue.is_empty():
 		var key: Vector2i = _queue.pop_front()
-		if not _loaded.has(key) and _available.has(key):
-			_load(key)
+		if not _loaded.has(key) and not _jobs.has(key) and in_world(key):
+			_jobs[key] = WorkerThreadPool.add_task(_prepare_job.bind(key))
+	# turn finished jobs into nodes within the frame budget
+	var t0 := Time.get_ticks_usec()
+	for key: Vector2i in _jobs.keys():
+		if not WorkerThreadPool.is_task_completed(_jobs[key]):
+			continue
+		WorkerThreadPool.wait_for_task_completion(_jobs[key])
+		_jobs.erase(key)
+		_mutex.lock()
+		var prep: Variant = _done.get(key)
+		_done.erase(key)
+		_mutex.unlock()
+		if prep != null and not _loaded.has(key) and _wanted(key):
+			_install(key, prep)
+		if (Time.get_ticks_usec() - t0) / 1000.0 > MAX_ASSEMBLE_MS:
 			break
 
 
-## Builds the chunk under `pos` right now (so physics bodies never fall through).
+## Runs on a worker thread: no scene tree, no rendering or physics server access.
+func _prepare_job(key: Vector2i) -> void:
+	var data := _chunk_data(key)
+	var prep := ChunkBuilder.prepare(data, _center_of(key), chunk_size)
+	_mutex.lock()
+	_done[key] = prep
+	_mutex.unlock()
+
+
+## The chunk's JSON; an unmapped chunk inside the bounding box is plain ground.
+func _chunk_data(key: Vector2i) -> Dictionary:
+	var data := WorldData.load_chunk(key.x, key.y) if _available.has(key) else {}
+	if data.is_empty():
+		data = {"cx": key.x, "cz": key.y}
+	return data
+
+
+func _wanted(key: Vector2i) -> bool:
+	return target == null or Vector2(key - chunk_of(target.global_position)).length() <= unload_radius
+
+
+func _install(key: Vector2i, prep: Dictionary) -> void:
+	var node := ChunkBuilder.assemble(prep, _center_of(key))
+	add_child(node)
+	var water: Array = []
+	for poly: PackedVector2Array in prep["water"]:
+		var r := Rect2(poly[0], Vector2.ZERO)
+		for p in poly:
+			r = r.expand(p)
+		water.append({"poly": poly, "rect": r})
+	_loaded[key] = {"node": node, "roads": prep["roads"], "water": water}
+
+
 ## True when the ground under `pos` has collision (its chunk is built).
 func has_ground(pos: Vector3) -> bool:
 	return _loaded.has(chunk_of(pos))
 
 
+## Builds the chunk under `pos` right now (so physics bodies never fall through).
 func ensure_loaded_at(pos: Vector3) -> void:
 	var key := chunk_of(pos)
-	if _available.has(key) and not _loaded.has(key):
-		_load(key)
+	if not in_world(key) or _loaded.has(key):
+		return
+	if _jobs.has(key):
+		WorkerThreadPool.wait_for_task_completion(_jobs[key])
+		_jobs.erase(key)
+		_mutex.lock()
+		var prep: Variant = _done.get(key)
+		_done.erase(key)
+		_mutex.unlock()
+		if prep != null:
+			_install(key, prep)
+		return
+	_install(key, ChunkBuilder.prepare(_chunk_data(key), _center_of(key), chunk_size))
+
+
+## Loads everything around the target immediately (used once at start so the first frame has a city).
+func load_around_now(chunks: int) -> void:
+	var pc := chunk_of(target.global_position)
+	for dx in range(-chunks, chunks + 1):
+		for dz in range(-chunks, chunks + 1):
+			ensure_loaded_at(Vector3((pc.x + dx + 0.5) * chunk_size, 0.0, (pc.y + dz + 0.5) * chunk_size))
 
 
 func _refresh() -> void:
@@ -71,7 +164,7 @@ func _refresh() -> void:
 			if Vector2(dx, dz).length() > load_radius:
 				continue
 			var key := pc + Vector2i(dx, dz)
-			if _available.has(key) and not _loaded.has(key):
+			if in_world(key) and not _loaded.has(key) and not _jobs.has(key):
 				want.append(key)
 	want.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return Vector2(a - pc).length_squared() < Vector2(b - pc).length_squared())
@@ -83,14 +176,29 @@ func _refresh() -> void:
 			_loaded.erase(key)
 
 
-func _load(key: Vector2i) -> void:
-	var data := WorldData.load_chunk(key.x, key.y)
-	if data.is_empty():
-		return
-	var center := Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)
-	var node := ChunkBuilder.build(data, center, chunk_size)
-	add_child(node)
-	_loaded[key] = {"node": node, "roads": data.get("r", [])}
+## Re-applies quality settings that live on already built chunks.
+func apply_quality(shadows: bool, tree_range: float) -> void:
+	for entry: Dictionary in _loaded.values():
+		for child in (entry["node"] as Node3D).get_children():
+			if child is MeshInstance3D and child.name == "BuildingsHi":
+				(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
+					else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			elif child is MultiMeshInstance3D:
+				var mmi := child as MultiMeshInstance3D
+				mmi.visibility_range_end = tree_range
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
+					else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## True when `p` (world xz) is inside a mapped lake / river polygon of a loaded chunk.
+func water_at(p: Vector2) -> bool:
+	var entry: Variant = _loaded.get(Vector2i(floori(p.x / chunk_size), floori(p.y / chunk_size)))
+	if entry == null:
+		return false
+	for w: Dictionary in entry["water"]:
+		if (w["rect"] as Rect2).has_point(p) and Geometry2D.is_point_in_polygon(p, w["poly"]):
+			return true
+	return false
 
 
 ## Name of the nearest named drivable road within ~20 m of `pos` ("" if none).

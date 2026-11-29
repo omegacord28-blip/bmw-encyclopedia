@@ -24,6 +24,11 @@ var _peds: PedestrianManager
 var _mission: MissionManager
 var _police: PoliceManager
 var _services: ServiceManager
+var _quality: Quality
+var _water_time := 0.0
+var _drowning := false
+var _safe_pos := Vector3.ZERO       # last place with ground under it
+var _safe_timer := 0.0
 var _last_place := -1
 var _hit_cd := 0.0
 var _daynight: DayNight
@@ -55,6 +60,9 @@ func _ready() -> void:
 	_cam = ChaseCamera.new()
 	add_child(_cam)
 	_cam.current = true
+	_hud.set_notice("Завантаження карти…")
+	await get_tree().process_frame      # let the loading notice reach the screen first
+	await get_tree().process_frame
 
 	_meta = WorldData.load_meta()
 	if _meta.is_empty():
@@ -122,8 +130,17 @@ func _ready() -> void:
 	_hud.minimap.setup(WorldData.load_streets())
 	_hud.time_pressed.connect(func() -> void: _daynight.advance(3.0))
 	_hud.set_destination.connect(set_navigation_destination)
+	_quality = Quality.new()
+	_quality.name = "Quality"
+	add_child(_quality)
+	_quality.setup(_loader, _traffic, _peds, _sun)
+	_quality.changed.connect(func(_lv: int, automatic: bool) -> void:
+		_hud.toast(_quality.label() + (" — кадрів замало, знижено" if automatic else ""), 3.0))
+	_hud.quality_pressed.connect(_quality.cycle)
 	_find_spawn()
 	_reset_actors()
+	_loader.load_around_now(1)          # the first frame already shows the surroundings
+	_hud.set_notice("")
 	_hud.interact_pressed.connect(_on_interact)
 	_hud.camera_pressed.connect(_cam.cycle_mode)
 
@@ -309,6 +326,48 @@ func _on_busted() -> void:
 	_hud.toast("Штраф: $%d" % taken, 3.5)
 
 
+## Lakes and rivers: wading slows you down and you drown after 6 s; a car that drives in stalls, and
+## after ~2 s the driver is thrown out and the car is written off.
+func _check_water(delta: float, a: Node3D) -> void:
+	var wet := _loader.water_at(Vector2(a.global_position.x, a.global_position.z))
+	if not wet:
+		if _water_time > 0.0:
+			_player.speed_scale = 1.0
+		_water_time = 0.0
+		return
+	_water_time += delta
+	if _state == State.IN_CAR:
+		_car.flooded = true
+		if _water_time > 2.0:
+			_car.sink()
+			_on_interact()                # climb out (a wrecked car may be left at any speed)
+			_hud.toast("Машина потонула!", 3.0)
+			_water_time = 0.0
+		return
+	_player.speed_scale = 0.5
+	if _water_time > 0.5 and _water_time - delta <= 0.5:
+		_hud.toast("Ви у воді — вибирайтеся на берег!", 3.0)
+	if _water_time > 6.0 and _player.health > 0.0:
+		_drowning = true
+		_player.hurt(Player.MAX_HEALTH * 2.0)
+
+
+## Past the edge of the mapped area there is no ground: put the player back where there was some.
+func _fell_off_map() -> void:
+	_hud.toast("Межа карти — повертаємо назад", 2.5)
+	var p := _safe_pos if _safe_pos != Vector3.ZERO else _spawn_car.origin
+	var from_car := _state == State.IN_CAR
+	_loader.ensure_loaded_at(p)
+	if from_car:
+		_car.global_transform = Transform3D(Basis(Vector3.UP, _car.heading() + PI), p + Vector3(0, 1.0, 0))
+		_car.linear_velocity = Vector3.ZERO
+		_car.angular_velocity = Vector3.ZERO
+		_car.reset_motion()
+	else:
+		_player.global_position = p + Vector3(0, 0.4, 0)
+		_player.velocity = Vector3.ZERO
+
+
 ## Driver injuries from hard knocks.
 func _on_car_impact(dv: float, car: Car) -> void:
 	if car == _car and _state == State.IN_CAR and dv > 9.0:
@@ -430,6 +489,10 @@ func _on_wasted() -> void:
 	if _state == State.IN_CAR:
 		where = Vector2(_car.global_position.x, _car.global_position.z)
 		_car.driven = false
+	var drowned := _drowning
+	_drowning = false
+	_water_time = 0.0
+	_player.speed_scale = 1.0
 	var bill := _mission.charge(100) if _mission != null else 0
 	if _mission != null:
 		_mission.fail_active("Ви загинули — місію провалено")
@@ -449,7 +512,7 @@ func _on_wasted() -> void:
 		_loader.ensure_loaded_at(_player.global_position)
 		_cam.set_context(true)
 	_last_place = -2      # don't charge for the hospital you wake up in
-	_hud.big_message("ВИ ЗАГИНУЛИ", Color(0.85, 0.1, 0.1), 3.0)
+	_hud.big_message("ВИ ВТОПИЛИСЯ" if drowned else "ВИ ЗАГИНУЛИ", Color(0.85, 0.1, 0.1), 3.0)
 	_hud.toast("Рахунок з лікарні: $%d" % bill, 3.5)
 
 
@@ -531,24 +594,29 @@ func _physics_process(delta: float) -> void:
 	if _services != null:
 		_services.reference = a
 		_check_services(Vector2(a.global_position.x, a.global_position.z))
+	_check_water(delta, a)
 	_hit_cd -= delta
 	if _state == State.ON_FOOT and _traffic != null:
 		_check_run_over()
+	_safe_timer -= delta
+	if _safe_timer <= 0.0 and a.global_position.y > -0.5 and _loader.has_ground(a.global_position):
+		_safe_timer = 1.0
+		_safe_pos = a.global_position
 	if _state == State.ON_FOOT:
 		_player.move_input = move
 		_player.cam_yaw = _cam.yaw
 		_cam.look_input = _hud.get_look()
 		_cam.follow(delta, _player.global_position, _cam.yaw)
-		if _player.global_position.y < -30.0:
-			_reset_actors()
+		if _player.global_position.y < -8.0:
+			_fell_off_map()
 	else:
 		_car.steer_in = move.x
 		_car.throttle = _hud.get_throttle()
 		_car.brake_in = _hud.get_brake()
 		_cam.look_input = Vector2.ZERO
 		_cam.follow(delta, _car.global_position, _car.heading())
-		if _car.global_position.y < -30.0:
-			_reset_actors()
+		if _car.global_position.y < -8.0:
+			_fell_off_map()
 
 		if _navigator != null:
 			var dist := _last_car_pos.distance_to(_car.global_position)

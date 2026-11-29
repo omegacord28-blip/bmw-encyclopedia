@@ -142,9 +142,7 @@ func _physics_process(delta: float) -> void:
 	_field_timer -= delta
 	if _field_timer <= 0.0:
 		_field_timer = 1.0
-		var n := graph.nearest_node(tp)
-		field = graph.dijkstra(n, true, FIELD_CUTOFF)
-		target_edge = _edge_near(n, tp)
+		_update_field(tp)
 
 	_spawn_timer -= delta
 	if active_cops() < COPS_FOR[stars] and _spawn_timer <= 0.0:
@@ -181,19 +179,38 @@ func _physics_process(delta: float) -> void:
 		busted.emit()
 
 
-## Of the roads meeting at node `n`, the one closest to `p`.
-func _edge_near(n: int, p: Vector2) -> int:
+## The road the target is on is the nearest road *segment* (not the nearest junction, which can be on a
+## parallel street behind a block). The distance field is measured from both ends of that road.
+func _update_field(tp: Vector2) -> void:
 	var best := -1
-	var best_d := INF
-	for ei in (graph.nodes[n] as RoadGraph.GNode).edges:
-		var pts := graph.edges[ei].pts
-		for i in pts.size() - 1:
-			var q := Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1])
-			var d := q.distance_to(p)
+	var best_d := 70.0
+	var best_s := 0.0
+	for ei in graph.edges_near(tp, 70.0):
+		var e := graph.edges[ei]
+		for i in e.pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(tp, e.pts[i], e.pts[i + 1])
+			var d := q.distance_to(tp)
 			if d < best_d:
 				best_d = d
 				best = ei
-	return best
+				best_s = e.cum[i] + q.distance_to(e.pts[i])
+	if best < 0:
+		var n := graph.nearest_node(tp)
+		field = graph.dijkstra(n, true, FIELD_CUTOFF)
+		target_edge = -1
+		return
+	var e := graph.edges[best]
+	var da := graph.dijkstra(e.a, true, FIELD_CUTOFF)
+	var db := graph.dijkstra(e.b, true, FIELD_CUTOFF)
+	var merged := {}
+	for id: int in da:
+		merged[id] = float(da[id]) + best_s
+	for id: int in db:
+		var v := float(db[id]) + (e.length - best_s)
+		if not merged.has(id) or v < merged[id]:
+			merged[id] = v
+	field = merged
+	target_edge = best
 
 
 func active_cops() -> int:
@@ -234,8 +251,11 @@ func _dispatch(tp: Vector2) -> void:
 	if traffic != null:
 		for n in traffic.npcs:
 			occupied.append(n.pos2())
+	var near := graph.edges_near(tp, SPAWN_MAX)
+	if near.is_empty():
+		return
 	for attempt in 40:
-		var ei := _rng.randi() % graph.edges.size()
+		var ei := near[_rng.randi() % near.size()]
 		var e := graph.edges[ei]
 		if e.length < 20.0:
 			continue

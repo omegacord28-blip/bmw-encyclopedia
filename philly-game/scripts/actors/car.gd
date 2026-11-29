@@ -35,6 +35,7 @@ var light_bar: Node3D
 var health := MAX_HEALTH
 var burning := false
 var wrecked := false
+var flooded := false        # engine drowned in water
 
 var _burn_t := 0.0
 var _skip_dv := 2
@@ -175,10 +176,21 @@ func take_damage(amount: float) -> void:
 		caught_fire.emit()
 
 
+## Driven into deep water: dead engine, written off without a fire.
+func sink() -> void:
+	flooded = true
+	wrecked = true
+	health = 0.0
+	driven = false
+	set_headlights(false)
+	_update_fx()
+
+
 func repair() -> void:
 	health = MAX_HEALTH
 	burning = false
 	wrecked = false
+	flooded = false
 	_skip_dv = 2
 	for part in _parts:
 		part.material_override = null
@@ -263,7 +275,7 @@ func _physics_process(delta: float) -> void:
 		if _burn_t <= 0.0:
 			_explode()
 	var hp := 0.45 + 0.55 * clampf(health / (MAX_HEALTH * 0.45), 0.0, 1.0)
-	if driven and not burning and not wrecked:
+	if driven and not burning and not wrecked and not flooded:
 		var grip := lerpf(1.0, 0.35, clampf(absf(fwd) / 25.0, 0.0, 1.0))
 		steer_target = -steer_in * MAX_STEER * grip   # +steering turns left in Godot
 		if brake_in > 0.05:

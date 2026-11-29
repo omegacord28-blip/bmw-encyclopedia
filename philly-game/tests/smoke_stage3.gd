@@ -14,6 +14,8 @@ func check(cond: bool, msg: String) -> void:
 func _init() -> void:
 	var main: Node = load("res://scenes/Main.tscn").instantiate()
 	root.add_child(main)
+	while main.get("_mission") == null:      # Main shows a loading notice for two frames first
+		await process_frame
 	for i in 5:
 		await physics_frame
 	var lights: TrafficLights = main._lights
