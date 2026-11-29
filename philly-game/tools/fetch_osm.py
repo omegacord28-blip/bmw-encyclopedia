@@ -57,7 +57,7 @@ def build_query(bbox, timeout, fmt="json"):
   nwr["shop"]{b};
   way["railway"~"^(rail|light_rail|tram|subway|narrow_gauge)$"]{b};
 );
-out geom;
+out geom qt;
 """
 
 
