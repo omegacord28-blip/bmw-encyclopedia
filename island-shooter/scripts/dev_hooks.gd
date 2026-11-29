@@ -18,6 +18,21 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_JTEST") != "":
+		var pj: PatrolJeep = m.get_node("PatrolJeep")
+		if _f == 2 and OS.get_environment("ISLAND_ENGAGE") != "":
+			_hold = pj.global_position + Vector3(25, 3, 25)
+			_hold.y = (m.world as IslandWorld).get_height(_hold.x, _hold.z) + 1.0
+		elif _f == 2:
+			print("JTEST route points=", pj.route.size(), " start=", pj.global_position.snapped(Vector3.ONE))
+			player.global_position = Vector3(300, 60, 0)
+			_hold = player.global_position
+		player.global_position = _hold
+		if _f % 180 == 0:
+			print("JTEST t=", _f / 60, "s hp=", player.health, " alerted=", pj.alerted, " see=", pj._can_see, " pos=", pj.global_position.snapped(Vector3.ONE), " v=", snappedf(pj.linear_velocity.length(), 0.1), " wp=", pj._i, " up=", snappedf(pj.global_transform.basis.y.y, 0.01), " road_d=", snappedf((m.world as IslandWorld).road_dist_at(pj.global_position.x, pj.global_position.z), 0.1))
+		if _f == 3600:
+			get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_PTEST") != "":
 		var boat: Boat = m.boats[0]
 		if _f == 5:

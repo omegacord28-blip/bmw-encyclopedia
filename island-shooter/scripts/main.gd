@@ -76,7 +76,7 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)
@@ -134,6 +134,12 @@ func _spawn_vehicles() -> void:
 	j2.global_position = Vector3(ca.x, world.get_height(ca.x, ca.z) + 1.0, ca.z)
 	j2.rotation.y = 2.0
 	jeeps = [j1, j2]
+	if not world.patrol_route.is_empty():
+		var pj := PatrolJeep.new()
+		pj.name = "PatrolJeep"
+		add_child(pj)
+		var start: Vector3 = world.patrol_route[world.patrol_route.size() / 3]
+		pj.global_position = start + Vector3(0, 1.2, 0)
 
 func _spawn_training_range() -> void:
 	var base := world.landing_spawn()

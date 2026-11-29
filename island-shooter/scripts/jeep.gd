@@ -16,6 +16,9 @@ var _cd: float = 0.0
 var _flip_t: float = 0.0
 var _body_meshes: Array[MeshInstance3D] = []
 var _w: IslandWorld
+var ai: bool = false
+var ai_input := Vector2.ZERO
+var body_color := Color(0.30, 0.36, 0.20)
 var _lights: Array[SpotLight3D] = []
 
 func _ready() -> void:
@@ -96,7 +99,7 @@ func _box(pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
 	return m
 
 func _build_visual() -> void:
-	var olive := Color(0.30, 0.36, 0.20)
+	var olive := body_color
 	var dark := Color(0.12, 0.13, 0.12)
 	_box(Vector3(0, 0.75, 0.0), Vector3(1.8, 0.45, 3.5), olive)
 	_box(Vector3(0, 0.98, -1.35), Vector3(1.7, 0.2, 0.9), olive)
@@ -124,6 +127,11 @@ func _build_visual() -> void:
 	_muzzle.position = Vector3(0, 0, -1.35)
 	_gun_barrel.add_child(_muzzle)
 
+func aim_gun_at(target: Vector3, delta: float) -> void:
+	var local := global_transform.affine_inverse() * target - _gun_pivot.position
+	_gun_pivot.rotation.y = lerp_angle(_gun_pivot.rotation.y, atan2(-local.x, -local.z), 1.0 - exp(-10.0 * delta))
+	_gun_barrel.rotation.x = lerp_angle(_gun_barrel.rotation.x, atan2(local.y, Vector2(local.x, local.z).length()), 1.0 - exp(-10.0 * delta))
+
 func has_gun() -> bool:
 	return true
 
@@ -149,8 +157,9 @@ func _physics_process(delta: float) -> void:
 		l.visible = night and (seat.driver != null)
 	var speed := linear_velocity.length()
 	var in_water := global_position.y < _w.water_level_at(global_position.x, global_position.z) - 0.55
-	if seat.driver and not in_water:
-		var thr := Ctl.move.y
+	var iv: Vector2 = ai_input if ai else Ctl.move
+	if (seat.driver or ai) and not in_water:
+		var thr := iv.y
 		var fwd_speed := linear_velocity.dot(-global_transform.basis.z)  # model faces -Z
 		if thr > 0.05 and speed < MAX_SPEED:
 			engine_force = -thr * 5200.0
@@ -168,7 +177,7 @@ func _physics_process(delta: float) -> void:
 			engine_force = 0.0
 			brake = 5.0
 		var max_steer := lerpf(0.6, 0.2, clampf(speed / 20.0, 0.0, 1.0))
-		steering = lerpf(steering, -Ctl.move.x * max_steer, 1.0 - exp(-7.0 * delta))
+		steering = lerpf(steering, -iv.x * max_steer, 1.0 - exp(-7.0 * delta))
 	else:
 		engine_force = 0.0
 		brake = 14.0 if seat.driver == null else 4.0
@@ -200,7 +209,7 @@ func _physics_process(delta: float) -> void:
 			_cd = GUN_RATE
 			_fire(aim)
 		Sfx.engine("jeep", speed / MAX_SPEED, Ctl.move.y)
-	else:
+	elif not ai:
 		Sfx.engine("jeep", -1.0, 0.0)
 
 func _fire(aim: Vector3) -> void:

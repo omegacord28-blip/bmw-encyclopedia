@@ -34,6 +34,9 @@ var _underwater: bool = false
 var _shapes: Array = []            # keeps collision shapes alive
 var _veg_root := Node3D.new()
 var _veg_bodies: Array[RID] = []
+var road_d := PackedFloat32Array()      # distance to the nearest road centre per height-grid vertex
+var roads: Array = []                   # Array of PackedVector2Array (smoothed centre lines)
+var patrol_route: Array[Vector3] = []   # loop used by the enemy patrol jeep
 
 func _init() -> void:
 	sites = {
@@ -59,6 +62,7 @@ func _ready() -> void:
 	noise_r.frequency = 0.008
 	var t0 := Time.get_ticks_msec()
 	_compute_heights()
+	_build_roads()
 	var t1 := Time.get_ticks_msec()
 	_build_environment()
 	_build_terrain()
@@ -144,6 +148,106 @@ func boat_spawn() -> Vector3:
 	var r := coast_radius(PI / 2.0)
 	return Vector3(-9.0, 0.0, r + 10.0)
 
+# ------------------------------------------------------------------ roads
+func road_dist_at(x: float, z: float) -> float:
+	if road_d.is_empty():
+		return 999.0
+	var i := clampi(int(round((x + HALF) / STEP)), 0, N - 1)
+	var j := clampi(int(round((z + HALF) / STEP)), 0, N - 1)
+	return road_d[j * N + i]
+
+func _catmull(pts: Array, per_seg: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in pts.size() - 1:
+		var p0: Vector2 = pts[maxi(i - 1, 0)]
+		var p1: Vector2 = pts[i]
+		var p2: Vector2 = pts[i + 1]
+		var p3: Vector2 = pts[mini(i + 2, pts.size() - 1)]
+		for k in per_seg:
+			var t := float(k) / per_seg
+			var t2 := t * t
+			var t3 := t2 * t
+			out.append(0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3))
+	out.append(pts[pts.size() - 1])
+	return out
+
+func _build_roads() -> void:
+	var land := Vector2(0.0, coast_radius(PI / 2.0) - 30.0)
+	var ca := Vector2(0.0, 252.0)
+	var cb := Vector2(90.0, 60.0)
+	var cc := Vector2(-38.0, -92.0)
+	var gate := Vector2(120.0, -184.0)
+	var vil_e := Vector2(-138.0, 176.0)
+	var vil_s := Vector2(-150.0, 136.0)
+	var r1 := [land, Vector2(-6.0, 330.0), ca, Vector2(-60.0, 222.0), Vector2(-105.0, 196.0), vil_e]
+	var r2 := [ca, Vector2(22.0, 172.0), Vector2(58.0, 112.0), cb, Vector2(98.0, -20.0), Vector2(112.0, -110.0), gate]
+	var r3 := [vil_s, Vector2(-122.0, 62.0), Vector2(-92.0, -18.0), cc, Vector2(8.0, -148.0), Vector2(78.0, -176.0), gate]
+	roads = [_catmull(r1, 6), _catmull(r2, 6), _catmull(r3, 6)]
+	road_d.resize(N * N)
+	road_d.fill(999.0)
+	var road_h := PackedFloat32Array()
+	road_h.resize(N * N)
+	for line in roads:
+		var pl: PackedVector2Array = line
+		# dense samples along the road with their terrain height
+		var pts := PackedVector2Array()
+		var hs := PackedFloat32Array()
+		for si in pl.size() - 1:
+			var a: Vector2 = pl[si]
+			var b: Vector2 = pl[si + 1]
+			var steps := maxi(1, int(a.distance_to(b) / 2.0))
+			for k in steps:
+				var p := a.lerp(b, float(k) / steps)
+				pts.append(p)
+				hs.append(maxf(get_height(p.x, p.y), 0.8))
+		# smooth the profile along the road (about +-24 m) so there are no sudden drops
+		for _pass in 4:
+			var sm := hs.duplicate()
+			for k in hs.size():
+				var acc := 0.0
+				var cnt := 0
+				for o in range(-6, 7):
+					var q := clampi(k + o, 0, hs.size() - 1)
+					acc += hs[q]
+					cnt += 1
+				sm[k] = acc / cnt
+			hs = sm
+		for k in pts.size():
+			var p: Vector2 = pts[k]
+			var hc: float = hs[k]
+			var ci := int(round((p.x + HALF) / STEP))
+			var cj := int(round((p.y + HALF) / STEP))
+			for dj in range(-3, 4):
+				for di in range(-3, 4):
+					var i := ci + di
+					var j := cj + dj
+					if i < 0 or j < 0 or i >= N or j >= N:
+						continue
+					var d := Vector2(-HALF + i * STEP, -HALF + j * STEP).distance_to(p)
+					if d < road_d[j * N + i]:
+						road_d[j * N + i] = d
+						road_h[j * N + i] = hc
+	# flatten the road bed across its width (keeps the natural slope along it)
+	for idx in N * N:
+		var d := road_d[idx]
+		if d < 9.0:
+			heights[idx] = lerpf(heights[idx], road_h[idx], 1.0 - smoothstep(3.5, 9.0, d))
+	# patrol loop: village -> camp C -> base gate -> camp B -> camp A -> village
+	var loop := PackedVector2Array()
+	loop.append_array(roads[2])
+	var rev2: PackedVector2Array = roads[1].duplicate()
+	rev2.reverse()
+	loop.append_array(rev2)
+	var r1p: PackedVector2Array = roads[0]
+	for i in range(12, r1p.size()):
+		loop.append(r1p[i])
+	patrol_route.clear()
+	var last := Vector2(1e9, 1e9)
+	for p in loop:
+		if p.distance_to(last) > 12.0:
+			patrol_route.append(Vector3(p.x, get_height(p.x, p.y), p.y))
+			last = p
+
 # ------------------------------------------------------------------ terrain
 func _terrain_color(h: float, nrm: Vector3, x: float, z: float) -> Color:
 	var n := noise_v.get_noise_2d(x * 3.0, z * 3.0) * 0.5 + 0.5
@@ -160,6 +264,9 @@ func _terrain_color(h: float, nrm: Vector3, x: float, z: float) -> Color:
 	c = c.lerp(dark, smoothstep(10.0, 28.0, h) * 0.8)
 	if h > 38.0:
 		c = c.lerp(Color(0.5, 0.47, 0.42), smoothstep(38.0, 52.0, h))
+	var rd := road_dist_at(x, z)
+	if rd < 5.0:
+		c = c.lerp(Color(0.56, 0.44, 0.29).lerp(Color(0.62, 0.5, 0.33), n), 1.0 - smoothstep(2.6, 5.0, rd))
 	return c
 
 func _build_terrain() -> void:
@@ -406,6 +513,8 @@ func _build_minimap() -> void:
 				c = Color(0.20, 0.50, 0.18).lerp(Color(0.10, 0.28, 0.10), clampf(h / 30.0, 0.0, 1.0))
 				if h > 40.0:
 					c = Color(0.5, 0.47, 0.42)
+			if h >= 0.5 and road_dist_at(x, z) < 3.5:
+				c = Color(0.62, 0.48, 0.30)
 			if h >= 0.0:
 				var slope := (get_height(x + cell, z) - h) * 0.12
 				c = c * clampf(0.85 - slope, 0.55, 1.25)
@@ -460,6 +569,8 @@ func _build_vegetation() -> void:
 					ok = nrm.y > 0.75 and t > 30.0 and h < 36.0 and not _in_site(x, z, 0.9)
 				"rock":
 					ok = h > -0.5 and (nrm.y < 0.85 or h > 30.0 or rng.randf() < 0.15) and not _in_site(x, z, 0.9)
+			if ok and road_dist_at(x, z) < (4.5 if kind == "bush" or kind == "fern" else 7.0):
+				ok = false
 			if not ok:
 				continue
 			got += 1
