@@ -125,6 +125,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         renderer.chase.snapTo(p)
     }
     var debugCamAnimal: Animal? = null
+    var debugCloseAngle = Float.NaN
     var debugCamDist = 6f
     fun debugAnimalShot(i: Int, dist: Float) {
         debugCamAnimal = race?.fauna?.animals?.getOrNull(i); debugCamDist = dist
@@ -597,6 +598,11 @@ class SnowGame : ApplicationListener, RaceEvents {
             renderer.chase.pos.set(p.x + cos(menuAngle) * rad, p.y + 5f, p.z + sin(menuAngle) * rad)
             renderer.chase.look.set(p.x, p.y + 1.2f, p.z)
             renderer.chase.fov = 55f
+        } else if (!debugCloseAngle.isNaN()) {
+            val a = p.heading + debugCloseAngle
+            renderer.chase.pos.set(p.x + cos(a) * 4.2f, p.y + 1.5f, p.z + sin(a) * 4.2f)
+            renderer.chase.look.set(p.x, p.y + 0.8f, p.z)
+            renderer.chase.fov = 50f
         } else if (debugCamAnimal != null) {
             val a = debugCamAnimal!!
             val c = cos(a.heading + 0.9f); val sn = sin(a.heading + 0.9f)

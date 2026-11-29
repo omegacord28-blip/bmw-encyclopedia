@@ -104,6 +104,8 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     var comboMult = 1
     var comboTimer = 0f
     var lastTrickName = ""
+    var compress = 0f      // suspension squat (visual), set by landings
+    var standVis = 0f      // rider standing up in the air (visual)
 
     // ---- race bookkeeping ----
     var lapCount = -1
@@ -160,6 +162,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         if (onGround) {
             surface = track.surfaceAt(pos.s, pos.d)
             if (comboTimer > 0f) { comboTimer -= dt; if (comboTimer <= 0f) comboMult = 1 }
+            compress = approach(compress, 0f, 1.1f * dt)
             powder += ((if (surface == Surface.DEEP) 1f else 0f) - powder) * min(1f, 6f * dt)
             var grip = 4.5f; var accelK = 1f; var brakeK = 1f; var steerK = 1f; var vmaxK = 1f; var dragK = 0f
             when (surface) {
@@ -296,11 +299,13 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         if (onGround) y = gNew
 
         val offRoad = abs(pos.d) > track.halfWidth(pos.s) + 0.5f
+        standVis += ((if (!onGround && airTime > 0.15f && crashTimer <= 0f) 1f else 0f) - standVis) * min(1f, 6f * dt)
         stuckTime = if ((speed < 1.5f || (offRoad && speed < 8f)) && !frozen && crashTimer <= 0f) stuckTime + dt else 0f
     }
 
     private fun land(track: Track, g: Float, ev: SledEvents?) {
         val impact = -vy
+        compress = min(0.32f, max(compress, impact / 32f))
         val real = airTime > 0.3f
         val c = cos(heading); val sn = sin(heading)
         val e = 0.8f

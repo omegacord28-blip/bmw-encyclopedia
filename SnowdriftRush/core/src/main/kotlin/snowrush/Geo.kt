@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.VertexAttribute
 import com.badlogic.gdx.graphics.VertexAttributes
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
@@ -238,6 +239,104 @@ class Geo {
         for (j in 0 until rings) for (i in 0 until sides) {
             val a = j * (sides + 1) + i; val b = a + 1; val c = a + sides + 1; val d = c + 1
             emit(a, b, c); emit(b, d, c)
+        }
+    }
+
+    /** Cross-section of a swept body: superellipse in the Y-Z plane at position x. */
+    class Sec(val x: Float, val yc: Float, val w: Float, val h: Float, val n: Float = 2.5f, val col: FloatArray? = null, val zc: Float = 0f)
+
+    /**
+     * Smooth lofted body through superellipse sections (sleek bodywork, seats, skis).
+     * Normals come from the surface itself; the ends are capped.
+     */
+    fun sweep(secs: List<Sec>, col: FloatArray, ring: Int = 16, capStart: Boolean = true, capEnd: Boolean = true) {
+        val ns = secs.size
+        val px = Array(ns) { FloatArray(ring) }; val py = Array(ns) { FloatArray(ring) }; val pz = Array(ns) { FloatArray(ring) }
+        for ((i, sc) in secs.withIndex()) for (k in 0 until ring) {
+            val th = k * 2f * PI.toFloat() / ring
+            val c = cos(th); val sn = sin(th)
+            val e = 2f / sc.n
+            px[i][k] = sc.x
+            pz[i][k] = sc.zc + sc.w * Math.signum(c) * Math.pow(abs(c).toDouble(), e.toDouble()).toFloat()
+            py[i][k] = sc.yc + sc.h * Math.signum(sn) * Math.pow(abs(sn).toDouble(), e.toDouble()).toFloat()
+        }
+        fun normal(i: Int, k: Int): FloatArray {
+            val i0 = max(0, i - 1); val i1 = minOf(ns - 1, i + 1)
+            val k0 = (k - 1 + ring) % ring; val k1 = (k + 1) % ring
+            val ax = px[i1][k] - px[i0][k]; val ay = py[i1][k] - py[i0][k]; val az = pz[i1][k] - pz[i0][k]
+            val bx = px[i][k1] - px[i][k0]; val by = py[i][k1] - py[i][k0]; val bz = pz[i][k1] - pz[i][k0]
+            var nx = ay * bz - az * by; var ny = az * bx - ax * bz; var nz = ax * by - ay * bx
+            // orient outwards from the section centre
+            val ox = 0f; val oy = py[i][k] - secs[i].yc; val oz = pz[i][k] - secs[i].zc
+            if (nx * ox + ny * oy + nz * oz < 0f) { nx = -nx; ny = -ny; nz = -nz }
+            val l = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
+            return floatArrayOf(nx / l, ny / l, nz / l)
+        }
+        val nrm = Array(ns) { i -> Array(ring) { k -> normal(i, k) } }
+        for (i in 0 until ns - 1) {
+            val c = secs[i].col ?: col
+            for (k in 0 until ring) {
+                val k1 = (k + 1) % ring
+                val a = nrm[i][k]; val b = nrm[i][k1]; val cN = nrm[i + 1][k1]; val d = nrm[i + 1][k]
+                fun t(x0: Int, y0: Int, n0: FloatArray, x1: Int, y1: Int, n1: FloatArray, x2: Int, y2: Int, n2: FloatArray) {
+                    // keep the winding consistent with the outward normal
+                    val ux = px[x1][y1] - px[x0][y0]; val uy = py[x1][y1] - py[x0][y0]; val uz = pz[x1][y1] - pz[x0][y0]
+                    val vx = px[x2][y2] - px[x0][y0]; val vy = py[x2][y2] - py[x0][y0]; val vz = pz[x2][y2] - pz[x0][y0]
+                    val fx = uy * vz - uz * vy; val fy = uz * vx - ux * vz; val fz = ux * vy - uy * vx
+                    val ax = n0[0] + n1[0] + n2[0]; val ay = n0[1] + n1[1] + n2[1]; val az = n0[2] + n1[2] + n2[2]
+                    if (fx * ax + fy * ay + fz * az >= 0f)
+                        triN(px[x0][y0], py[x0][y0], pz[x0][y0], px[x1][y1], py[x1][y1], pz[x1][y1], px[x2][y2], py[x2][y2], pz[x2][y2], n0 + n1 + n2, c[0], c[1], c[2])
+                    else
+                        triN(px[x0][y0], py[x0][y0], pz[x0][y0], px[x2][y2], py[x2][y2], pz[x2][y2], px[x1][y1], py[x1][y1], pz[x1][y1], n0 + n2 + n1, c[0], c[1], c[2])
+                }
+                t(i, k, a, i, k1, b, i + 1, k1, cN)
+                t(i, k, a, i + 1, k1, cN, i + 1, k, d)
+            }
+        }
+        fun cap(i: Int, dir: Float) {
+            val sc = secs[i]
+            val c = sc.col ?: col
+            for (k in 0 until ring) {
+                val k1 = (k + 1) % ring
+                triOut(sc.x, sc.yc, sc.zc, px[i][k], py[i][k], pz[i][k], px[i][k1], py[i][k1], pz[i][k1], sc.x - dir, sc.yc, sc.zc, c[0], c[1], c[2])
+            }
+        }
+        if (capStart) cap(0, if (secs[ns - 1].x > secs[0].x) -1f else 1f)
+        if (capEnd) cap(ns - 1, if (secs[ns - 1].x > secs[0].x) 1f else -1f)
+    }
+
+    /** Round tube between two points (frames, A-arms, limbs). */
+    fun tube(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float, r: Float, col: FloatArray, sides: Int = 8, r2: Float = r) {
+        var dx = bx - ax; var dy = by - ay; var dz = bz - az
+        val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
+        dx /= len; dy /= len; dz /= len
+        // basis perpendicular to the axis
+        var ux: Float; var uy: Float; var uz: Float
+        if (abs(dy) < 0.9f) { ux = dz; uy = 0f; uz = -dx } else { ux = 0f; uy = -dz; uz = dy }
+        val ul = sqrt(ux * ux + uy * uy + uz * uz); ux /= ul; uy /= ul; uz /= ul
+        val vx = dy * uz - dz * uy; val vy = dz * ux - dx * uz; val vz = dx * uy - dy * ux
+        for (i in 0 until sides) {
+            val a0 = i * 2f * PI.toFloat() / sides; val a1 = (i + 1) * 2f * PI.toFloat() / sides
+            val c0 = cos(a0); val s0 = sin(a0); val c1 = cos(a1); val s1 = sin(a1)
+            val n0x = ux * c0 + vx * s0; val n0y = uy * c0 + vy * s0; val n0z = uz * c0 + vz * s0
+            val n1x = ux * c1 + vx * s1; val n1y = uy * c1 + vy * s1; val n1z = uz * c1 + vz * s1
+            val p0x = ax + n0x * r; val p0y = ay + n0y * r; val p0z = az + n0z * r
+            val p1x = ax + n1x * r; val p1y = ay + n1y * r; val p1z = az + n1z * r
+            val q0x = bx + n0x * r2; val q0y = by + n0y * r2; val q0z = bz + n0z * r2
+            val q1x = bx + n1x * r2; val q1y = by + n1y * r2; val q1z = bz + n1z * r2
+            val nn = floatArrayOf(n0x, n0y, n0z, n1x, n1y, n1z, n1x, n1y, n1z)
+            val mm = floatArrayOf(n0x, n0y, n0z, n1x, n1y, n1z, n0x, n0y, n0z)
+            // winding chosen so the face points along the outward normal
+            val fx = (p1y - p0y) * (q1z - p0z) - (p1z - p0z) * (q1y - p0y)
+            val fy = (p1z - p0z) * (q1x - p0x) - (p1x - p0x) * (q1z - p0z)
+            val fz = (p1x - p0x) * (q1y - p0y) - (p1y - p0y) * (q1x - p0x)
+            if (fx * (n0x + n1x) + fy * (n0y + n1y) + fz * (n0z + n1z) >= 0f) {
+                triN(p0x, p0y, p0z, p1x, p1y, p1z, q1x, q1y, q1z, nn, col[0], col[1], col[2])
+                triN(p0x, p0y, p0z, q1x, q1y, q1z, q0x, q0y, q0z, floatArrayOf(n0x, n0y, n0z, n1x, n1y, n1z, n0x, n0y, n0z), col[0], col[1], col[2])
+            } else {
+                triN(p0x, p0y, p0z, q1x, q1y, q1z, p1x, p1y, p1z, floatArrayOf(n0x, n0y, n0z, n1x, n1y, n1z, n1x, n1y, n1z), col[0], col[1], col[2])
+                triN(p0x, p0y, p0z, q0x, q0y, q0z, q1x, q1y, q1z, mm, col[0], col[1], col[2])
+            }
         }
     }
 

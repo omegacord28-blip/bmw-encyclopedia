@@ -65,6 +65,10 @@ object ShotLauncher {
                     if (race0(game)) tourFrame++
                     if (tourFrame == st.wait) { take(dir, "tour_%02d".format(tourIdx), w, h); tourIdx++; tourFrame = 0 }
                     if (tourIdx >= tour.size) Gdx.app.exit()
+                } else if (started && System.getenv("CLOSE") != null) {
+                    val angles = floatArrayOf(0.7f, 2.2f, -1.6f, 3.6f)
+                    val k = frame / 40
+                    if (k < angles.size) { game.debugCloseAngle = angles[k]; if (frame % 40 == 39) take(dir, "close_$k", w, h) } else Gdx.app.exit()
                 } else if (started) {
                     if (frame == 5 && System.getenv("FAKEGHOST") != null) game.debugFakeGhost()
                     for ((i, s) in shots.withIndex()) if (s.second == frame) take(dir, "race_${i}_f${frame}", w, h)

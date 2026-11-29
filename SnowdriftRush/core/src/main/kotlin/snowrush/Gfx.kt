@@ -175,7 +175,34 @@ void main() {
     float near = 1.0 - smoothstep(30.0, 140.0, dist);
     vec3 col;
 
-    if (mat < 0.4) {
+    if (u_world > 1.5) {
+        // ---------- vehicles & riders: material code in vertex alpha ----------
+        float m = v_color.a;
+        vec3 Rv = reflect(-V, N);
+        vec3 env = skyCol(vec3(Rv.x, abs(Rv.y), Rv.z));
+        if (Rv.y < 0.0) env = mix(env, vec3(0.85, 0.9, 1.0) * (amb + u_sunCol * 0.3), 0.6);   // snow below
+        float ndl = dot(N, L);
+        float wrap = clamp((ndl + 0.15) / 1.15, 0.0, 1.0);
+        vec3 H = normalize(L + V);
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
+        if (m > 0.85) {            // glossy clear-coated paint
+            col = albedo * (u_sunCol * wrap * sh + amb) + env * (0.05 + 0.6 * fres) * 0.7
+                + u_sunCol * pow(max(dot(N, H), 0.0), 180.0) * 2.2 * sh;
+        } else if (m > 0.65) {     // chrome / brushed aluminium
+            col = albedo * 0.25 * (u_sunCol * wrap * sh + amb) + env * albedo * 0.9
+                + u_sunCol * pow(max(dot(N, H), 0.0), 70.0) * 1.4 * sh;
+        } else if (m > 0.45) {     // rubber, black plastic
+            col = albedo * (u_sunCol * wrap * sh + amb) + u_sunCol * pow(max(dot(N, H), 0.0), 16.0) * 0.07 * sh;
+        } else if (m > 0.25) {     // glass, visor
+            col = albedo * 0.35 * amb + env * (0.2 + 0.8 * fres) + u_sunCol * pow(max(dot(Rv, L), 0.0), 400.0) * 5.0 * sh;
+        } else if (m > 0.08) {     // fabric (suit, gloves)
+            col = albedo * (u_sunCol * wrap * sh + amb) + amb * albedo * pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.6;
+        } else {                   // lamps
+            col = albedo * (1.6 + 3.5 * u_lampOn);
+        }
+        col += albedo * lamp;
+        alpha = 1.0;
+    } else if (mat < 0.4) {
         // ---------- ice: cracks, fresnel sky reflection, hard sun glint ----------
         vec4 i1 = texture2D(u_iceTex, uv * 0.11);
         vec4 i2 = texture2D(u_iceTex, uv * 0.031 + 0.4);

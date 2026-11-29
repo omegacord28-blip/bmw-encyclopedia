@@ -109,9 +109,10 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     private val skyCam = PerspectiveCamera(62f, 16f, 9f)
     val chase = ChaseCam()
 
-    private lateinit var sledMeshes: Array<Mesh?>
-    private lateinit var bikeMeshes: Array<Mesh?>
-    private fun meshOf(s: Sled): Mesh? = if (s.type == Vehicle.BIKE) bikeMeshes[s.id] else sledMeshes[s.id]
+    private lateinit var sledParts: Array<VehicleParts>
+    private lateinit var bikeParts: Array<VehicleParts>
+    private fun partsOf(type: Vehicle, id: Int): VehicleParts = if (type == Vehicle.BIKE) bikeParts[id] else sledParts[id]
+    private val m3 = Matrix4()
     private var flame: Mesh? = null
     private class AnimalModel(val body: Mesh?, val leg: Mesh?, val legs: Array<FloatArray>, val hipH: Float)
     private var animalModels: Map<Species, AnimalModel> = emptyMap()
@@ -164,8 +165,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         }
         texSnow = tex("snow.png", true); texIce = tex("ice.png", true); texGlint = tex("glint.png", false)
         post = PostFx()
-        sledMeshes = Array(Race.NAMES.size) { buildSled(Race.BODY[it], Race.SUIT[it]) }
-        bikeMeshes = Array(Race.NAMES.size) { buildBike(Race.BODY[it], Race.SUIT[it]) }
+        sledParts = Array(Race.NAMES.size) { Models.snowmobile(Race.BODY[it], Race.SUIT[it]) }
+        bikeParts = Array(Race.NAMES.size) { Models.snowbike(Race.BODY[it], Race.SUIT[it]) }
         flame = buildFlame()
         animalModels = Species.values().associateWith { buildAnimal(it) }
         shadow = buildShadow()
@@ -179,10 +180,10 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
 
     /** Recolours the player's machines (sled and bike). */
     fun setPlayerColor(body: Int) {
-        if (body == playerBody && sledMeshes[0] != null) return
+        if (body == playerBody) return
         playerBody = body
-        sledMeshes[0]?.dispose(); bikeMeshes[0]?.dispose()
-        sledMeshes[0] = buildSled(body, Race.SUIT[0]); bikeMeshes[0] = buildBike(body, Race.SUIT[0])
+        sledParts[0].dispose(); bikeParts[0].dispose()
+        sledParts[0] = Models.snowmobile(body, Race.SUIT[0]); bikeParts[0] = Models.snowbike(body, Race.SUIT[0])
     }
 
     fun setTrack(t: Track) { track = t; cabinY = null; rebuildWorld() }
@@ -196,10 +197,10 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         sky?.dispose(); sky = buildSky()
         for (am in animalModels.values) { am.body?.dispose(); am.leg?.dispose() }
         animalModels = Species.values().associateWith { buildAnimal(it) }
-        for (m in sledMeshes) m?.dispose()
-        for (m in bikeMeshes) m?.dispose()
-        sledMeshes = Array(Race.NAMES.size) { buildSled(if (it == 0) playerBody else Race.BODY[it], Race.SUIT[it]) }
-        bikeMeshes = Array(Race.NAMES.size) { buildBike(if (it == 0) playerBody else Race.BODY[it], Race.SUIT[it]) }
+        for (vp in sledParts) vp.dispose()
+        for (vp in bikeParts) vp.dispose()
+        sledParts = Array(Race.NAMES.size) { Models.snowmobile(if (it == 0) playerBody else Race.BODY[it], Race.SUIT[it]) }
+        bikeParts = Array(Race.NAMES.size) { Models.snowbike(if (it == 0) playerBody else Race.BODY[it], Race.SUIT[it]) }
         shadow?.dispose(); shadow = buildShadow()
     }
 
@@ -468,6 +469,31 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         }
     }
 
+    private fun steerAngle(s: Sled) = if (s.crashed) 0f else s.steerVisual * 0.42f
+    private fun riderLean(s: Sled) = if (s.crashed) 0f else s.steerVisual * 0.38f * min(1f, s.speed / 12f)
+
+    /** Chassis, steering, skis and rider, each with its own transform (steer, lean, stand-up, suspension). */
+    private fun drawVehicle(sh: ShaderProgram, vp: VehicleParts, base: Matrix4, steer: Float, lean: Float, stand: Float, compress: Float) {
+        m2.set(base).translate(0f, -compress * 0.45f, 0f)
+        sh.setUniformMatrix("u_model", m2)
+        vp.chassis?.render(sh, GL20.GL_TRIANGLES)
+        m3.set(m2).translate(vp.barPivot[0], vp.barPivot[1], vp.barPivot[2]).rotateRad(0f, 1f, 0f, -steer)
+        sh.setUniformMatrix("u_model", m3)
+        vp.bar?.render(sh, GL20.GL_TRIANGLES)
+        if (vp.skiL != null) {
+            m3.set(base).translate(vp.skiPivotL[0], vp.skiPivotL[1], vp.skiPivotL[2]).rotateRad(0f, 1f, 0f, -steer * 0.9f)
+            sh.setUniformMatrix("u_model", m3)
+            vp.skiL.render(sh, GL20.GL_TRIANGLES)
+            m3.set(base).translate(vp.skiPivotR[0], vp.skiPivotR[1], vp.skiPivotR[2]).rotateRad(0f, 1f, 0f, -steer * 0.9f)
+            sh.setUniformMatrix("u_model", m3)
+            vp.skiR?.render(sh, GL20.GL_TRIANGLES)
+        }
+        m3.set(m2).translate(vp.riderPivot[0], vp.riderPivot[1] + stand * 0.15f - compress * 0.25f, vp.riderPivot[2])
+            .rotateRad(1f, 0f, 0f, lean).rotateRad(0f, 0f, 1f, -stand * 0.12f)
+        sh.setUniformMatrix("u_model", m3)
+        vp.rider?.render(sh, GL20.GL_TRIANGLES)
+    }
+
     private fun buildFlame(): Mesh? {
         val g = Geo(); g.lit = false
         val sides = 6
@@ -713,7 +739,9 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         val a = (0.6f * min(1f, (near - 2.5f) / 6f)).coerceAtLeast(0.15f)
         shader.setUniformf("u_tint", 0.35f, 0.7f, 1.7f, a)
         Gdx.gl.glDepthMask(false)
-        (if (g.vehicle == Vehicle.BIKE.ordinal) bikeMeshes[0] else sledMeshes[0])?.render(shader, GL20.GL_TRIANGLES)
+        shader.setUniformf("u_world", 2f)
+        drawVehicle(shader, partsOf(if (g.vehicle == Vehicle.BIKE.ordinal) Vehicle.BIKE else Vehicle.SLED, 0), m, 0f, 0f, 0f, 0f)
+        shader.setUniformf("u_world", 0f)
         Gdx.gl.glDepthMask(true)
         shader.setUniformf("u_tint", 1f, 1f, 1f, 1f)
     }
@@ -877,8 +905,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             q2.setFromAxisRad(0f, 0f, 1f, s.pitch + s.superPose * 0.55f); q1.mul(q2)
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
             m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
-            shDepth.setUniformMatrix("u_model", m)
-            meshOf(s)?.render(shDepth, GL20.GL_TRIANGLES)
+            drawVehicle(shDepth, partsOf(s.type, s.id), m, steerAngle(s), riderLean(s), s.standVis, s.compress)
         }
         drawAnimals(shDepth, race.fauna, focus.x, focus.z, R * 1.4f)
         Gdx.gl.glCullFace(GL20.GL_BACK)
@@ -979,8 +1006,9 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             q2.setFromAxisRad(0f, 0f, 1f, s.pitch + s.superPose * 0.55f); q1.mul(q2)
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
             m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
-            setModel(m)
-            meshOf(s)?.render(shader, GL20.GL_TRIANGLES)
+            shader.setUniformf("u_world", 2f)
+            drawVehicle(shader, partsOf(s.type, s.id), m, steerAngle(s), riderLean(s), s.standVis, s.compress)
+            shader.setUniformf("u_world", 0f)
             if (s.turboActive) {
                 m.scale(0.7f + rnd.nextFloat() * 0.7f, 1f, 1f)
                 setModel(m)
@@ -1007,8 +1035,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     override fun dispose() {
         world.dispose()
         shader.dispose()
-        for (mm in sledMeshes) mm?.dispose()
-        for (mm in bikeMeshes) mm?.dispose()
+        for (vp in sledParts) vp.dispose()
+        for (vp in bikeParts) vp.dispose()
         flame?.dispose(); shadow?.dispose(); sky?.dispose(); mountains?.dispose(); pMesh?.dispose()
         snowMesh?.dispose(); trailMesh?.dispose(); lampMesh?.dispose()
         post?.dispose(); shadowMap?.dispose(); shDepth.dispose(); shSky.dispose()
