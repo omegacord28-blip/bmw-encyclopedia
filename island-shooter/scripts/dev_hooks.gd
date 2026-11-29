@@ -191,8 +191,8 @@ func _veh(player: Player, world: IslandWorld) -> void:
 		jeep.global_position = Vector3(-120, world.get_height(-120, 200) + 1.5, 200)
 		jeep.seat.enter(player)
 		Ctl.touch_move = Vector2(0, 1)
-	if _f > 120 and _f < 480 and _f % 120 == 0:
-		print("JEEP t=", _f, " speed=", snappedf(jeep.linear_velocity.length(), 0.1), " up=", snappedf(jeep.global_transform.basis.y.y, 0.01))
+	if _f > 120 and _f < 480 and _f % 30 == 0:
+		print("JEEP t=", _f, " ai=", jeep.ai, " eng=", int(jeep.engine_force), " pos=", jeep.global_position.snapped(Vector3.ONE), " speed=", snappedf(jeep.linear_velocity.length(), 0.1), " up=", snappedf(jeep.global_transform.basis.y.y, 0.01))
 	if _f == 500:
 		Ctl.touch_move = Vector2.ZERO
 		jeep.seat.exit()
