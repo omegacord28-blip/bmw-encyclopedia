@@ -76,7 +76,7 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)
@@ -117,6 +117,12 @@ func _spawn_vehicles() -> void:
 	b2.global_position = Game.poi["jetty_boat"] + Vector3(0, 0.6, 0)
 	b2.rotation.y = PI * 0.5
 	boats = [b1, b2]
+	var pb := PatrolBoat.new()
+	pb.name = "PatrolNorth"
+	add_child(pb)
+	var na := -PI * 0.5
+	var nr := world.coast_radius(na) + 80.0
+	pb.global_position = Vector3(cos(na) * nr, 0.6, sin(na) * nr)
 	var j1 := Jeep.new()
 	j1.name = "JeepVillage"
 	add_child(j1)

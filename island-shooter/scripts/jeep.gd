@@ -204,30 +204,4 @@ func _physics_process(delta: float) -> void:
 		Sfx.engine("jeep", -1.0, 0.0)
 
 func _fire(aim: Vector3) -> void:
-	var from := _muzzle.global_position
-	var dir := (aim - from).normalized()
-	var ang := randf() * TAU
-	var s := tan(deg_to_rad(1.4)) * sqrt(randf())
-	var side := dir.cross(Vector3.UP).normalized()
-	var up := side.cross(dir).normalized()
-	dir = (dir + (side * cos(ang) + up * sin(ang)) * s).normalized()
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 260.0, 1 | 4 | 8, [get_rid()])
-	var res := get_world_3d().direct_space_state.intersect_ray(q)
-	var end := from + dir * 260.0
-	if not res.is_empty():
-		end = res["position"]
-		var col: Object = res["collider"]
-		if col != null and col.has_method("take_hit"):
-			var hd: bool = col.has_method("is_head_hit") and col.is_head_hit(end)
-			var r: Variant = col.take_hit(GUN_DAMAGE * (2.0 if hd else 1.0), end, dir, hd, "jeep_mg")
-			Fx.impact(end, res["normal"], "blood" if col.is_in_group("enemies") else "metal")
-			if Game.hud:
-				Game.hud.hit_marker(r is int and int(r) == 2)
-		else:
-			Fx.impact(end, res["normal"], "dirt")
-	if from.y > 0.0 and end.y < 0.0:
-		end = from.lerp(end, from.y / (from.y - end.y))
-		Fx.splash(end)
-	Fx.tracer(from, end)
-	Game.noise.emit(global_position, 90.0, "shot")
-	Sfx.play("shot_rifle", global_position)
+	VehicleSeat.mg_fire(self, _muzzle.global_position, aim, GUN_DAMAGE, "jeep_mg")

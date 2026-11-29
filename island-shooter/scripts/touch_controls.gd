@@ -47,9 +47,22 @@ func _btn_r(name: String) -> float:
 	var r: float = BUTTONS[name]["r"]
 	return r if name == "pause" else r * Game.btn_scale
 
+const VEHICLE_BUTTONS := ["fire", "fire_l", "interact", "pause", "light"]
+
+func _hidden(name: String) -> bool:
+	if name == "interact" and not interact_visible:
+		return true
+	var p := Game.player as Player
+	if p != null and p.in_vehicle != null:
+		if not (name in VEHICLE_BUTTONS):
+			return true
+		if (name == "fire" or name == "fire_l") and not p.in_vehicle.has_method("has_gun"):
+			return true
+	return false
+
 func _hit_button(p: Vector2) -> String:
 	for name in BUTTONS:
-		if name == "interact" and not interact_visible:
+		if _hidden(name):
 			continue
 		var r: float = _btn_r(name) * 1.18
 		if p.distance_to(_btn_center(name)) <= r:
@@ -151,7 +164,7 @@ func _draw() -> void:
 		knob = o + (_stick_pos - o).limit_length(100.0)
 	draw_circle(knob, 42.0, Color(1, 1, 1, 0.28))
 	for name in BUTTONS:
-		if name == "interact" and not interact_visible:
+		if _hidden(name):
 			continue
 		var c := _btn_center(name)
 		var r: float = _btn_r(name)

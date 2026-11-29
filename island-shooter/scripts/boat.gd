@@ -12,6 +12,14 @@ var _wake: CPUParticles3D
 var _spray: CPUParticles3D
 var _w: IslandWorld
 var _hull: Node3D
+var hull_color := Color(0.92, 0.93, 0.95)
+var trim_color := Color(0.1, 0.35, 0.65)
+var ai: bool = false
+var ai_input := Vector2.ZERO
+var _gun_pivot: Node3D
+var _gun_barrel: Node3D
+var _muzzle: Marker3D
+var _cd: float = 0.0
 
 func _ready() -> void:
 	_w = Game.world as IslandWorld
@@ -31,6 +39,7 @@ func _ready() -> void:
 	cs.position.y = 0.0
 	add_child(cs)
 	_build_visual()
+	_build_gun()
 	seat = VehicleSeat.new()
 	add_child(seat)
 	seat.setup(self, "човен", 260.0, 9.0)
@@ -73,8 +82,8 @@ func _make_particles(color: Color, amount: int, life: float, size: float) -> CPU
 func _build_visual() -> void:
 	_hull = Node3D.new()
 	add_child(_hull)
-	var white := Color(0.92, 0.93, 0.95)
-	var blue := Color(0.1, 0.35, 0.65)
+	var white := hull_color
+	var blue := trim_color
 	MeshLib.box_node(_hull, Vector3(0, -0.2, 0.1), Vector3(1.5, 0.3, 3.6), white, false)
 	for sx in [-1.0, 1.0]:
 		MeshLib.box_node(_hull, Vector3(sx * 0.76, 0.2, 0.1), Vector3(0.14, 0.55, 3.6), blue, false)
@@ -92,6 +101,34 @@ func _build_visual() -> void:
 	MeshLib.box_node(_hull, Vector3(0, 0.15, 0.8), Vector3(1.3, 0.2, 0.5), Color(0.2, 0.2, 0.22), false)
 	MeshLib.box_node(_hull, Vector3(0, 0.1, 2.15), Vector3(0.35, 0.8, 0.3), Color(0.15, 0.15, 0.17), false)
 	MeshLib.box_node(_hull, Vector3(0, -0.5, 2.3), Vector3(0.14, 0.5, 0.4), Color(0.2, 0.2, 0.22), false)
+
+func _build_gun() -> void:
+	MeshLib.box_node(_hull, Vector3(0, 0.55, -1.35), Vector3(0.14, 0.5, 0.14), Color(0.15, 0.15, 0.16), false)
+	_gun_pivot = Node3D.new()
+	_gun_pivot.position = Vector3(0, 0.9, -1.35)
+	_hull.add_child(_gun_pivot)
+	_gun_barrel = Node3D.new()
+	_gun_pivot.add_child(_gun_barrel)
+	WeaponDefs._vb(_gun_barrel, Vector3(0, 0, -0.3), Vector3(0.16, 0.18, 0.7), Color(0.15, 0.16, 0.17))
+	WeaponDefs._vb(_gun_barrel, Vector3(0, 0, -0.85), Vector3(0.05, 0.05, 0.5), Color(0.45, 0.47, 0.5))
+	_muzzle = Marker3D.new()
+	_muzzle.position = Vector3(0, 0, -1.15)
+	_gun_barrel.add_child(_muzzle)
+
+func has_gun() -> bool:
+	return true
+
+func aim_gun_at(target: Vector3, delta: float) -> void:
+	var local := global_transform.affine_inverse() * target - _gun_pivot.position
+	_gun_pivot.rotation.y = lerp_angle(_gun_pivot.rotation.y, atan2(-local.x, -local.z), 1.0 - exp(-12.0 * delta))
+	_gun_barrel.rotation.x = lerp_angle(_gun_barrel.rotation.x, atan2(local.y, Vector2(local.x, local.z).length()), 1.0 - exp(-12.0 * delta))
+
+func _input_vec() -> Vector2:
+	if ai:
+		return ai_input
+	if seat.driver:
+		return Ctl.move
+	return Vector2.ZERO
 
 func get_prompt(p: Player) -> String:
 	return seat.get_prompt(p)
@@ -137,10 +174,11 @@ func _physics_process(delta: float) -> void:
 		# hydrodynamic drag and keel (resist sideways slip)
 		apply_central_force(-vh * vh.length() * DRAG_C * 0.25)
 		apply_central_force(-right * v.dot(right) * mass * 2.5)
-	if seat.driver and wet > 0 and stern_wet:
-		var thr := Ctl.move.y
+	var iv := _input_vec()
+	if (seat.driver or ai) and wet > 0 and stern_wet:
+		var thr := iv.y
 		apply_force(flat_fwd * thr * THRUST * (1.0 if thr > 0.0 else 0.5), global_transform.basis * Vector3(0, 0, 1.6))
-		var steer := -Ctl.move.x
+		var steer := -iv.x
 		var sp := clampf(vh.length() / 5.0, 0.0, 1.0)
 		var dir_sign := 1.0 if vh.dot(flat_fwd) >= -0.5 else -1.0
 		apply_torque(Vector3.UP * steer * 1500.0 * (0.25 + sp) * dir_sign)
@@ -154,5 +192,11 @@ func _physics_process(delta: float) -> void:
 	# engine feedback
 	if seat.driver:
 		Sfx.engine("boat", speed / 16.0, Ctl.move.y)
-	else:
+		_cd = maxf(0.0, _cd - delta)
+		var aim := seat.aim_point()
+		aim_gun_at(aim, delta)
+		if Ctl.held["fire"] and _cd <= 0.0:
+			_cd = 0.085
+			VehicleSeat.mg_fire(self, _muzzle.global_position, aim, 12.0, "boat_mg")
+	elif not ai:
 		Sfx.engine("boat", -1.0, 0.0)

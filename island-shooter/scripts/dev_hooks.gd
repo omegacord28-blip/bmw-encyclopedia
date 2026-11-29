@@ -18,6 +18,24 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_PTEST") != "":
+		var boat: Boat = m.boats[0]
+		if _f == 5:
+			boat.seat.enter(player)
+			m.mission.stage = 3
+			m.mission._advance(4)
+			Ctl.touch_move = Vector2(0, 0.6)
+		if _f % 120 == 0:
+			var info := []
+			for pb in get_tree().get_nodes_in_group("enemy_boats"):
+				info.append("%s d=%d hp=%d al=%s" % [pb.name, int(pb.global_position.distance_to(boat.global_position)), int(pb.seat.hp), pb.alerted])
+			print("PTEST t=", _f, " boat=", boat.global_position.snapped(Vector3.ONE), " boat_hp=", int(boat.seat.hp), " hp=", player.health, " ", info)
+		if _f == 500:
+			for pb in get_tree().get_nodes_in_group("enemy_boats"):
+				pb.take_hit(999.0, pb.global_position, Vector3.ZERO, false, "test")
+			print("PTEST kills=", Game.kills, " enemy boats left=", get_tree().get_nodes_in_group("enemy_boats").size())
+			get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_NTEST") != "":
 		if _f == 10:
 			var roles := {}
@@ -109,6 +127,8 @@ func _process(_d: float) -> void:
 		var w := OS.get_environment("ISLAND_WEAPON")
 		if w != "":
 			player.weapons.give_weapon(w, 60)
+		if OS.get_environment("ISLAND_STAGE") != "":
+			m.mission._advance(int(OS.get_environment("ISLAND_STAGE")))
 		match OS.get_environment("ISLAND_ENTER"):
 			"boat": m.boats[0].seat.enter(player)
 			"jeep": m.jeeps[0].seat.enter(player)

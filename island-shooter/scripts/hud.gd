@@ -179,9 +179,18 @@ func _draw_status(p: Player, ws: WeaponSystem, sz: Vector2) -> void:
 	canvas.draw_rect(Rect2(x, y + 24, 280, 12), Color(0, 0, 0, 0.55))
 	canvas.draw_rect(Rect2(x, y + 24, 280.0 * p.armor / 100.0, 12), Color(0.3, 0.55, 0.95))
 	_txt(Vector2(x + 6, y + 35), "БРОНЯ %d" % int(p.armor), 11)
+	var rx := sz.x - 20.0
+	if p.in_vehicle and p.in_vehicle.get("seat") != null:
+		var seat: VehicleSeat = p.in_vehicle.get("seat")
+		_txt(Vector2(rx - 360, 34), seat.label.capitalize() + (" — кулемет" if p.in_vehicle.has_method("has_gun") else ""), 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 360)
+		_txt(Vector2(rx - 360, 68), "%d км/год" % int(seat.speed_kmh()), 28, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 360)
+		var frac := clampf(seat.hp / seat.max_hp, 0.0, 1.0)
+		canvas.draw_rect(Rect2(rx - 200, 82, 200, 12), Color(0, 0, 0, 0.55))
+		canvas.draw_rect(Rect2(rx - 200, 82, 200.0 * frac, 12), Color(0.95, 0.6, 0.15) if frac > 0.35 else Color(0.9, 0.15, 0.1))
+		_txt(Vector2(rx - 360, 112), "МІЦНІСТЬ %d%%" % int(frac * 100.0), 13, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 360)
+		return
 	# weapon + ammo (top right)
 	var inf := ws.info()
-	var rx := sz.x - 20.0
 	_txt(Vector2(rx - 360, 34), inf["name"], 20, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 360)
 	if not inf["melee"]:
 		var a := "ПЕРЕЗАРЯДКА..." if inf["reloading"] else "%d / %d" % [inf["mag"], inf["reserve"]]
@@ -223,6 +232,10 @@ func _draw_minimap(p: Player) -> void:
 		if is_instance_valid(v):
 			var d2 := Vector2(v.global_position.x, v.global_position.z) - pp
 			_map_dot(mc, d2 * scale, Color(0.4, 0.8, 1.0), 3.5)
+	for eb in get_tree().get_nodes_in_group("enemy_boats"):
+		if is_instance_valid(eb):
+			var d3 := Vector2(eb.global_position.x, eb.global_position.z) - pp
+			_map_dot(mc, d3 * scale, Color(1, 0.2, 0.1), 5.0)
 	if has_marker:
 		var dm := Vector2(objective_pos.x, objective_pos.z) - pp
 		var pm := dm * scale
@@ -275,6 +288,9 @@ func _draw_big_map(p: Player, sz: Vector2) -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if is_instance_valid(e) and e.get("alert_state") != null and int(e.get("alert_state")) >= 2:
 			canvas.draw_circle(to_map.call(e.global_position), 4.0, Color(1, 0.15, 0.1))
+	for eb in get_tree().get_nodes_in_group("enemy_boats"):
+		if is_instance_valid(eb):
+			canvas.draw_rect(Rect2(to_map.call(eb.global_position) - Vector2(5, 5), Vector2(10, 10)), Color(1, 0.2, 0.1))
 	if has_marker:
 		var q: Vector2 = to_map.call(objective_pos)
 		canvas.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -11), q + Vector2(11, 0), q + Vector2(0, 11), q + Vector2(-11, 0)]), Color(1, 0.9, 0.2))

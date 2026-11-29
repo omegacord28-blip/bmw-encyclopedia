@@ -152,3 +152,32 @@ func _process(delta: float) -> void:
 	want.y = maxf(want.y, w.water_level_at(want.x, want.z) + 0.5)
 	cam.global_position = cam.global_position.lerp(want, 1.0 - exp(-12.0 * delta))
 	cam.look_at(target + Vector3(0, 0.4, 0), Vector3.UP)
+
+## Hitscan shot from a mounted machine gun (jeep, boat), fired by the player.
+static func mg_fire(veh: RigidBody3D, from: Vector3, aim: Vector3, dmg: float, src: String) -> void:
+	var dir := (aim - from).normalized()
+	var ang := randf() * TAU
+	var s := tan(deg_to_rad(1.4)) * sqrt(randf())
+	var side := dir.cross(Vector3.UP).normalized()
+	var up := side.cross(dir).normalized()
+	dir = (dir + (side * cos(ang) + up * sin(ang)) * s).normalized()
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 260.0, 1 | 4 | 8, [veh.get_rid()])
+	var res := veh.get_world_3d().direct_space_state.intersect_ray(q)
+	var end := from + dir * 260.0
+	if not res.is_empty():
+		end = res["position"]
+		var col: Object = res["collider"]
+		if col != null and col.has_method("take_hit"):
+			var hd: bool = col.has_method("is_head_hit") and col.is_head_hit(end)
+			var r: Variant = col.take_hit(dmg * (2.0 if hd else 1.0), end, dir, hd, src)
+			Fx.impact(end, res["normal"], "blood" if col.is_in_group("enemies") else "metal")
+			if Game.hud:
+				Game.hud.hit_marker(r is int and int(r) == 2)
+		else:
+			Fx.impact(end, res["normal"], "dirt")
+	if from.y > 0.0 and end.y < 0.0:
+		end = from.lerp(end, from.y / (from.y - end.y))
+		Fx.splash(end)
+	Fx.tracer(from, end)
+	Game.noise.emit(veh.global_position, 90.0, "shot")
+	Sfx.play("shot_rifle", veh.global_position)

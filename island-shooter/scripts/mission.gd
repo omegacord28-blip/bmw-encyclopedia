@@ -18,6 +18,7 @@ var extract_pos := Vector3.ZERO
 var main: Node
 var _t: float = 0.0
 var _beacon: Node3D = null
+var _interceptors: bool = false
 
 func setup(p_main: Node) -> void:
 	main = p_main
@@ -36,6 +37,8 @@ func _apply_stage(silent: bool = false) -> void:
 	hud.set_objective(OBJECTIVES[stage], _marker())
 	if stage == 4 and _beacon == null:
 		_make_beacon()
+	if stage == 4 and not _interceptors:
+		_spawn_interceptors()
 	if not silent:
 		hud.banner("НОВА ЦІЛЬ", 2.5)
 		Sfx.play("pickup")
@@ -184,3 +187,14 @@ func restore(d: Dictionary) -> void:
 			if n is RadioTerminal:
 				(n as RadioTerminal).captured = true
 	start(int(d["stage"]))
+
+func _spawn_interceptors() -> void:
+	_interceptors = true
+	var spawn: Vector3 = main.world.boat_spawn()
+	for side in [-1.0, 1.0]:
+		var pb := PatrolBoat.new()
+		main.add_child(pb)
+		pb.global_position = Vector3(spawn.x + side * 90.0, 0.6, spawn.z + 110.0)
+		pb.rotation.y = PI * 0.5 * side
+		pb.alerted = true
+	main.hud.message("Катери найманців перехоплюють! Відстрілюйтесь із кулемета на носі.", 4.5)
