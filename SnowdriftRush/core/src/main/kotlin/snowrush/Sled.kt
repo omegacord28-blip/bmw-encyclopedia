@@ -24,6 +24,7 @@ object Tune {
     const val TURBO_USE = 0.30f         // meter per second
     const val FLIP_RATE = 10f
     const val ROLL_RATE = 10f
+    const val SPIN_RATE = 9f
     const val TWO_PI = (2.0 * PI).toFloat()
     const val PI_F = PI.toFloat()
     const val SLED_RADIUS = 1.35f
@@ -94,6 +95,15 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     private var crashSpinP = 0f
     private var crashSpinR = 0f
     var stuckTime = 0f
+    var fallTime = 0f
+    // extra tricks: spin (both trick buttons) and superman (brake in the air)
+    var spinVis = 0f
+    var spinAcc = 0f
+    var superT = 0f
+    var superPose = 0f
+    var comboMult = 1
+    var comboTimer = 0f
+    var lastTrickName = ""
 
     // ---- race bookkeeping ----
     var lapCount = -1
@@ -149,6 +159,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         // ---- horizontal dynamics ----
         if (onGround) {
             surface = track.surfaceAt(pos.s, pos.d)
+            if (comboTimer > 0f) { comboTimer -= dt; if (comboTimer <= 0f) comboMult = 1 }
             powder += ((if (surface == Surface.DEEP) 1f else 0f) - powder) * min(1f, 6f * dt)
             var grip = 4.5f; var accelK = 1f; var brakeK = 1f; var steerK = 1f; var vmaxK = 1f; var dragK = 0f
             when (surface) {
@@ -220,13 +231,21 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             if (crashTimer > 0f) {
                 pitch += crashSpinP * dt; roll += crashSpinR * dt
             } else {
-                if (trick1 && ctrl) {
+                val both = trick1 && trick2 && ctrl
+                if (both) {
+                    spinVis += Tune.SPIN_RATE * type.trick * dt; spinAcc += Tune.SPIN_RATE * type.trick * dt
+                } else {
+                    spinVis = approach(spinVis, Tune.TWO_PI * Math.round(spinVis / Tune.TWO_PI), 5f * dt)
+                }
+                if (isPlayer && ctrl && !both && brake > 0.5f) { superT += dt; superPose = approach(superPose, 1f, 5f * dt) }
+                else superPose = approach(superPose, 0f, 4f * dt)
+                if (trick1 && ctrl && !both) {
                     pitch += Tune.FLIP_RATE * type.trick * dt; flipAcc += Tune.FLIP_RATE * type.trick * dt
                 } else {
                     val tgt = base + Tune.TWO_PI * Math.round((pitch - base) / Tune.TWO_PI)
                     pitch = approach(pitch, tgt, 4.5f * dt)
                 }
-                if (trick2 && ctrl) {
+                if (trick2 && ctrl && !both) {
                     roll += Tune.ROLL_RATE * type.trick * dt; rollAcc += Tune.ROLL_RATE * type.trick * dt
                 } else {
                     val tgt = Tune.TWO_PI * Math.round(roll / Tune.TWO_PI)
@@ -297,18 +316,31 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             pitch = slopeAlong + ep
             roll = -slopeSide + er
             val tol = if (isPlayer) type.crashTol else 1f
-            val bad = (abs(ep) > 0.85f * tol || abs(er) > 0.95f * tol) && invuln <= 0f
+            val es = wrapPi(spinVis)
+            // landing still stretched out in a superman, or sideways from a spin, is a wipe-out
+            val bad = (abs(ep) > 0.85f * tol || abs(er) > 0.95f * tol || abs(es) > 0.9f || superPose > 0.55f) && invuln <= 0f
             if (bad) {
                 startCrash(ev)
             } else {
                 val flips = floor(flipAcc / Tune.TWO_PI + 0.2f).toInt()
                 val rolls = floor(rollAcc / Tune.TWO_PI + 0.2f).toInt()
-                if (flips + rolls > 0) {
-                    val combo = flips + rolls
-                    val pts = ((300 * flips + 250 * rolls) * (1f + 0.5f * (combo - 1))).toInt()
+                val spins = floor(spinAcc / Tune.TWO_PI + 0.2f).toInt()
+                val supers = (superT / 0.5f).toInt().coerceAtMost(3)
+                val n = flips + rolls + spins + supers
+                if (n > 0) {
+                    val base = 300 * flips + 250 * rolls + 350 * spins + 200 * supers
+                    val pts = (base * (1f + 0.5f * (n - 1)) * comboMult).toInt()
+                    val parts = ArrayList<String>()
+                    if (flips > 0) parts.add(if (flips > 1) "ПОДВІЙНЕ САЛЬТО" else "САЛЬТО")
+                    if (rolls > 0) parts.add(if (rolls > 1) "ПОДВІЙНА БОЧКА" else "БОЧКА")
+                    if (spins > 0) parts.add(if (spins > 1) "ПОДВІЙНИЙ ГВИНТ" else "ГВИНТ")
+                    if (supers > 0) parts.add("СУПЕРМЕН")
+                    lastTrickName = parts.joinToString(" + ") + if (comboMult > 1) "  x$comboMult" else ""
                     trickScore += pts
                     if (pts > bestCombo) bestCombo = pts
-                    turboMeter = min(1f, turboMeter + 0.3f * flips + 0.25f * rolls)
+                    turboMeter = min(1f, turboMeter + 0.3f * flips + 0.25f * rolls + 0.3f * spins + 0.15f * supers)
+                    comboMult = (comboMult + 1).coerceAtMost(5)
+                    comboTimer = 6f
                     ev?.onTrick(this, pts, flips, rolls)
                 }
                 ev?.onLand(this, impact)
@@ -316,7 +348,7 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         } else if (impact > 6f) {
             ev?.onLand(this, impact * 0.5f)
         }
-        flipAcc = 0f; rollAcc = 0f
+        flipAcc = 0f; rollAcc = 0f; spinAcc = 0f; spinVis = 0f; superT = 0f; superPose = 0f
         // vertical speed now follows the surface
         vy = 0f
     }
@@ -326,7 +358,8 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         vx *= 0.35f; vz *= 0.35f
         crashSpinP = 7f * (if (Math.random() < 0.5) 1f else -1f)
         crashSpinR = 5f * (if (Math.random() < 0.5) 1f else -1f)
-        flipAcc = 0f; rollAcc = 0f
+        flipAcc = 0f; rollAcc = 0f; spinAcc = 0f; spinVis = 0f; superT = 0f; superPose = 0f
+        comboMult = 1; comboTimer = 0f
         ev?.onCrash(this)
     }
 

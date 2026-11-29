@@ -873,8 +873,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         for (s in race.sleds) {
             val dx = s.x - focus.x; val dz = s.z - focus.z
             if (dx * dx + dz * dz > R * R * 2.2f) continue
-            q1.setFromAxisRad(0f, 1f, 0f, -s.heading)
-            q2.setFromAxisRad(0f, 0f, 1f, s.pitch); q1.mul(q2)
+            q1.setFromAxisRad(0f, 1f, 0f, -(s.heading + s.spinVis))
+            q2.setFromAxisRad(0f, 0f, 1f, s.pitch + s.superPose * 0.55f); q1.mul(q2)
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
             m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
             shDepth.setUniformMatrix("u_model", m)
@@ -975,8 +975,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         for (s in race.sleds) {
             val dx = s.x - cam.position.x; val dz = s.z - cam.position.z
             if (dx * dx + dz * dz > 230f * 230f) continue
-            q1.setFromAxisRad(0f, 1f, 0f, -s.heading)
-            q2.setFromAxisRad(0f, 0f, 1f, s.pitch); q1.mul(q2)
+            q1.setFromAxisRad(0f, 1f, 0f, -(s.heading + s.spinVis))
+            q2.setFromAxisRad(0f, 0f, 1f, s.pitch + s.superPose * 0.55f); q1.mul(q2)
             q3.setFromAxisRad(1f, 0f, 0f, s.roll); q1.mul(q3)
             m.set(tmpV.set(s.x, s.y + 0.02f - 0.3f * s.powder, s.z), q1)
             setModel(m)

@@ -163,6 +163,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         batch = SpriteBatch()
         sound = SoundEngine().also { it.start() }
         sound.enabled = settings.sound
+        sound.music = settings.music
         menuRace = Race(track, track.def.laps, seed = 11L)
         Gdx.input.setCatchKey(Input.Keys.BACK, true)
         screen = Screen.LOADING
@@ -289,6 +290,9 @@ class SnowGame : ApplicationListener, RaceEvents {
             MenuButton({ "ЗВУК: " + if (settings.sound) "УВІМК." else "ВИМК." }) {
                 settings.sound = !settings.sound; sound.enabled = settings.sound; sound.click()
             },
+            MenuButton({ "МУЗИКА: " + if (settings.music) "УВІМК." else "ВИМК." }) {
+                settings.music = !settings.music; sound.music = settings.music; sound.click()
+            },
             MenuButton({ "ЯКІСТЬ: " + Quality.values()[settings.quality.coerceIn(0, 2)].label }) {
                 settings.quality = (settings.quality + 1) % Quality.values().size; sound.click()
             },
@@ -333,6 +337,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
 
     private fun updateMenu(dt: Float) {
+        sound.musicMode = 1
         menuAngle += dt * 0.18f
         val mr = menuRace!!
         // camera orbits the starting grid
@@ -359,19 +364,27 @@ class SnowGame : ApplicationListener, RaceEvents {
                 layoutMenuButtons(sh * 0.52f, sh * 0.62f, sh * 0.095f, sh * 0.02f)
             }
             Screen.TRACKS -> {
-                font.drawShadow(batch, "ОБЕРІТЬ ТРАСУ", sw / 2f - font.width("ОБЕРІТЬ ТРАСУ", ts(2f)) / 2f, sh * 0.88f, ts(2f), WHITE)
-                // 2 x 2 grid of tracks, then vehicle + colour, back button at the bottom
+                font.drawShadow(batch, "ОБЕРІТЬ ТРАСУ", sw / 2f - font.width("ОБЕРІТЬ ТРАСУ", ts(1.7f)) / 2f, sh * 0.895f, ts(1.7f), WHITE)
+                // grid of tracks (2 columns), then vehicle + colour, back button at the bottom
                 val nt = TrackDefs.ALL.size
-                val gap = sh * 0.025f
+                val rows = (nt + 1) / 2
+                val gap = sh * 0.02f
                 val cw = min(sh * 0.9f, (sw - gap * 3f) / 2f)
-                val ch = sh * 0.19f
+                val ch = sh * 0.148f
                 val left = (sw - (cw * 2f + gap)) / 2f
+                val top = sh * 0.84f
+                val rowY = top - rows * ch - (rows - 1) * gap
                 for ((i, b) in menuButtons.withIndex()) {
                     when {
-                        i < nt -> { val row = i / 2; val col = i % 2; b.w = cw; b.h = ch; b.x = left + col * (cw + gap); b.y = sh * 0.82f - (row + 1) * ch - row * gap }
-                        i == nt -> { b.w = cw; b.h = sh * 0.12f; b.x = left; b.y = sh * 0.82f - 2f * ch - gap * 2f - b.h }
-                        i == nt + 1 -> { b.w = cw; b.h = sh * 0.12f; b.x = left + cw + gap; b.y = sh * 0.82f - 2f * ch - gap * 2f - b.h }
-                        else -> { b.w = sh * 0.5f; b.h = sh * 0.085f; b.x = (sw - b.w) / 2f; b.y = sh * 0.025f }
+                        i < nt -> {
+                            val row = i / 2; val col = i % 2
+                            b.w = cw; b.h = ch
+                            b.x = if (i == nt - 1 && nt % 2 == 1) (sw - cw) / 2f else left + col * (cw + gap)
+                            b.y = top - (row + 1) * ch - row * gap
+                        }
+                        i == nt -> { b.w = cw; b.h = sh * 0.105f; b.x = left; b.y = rowY - gap - b.h }
+                        i == nt + 1 -> { b.w = cw; b.h = sh * 0.105f; b.x = left + cw + gap; b.y = rowY - gap - b.h }
+                        else -> { b.w = sh * 0.5f; b.h = sh * 0.08f; b.x = (sw - b.w) / 2f; b.y = sh * 0.02f }
                     }
                 }
             }
@@ -409,7 +422,7 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     private fun drawTrackCard(b: MenuButton, i: Int) {
         val def = TrackDefs.ALL[i]
-        val s = ts(1.4f)
+        val s = ts(1.22f)
         val sel = i == trackIdx
         val rad = sh * 0.025f
         font.round(batch, b.x - 3, b.y - 3, b.w + 6, b.h + 6, rad + 3, if (sel) GOLD else Color(0.7f, 0.9f, 1f, 0.7f))
@@ -602,6 +615,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         sound.engineLoad = if (p.crashed) 0f else if (r.state == RaceState.COUNTDOWN) (if (r.input.throttle > 0f) 1f else 0.2f) else r.input.throttle
         sound.turbo = p.turboActive
         sound.ambient = !paused
+        sound.musicMode = if (screen == Screen.RACE && !paused) 2 else 1
         sound.windMul = renderer.weather.wind
         sound.ice = p.onGround && p.surface == Surface.ICE && p.speed > 8f
         sound.slide = if (p.onGround) max(p.slideAmount * min(1f, p.speed / 20f), p.powder * min(1f, p.speed / 25f) * 0.7f) else 0f
@@ -748,7 +762,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     }
 
     // ---- HUD -----------------------------------------------------------------------------------------
-    private fun drawPad(p: Pad, active: Boolean = true, big: Float = 2.6f) {
+    private fun drawPad(p: Pad, active: Boolean = true, big: Float = 2.6f, labelOverride: String? = null) {
         val a = if (!active) 0.12f else if (p.down) 0.55f else 0.28f
         val border = Color(1f, 1f, 1f, if (!active) 0.18f else 0.65f)
         val fill = when (p.id) {
@@ -768,8 +782,9 @@ class SnowGame : ApplicationListener, RaceEvents {
         if (p.id == PAD_LEFT || p.id == PAD_RIGHT) {
             font.icon(batch, if (p.id == PAD_LEFT) "arrowL" else "arrowR", p.x + p.w / 2f, p.y + p.h / 2f, p.w * 0.62f, tint)
         } else {
-            val sc = if (p.label.length > 5) ts(0.95f) else ts(1.25f)
-            font.drawCentered(batch, p.label, p.x + p.w / 2f, p.y + (p.h - font.height(sc)) / 2f, sc, tint)
+            val lbl = labelOverride ?: p.label
+            val sc = if (lbl.length > 6) ts(0.85f) else if (lbl.length > 5) ts(0.95f) else ts(1.25f)
+            font.drawCentered(batch, lbl, p.x + p.w / 2f, p.y + (p.h - font.height(sc)) / 2f, sc, tint)
         }
     }
 
@@ -787,6 +802,13 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.drawShadow(batch, "/6", m + font.width(posTxt, ps) + ps, py0, ps * 0.7f, GREY)
         // tricks
         font.drawShadow(batch, "ТРЮКИ ${p.trickScore}", m, py0 - font.height(s * 1.2f) - s * 5, s * 1.2f, CYAN)
+        if (p.comboMult > 1) {
+            val cy = py0 - font.height(s * 1.2f) * 2f - s * 12
+            font.drawShadow(batch, "КОМБО x${p.comboMult}", m, cy, s * 1.4f, GOLD)
+            val bw = h * 0.25f; val bh = h * 0.012f
+            font.round(batch, m, cy - bh - s * 3, bw, bh, bh / 2f, Color(1f, 1f, 1f, 0.35f))
+            font.round(batch, m, cy - bh - s * 3, max(bh, bw * (p.comboTimer / 6f).coerceIn(0f, 1f)), bh, bh / 2f, GOLD)
+        }
 
         // lap + time (top-centre)
         val lapTxt = "КОЛО ${r.lapOf(p)}/${r.laps}"
@@ -826,7 +848,12 @@ class SnowGame : ApplicationListener, RaceEvents {
         // touch pads
         val air = !p.onGround && p.airTime > 0.15f
         if (!settings.tilt) { drawPad(pads[PAD_LEFT]); drawPad(pads[PAD_RIGHT]) } else drawTiltIndicator(p)
-        drawPad(pads[PAD_GAS]); drawPad(pads[PAD_BRAKE]); drawPad(pads[PAD_TURBO], p.turboMeter > 0.01f)
+        drawPad(pads[PAD_GAS]); drawPad(pads[PAD_BRAKE], true, labelOverride = if (air) "СУПЕРМЕН" else null); drawPad(pads[PAD_TURBO], p.turboMeter > 0.01f)
+        if (air) {
+            val hs = ts(0.9f)
+            val t = "ОБИДВІ КНОПКИ = ГВИНТ"
+            font.drawShadow(batch, t, pads[PAD_TRICK1].x + pads[PAD_TRICK1].w - font.width(t, hs), pads[PAD_TRICK1].y + pads[PAD_TRICK1].h + hs * 4, hs, Color(1f, 1f, 1f, 0.85f))
+        }
         drawPad(pads[PAD_TRICK1], air); drawPad(pads[PAD_TRICK2], air)
 
         // popups
@@ -972,13 +999,15 @@ class SnowGame : ApplicationListener, RaceEvents {
     override fun onTrick(s: Sled, points: Int, flips: Int, rolls: Int) {
         if (!s.isPlayer) return
         sound.trick()
-        val name = when {
-            flips > 0 && rolls > 0 -> "КОМБО"
-            flips > 0 -> if (flips > 1) "ПОДВІЙНЕ САЛЬТО" else "САЛЬТО"
-            else -> if (rolls > 1) "ПОДВІЙНА БОЧКА" else "БОЧКА"
-        }
-        popup("$name +$points", GOLD)
+        popup(s.lastTrickName + "  +" + points, GOLD)
         buzz(40)
+    }
+
+    override fun onFall(s: Sled) {
+        if (!s.isPlayer) return
+        sound.crash()
+        popup("ПРІРВА! НАЗАД НА ДОРОГУ", RED, 2.2f, 1.6f)
+        buzz(200)
     }
 
     override fun onWall(s: Sled, speed: Float) {

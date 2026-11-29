@@ -31,6 +31,9 @@ class Settings(private val prefs: Preferences) {
     var buttonSize: Int
         get() = prefs.getInteger("buttonSize", 1)
         set(v) { prefs.putInteger("buttonSize", v); prefs.flush() }
+    var music: Boolean
+        get() = prefs.getBoolean("music", true)
+        set(v) { prefs.putBoolean("music", v); prefs.flush() }
     var weather: Int
         get() = prefs.getInteger("weather", 1)
         set(v) { prefs.putInteger("weather", v); prefs.flush() }

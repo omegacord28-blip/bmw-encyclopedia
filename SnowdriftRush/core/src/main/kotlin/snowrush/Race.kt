@@ -119,6 +119,7 @@ interface RaceEvents : SledEvents {
     fun onGo() {}
     fun onLap(s: Sled, lapTime: Float, lap: Int, best: Boolean) {}
     fun onFinish(s: Sled, place: Int) {}
+    fun onFall(s: Sled) {}
 }
 
 /** Owns the six sleds and runs the whole race simulation with a fixed time step. */
@@ -250,6 +251,12 @@ class Race(
             sl.update(dt, track, proxy)
             trackLaps(sl)
             if (sl.stuckTime > 2.0f && state == RaceState.RACING) { sl.recover(track); sl.stuckTime = 0f }
+            // mountain road: fell off the edge into the valley -> back on the road
+            if (track.def.climb > 0f && state != RaceState.COUNTDOWN) {
+                val below = track.roadHeight(sl.pos.s, 0f) - sl.y
+                if (sl.pos.dist > track.halfWidth(sl.pos.s) + 8f && below > 7f) sl.fallTime += dt else sl.fallTime = 0f
+                if (sl.fallTime > 1.0f) { sl.fallTime = 0f; events?.onFall(sl); sl.recover(track) }
+            }
         }
         collideSleds()
         val pl = sleds[0]

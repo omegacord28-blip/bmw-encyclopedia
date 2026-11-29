@@ -38,6 +38,8 @@ class SoundEngine {
     @Volatile var ice = false           // brighter, ringing skid on ice
     @Volatile var ambient = false       // wind in the trees
     @Volatile var windMul = 1f
+    @Volatile var music = true
+    @Volatile var musicMode = 1          // 0 silent, 1 menu (calm), 2 race (with drums)
 
     private val fx = ConcurrentLinkedQueue<Fx>()
     private val active = ArrayList<Fx>()
@@ -143,11 +145,52 @@ class SoundEngine {
         }
     }
 
+    // ---- procedural music: Am - F - C - G, bass, arpeggio, pad and drums ----
+    private var musicSample = 0L
+    private val bpm = 124f
+    private val chords = arrayOf(intArrayOf(57, 60, 64), intArrayOf(53, 57, 60), intArrayOf(48, 52, 55), intArrayOf(55, 59, 62))
+    private val arpOrder = intArrayOf(0, 1, 2, 1, 0, 2, 1, 2)
+    private fun midi(n: Int) = (440.0 * Math.pow(2.0, (n - 69) / 12.0)).toFloat()
+
+    private fun scheduleMusic(n: Int) {
+        val mode = musicMode
+        if (!music || mode == 0) { musicSample += n; return }
+        val stepLen = RATE * 60.0 / bpm / 4.0
+        val start = musicSample; val end = start + n
+        var k = Math.ceil(start / stepLen).toLong()
+        while (k * stepLen < end) {
+            val delay = ((k * stepLen - start) / RATE).toFloat()
+            val bar = ((k / 16) % 4).toInt(); val st = (k % 16).toInt()
+            val phrase = ((k / 64) % 4).toInt()
+            val ch = chords[bar]
+            val v = if (mode == 2) 0.85f else 1f
+            val beat = (60f / bpm)
+            if (st == 0) for (t in ch) active.add(Fx(0, midi(t), midi(t), beat * 4f, 0.05f * v, delay, 1.2f, 4.5f, true))
+            if (st % 2 == 0) {
+                val root = midi(ch[0] - 24)
+                active.add(Fx(0, root, root, beat * 0.45f, 0.16f * v, delay))
+                active.add(Fx(1, root, root, beat * 0.3f, 0.025f * v, delay))
+            }
+            if (mode == 2 || phrase >= 1) {
+                val note = ch[arpOrder[st % 8]] + if ((st / 8 + phrase) % 2 == 0) 12 else 24
+                if (st % 2 == 0 || mode == 2) active.add(Fx(0, midi(note), midi(note), beat * 0.22f, 0.055f * v, delay))
+            }
+            if (mode == 2) {
+                if (st == 0 || st == 8 || (st == 10 && phrase % 2 == 1)) active.add(Fx(0, 140f, 42f, 0.18f, 0.5f, delay))
+                if (st == 4 || st == 12) active.add(Fx(2, 2200f, 900f, 0.13f, 0.22f, delay))
+                if (st % 2 == 1) active.add(Fx(2, 9000f, 8000f, 0.035f, 0.07f, delay))
+            }
+            k++
+        }
+        musicSample = end
+    }
+
     /** Fills [buf] with the next block of mono samples (-1..1). No libGDX calls: unit-testable. */
     fun mix(buf: FloatArray) {
         val n = buf.size
         val dt = 1f / RATE
         while (true) { val f = fx.poll() ?: break; active.add(f) }
+        if (enabled) scheduleMusic(n) else musicSample += n
         val on = enabled && engineActive
         val targetGain = if (on) 0.16f + 0.14f * engineLoad + 0.1f * enginePitch else 0f
         val targetFreq = 38f + 120f * enginePitch + 18f * engineLoad

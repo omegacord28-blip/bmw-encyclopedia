@@ -56,4 +56,13 @@ class SoundTest {
             assertTrue(rms(out) > 0.01f && out.all { abs(it) <= 1f }, "animal call audible and bounded")
         }
     }
+
+    @Test
+    fun musicPlaysAndCanBeSilenced() {
+        val race = SoundEngine().apply { musicMode = 2 }
+        val out = render(race, 4f)
+        assertTrue(rms(out) > 0.02f && out.all { abs(it) <= 1f }, "race music audible and bounded: ${rms(out)}")
+        val off = SoundEngine().apply { music = false }
+        assertTrue(rms(render(off, 2f)) < 1e-4f, "music off is silent")
+    }
 }

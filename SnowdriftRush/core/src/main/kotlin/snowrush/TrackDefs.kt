@@ -16,6 +16,7 @@ class TrackDef(
     val noisePhase: Float = 0f,
     val rollerAmp: Float = 0.9f,
     val lake: FloatArray? = null,   // u, lateral offset, radius of a frozen lake the road crosses
+    val climb: Float = 0f,          // metres the road climbs above the valley (mountain road with drop-offs)
 )
 
 object TrackDefs {
@@ -85,5 +86,16 @@ object TrackDefs {
         lake = floatArrayOf(0.10f, 55f, 125f),
     )
 
-    val ALL = listOf(CLASSIC, BIG_AIR, CANYON, LAKE)
+    val SERPENTINE = TrackDef(
+        id = "serp", name = "ГІРСЬКИЙ СЕРПАНТИН", desc = "ШПИЛЬКИ НАД ПРІРВОЮ, ПІДЙОМ У ГОРИ",
+        control = pts(0, 0, 60, 0, 120, 0, 180, 0, 220, 0, 273, -17, 306, -62, 306, -118, 273, -163, 220, -180, 160, -180, 100, -180, 40, -180, 0, -180, -53, -197, -86, -242, -86, -298, -53, -343, 0, -360, 60, -360, 120, -360, 180, -360, 240, -360, 320, -355, 400, -325, 460, -265, 490, -185, 495, -95, 480, -5, 440, 75, 370, 135, 280, 165, 180, 170, 80, 160, 20, 150, -40, 140, -89, 119, -110, 70, -89, 21, -40, 0),
+        scale = 0.9f, laps = 2,
+        rampU = floatArrayOf(0.405f, 0.80f),
+        rampK = floatArrayOf(1.3f, 1.6f),
+        patches = listOf(Patch(0.29f, 0.34f, Surface.ICE, 0), Patch(0.60f, 0.63f, Surface.DEEP, 1)),
+        noiseAmp = 0.6f, noisePhase = 3.3f, rollerAmp = 0.5f,
+        climb = 42f,
+    )
+
+    val ALL = listOf(CLASSIC, BIG_AIR, CANYON, LAKE, SERPENTINE)
 }

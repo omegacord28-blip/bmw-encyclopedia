@@ -375,7 +375,8 @@ class Track(val def: TrackDef = TrackDefs.CLASSIC) {
         val w = wrap(s); val i = segOf(w); val t = w / ds - i
         val rollerAmp = def.rollerAmp * max(0f, sin(2f * PI.toFloat() * w / length * 3f + 1f))
         val rollers = rollerAmp * sin(2f * PI.toFloat() * w / length * ROLLER_PERIODS)
-        return baseH[i] + (baseH[(i + 1) % n] - baseH[i]) * t + rollers
+        val climb = if (def.climb > 0f) def.climb * (0.5f - 0.5f * kotlin.math.cos(2f * PI.toFloat() * w / length)) else 0f
+        return baseH[i] + (baseH[(i + 1) % n] - baseH[i]) * t + rollers + climb
     }
 
     fun rampHeight(s: Float): Float {
