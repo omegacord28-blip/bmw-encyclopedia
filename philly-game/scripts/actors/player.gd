@@ -9,6 +9,7 @@ const GRAVITY := 24.0
 
 signal hurt_taken(amount: float)
 signal died
+signal footstep(strength: float)          # a foot comes down (0..1, louder when running)
 
 const MAX_HEALTH := 100.0
 
@@ -151,6 +152,8 @@ func _animate(delta: float, speed: float) -> void:
 	else:
 		_stride = lerpf(_stride, roundf(_stride / PI) * PI, 10.0 * delta)
 	var sw := sin(_stride) * amp
+	if speed > 0.8 and is_on_floor() and sign(sin(_stride)) != sign(sin(_stride - delta * (4.0 + speed * 1.3))) and amp > 0.05:
+		footstep.emit(clampf(speed / RUN_SPEED, 0.25, 1.0))
 	_limbs[0].rotation.x = sw
 	_limbs[1].rotation.x = -sw
 	_limbs[2].rotation.x = -sw

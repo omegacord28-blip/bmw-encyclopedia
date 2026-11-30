@@ -40,6 +40,7 @@ var _daynight: DayNight
 var _weather: Weather
 var _navigator: Navigator
 var _sound: SoundManager
+var _radio: Radio
 var _env: Environment
 var _sun: DirectionalLight3D
 var _sky_mat: ProceduralSkyMaterial
@@ -61,6 +62,11 @@ func _ready() -> void:
 
 	_sound = SoundManager.new()
 	add_child(_sound)
+	_sound.daynight = _daynight
+	_radio = Radio.new()
+	add_child(_radio)
+	_radio.set_volume(float(SaveData.get_setting("radio_volume")))
+	_radio.set_station(int(SaveData.get_setting("radio")), false)
 
 	_hud = Hud.new()
 	add_child(_hud)
@@ -71,6 +77,7 @@ func _ready() -> void:
 	_weather.name = "Weather"
 	add_child(_weather)
 	_weather.setup(_env, _daynight, _cam)
+	_sound.weather = _weather
 	_weather.changed.connect(func(s: int) -> void: _hud.toast(Weather.TOASTS[s], 3.0))
 	_weather.set_mode(int(SaveData.get_setting("weather_mode")), false)
 	_weather.snap()
@@ -82,6 +89,8 @@ func _ready() -> void:
 	_hud.settings.time_skip.connect(func(h: float) -> void: _daynight.advance(h))
 	_hud.settings.time_set.connect(func(h: float) -> void: _daynight.set_hour(h))
 	_hud.settings.volume_changed.connect(_apply_volume)
+	_hud.settings.radio_volume_changed.connect(_radio.set_volume)
+	_hud.radio_pressed.connect(_next_station)
 	_hud.menu_pressed.connect(_hud.settings.open_screen)
 	_hud.set_notice("Завантаження карти…")
 	await get_tree().process_frame      # let the loading notice reach the screen first
@@ -99,6 +108,7 @@ func _ready() -> void:
 	_player = Player.new()
 	add_child(_player)
 	_player.hurt_taken.connect(_hud.damage_flash)
+	_player.footstep.connect(_sound.play_step)
 	_player.died.connect(_on_wasted)
 	_car = Car.new()
 	add_child(_car)
@@ -760,6 +770,9 @@ func _process(delta: float) -> void:
 		_daynight.advance(3.0)
 	if Input.is_action_just_pressed("tune"):
 		_open_shop()
+	if Input.is_action_just_pressed("radio"):
+		_next_station()
+	_radio.set_listening(_state == State.IN_CAR)
 	_save_timer -= delta
 	if _save_timer <= 0.0:
 		_save_timer = AUTOSAVE_EVERY
@@ -937,6 +950,15 @@ func _update_navigation(delta: float, a: Node3D) -> void:
 		_route_line.show_route(_navigator.route_ahead(260.0), _navigator.route_ahead_z(260.0))
 
 
+## The radio button / R: the next station (then off), only while you sit in a car.
+func _next_station() -> void:
+	if _state != State.IN_CAR or _player == null:
+		return
+	_radio.next()
+	SaveData.set_setting("radio", _radio.station)
+	_hud.toast("Радіо: %s" % _radio.station_name(_radio.station), 2.5)
+
+
 func _apply_volume(v: float) -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(clampf(v, 0.0, 1.0)) if v > 0.001 else -80.0)
 
@@ -944,7 +966,7 @@ func _apply_volume(v: float) -> void:
 func _setup_inputs() -> void:
 	var keys := {
 		"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D,
-		"interact": KEY_F, "cam_next": KEY_C, "time_skip": KEY_T, "map": KEY_M, "tune": KEY_U,
+		"interact": KEY_F, "cam_next": KEY_C, "time_skip": KEY_T, "map": KEY_M, "tune": KEY_U, "radio": KEY_R,
 	}
 	for action: String in keys:
 		if not InputMap.has_action(action):

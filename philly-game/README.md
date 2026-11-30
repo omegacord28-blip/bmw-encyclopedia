@@ -28,7 +28,8 @@ No third-party game names, logos or assets.
 | 18 | **Your game, your car**: the game continues where you left off (position, car, damage, time), tuning shop at the repair shops (engine / tyres / brakes / body, 3 levels), new game | done |
 | 19 | **The look of the city**: ground levelled under every road (no earth sticking out of the asphalt), American houses (siding / brick, gable roofs, chimneys, doors, garages, drives, mown front lawns), 2 m concrete-slab sidewalks, real car shapes | done |
 | 20 | **Living streets**: people with real shapes (shoulders, head with hair and eyes, hands, shoes), four tree species, mailboxes / hydrants / bins / picket fences / family cars on driveways / utility poles with wires, brake lights | done |
-| 21 | **Pedestrians keep off the road**: they follow the pavement lines round corners, turn round on the same pavement, run away along the pavement; a carjacked driver runs for the nearest pavement | **done (this commit)** |
+| 21 | **Pedestrians keep off the road**: they follow the pavement lines round corners, turn round on the same pavement, run away along the pavement; a carjacked driver runs for the nearest pavement | done |
+| 22 | **Radio and city sounds**: a car radio with three synthesised stations (rock, jazz, hip-hop; button / R, saved), footsteps, birds by day, crickets at night | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -89,6 +90,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage22.gd   # station files, Radio (loop, cycle, volume, off), footsteps, birds by day, crickets at night, the button / R / saved station
 godot --headless -s tests/smoke_stage21.gd   # 57 000 pedestrian samples off the asphalt, dead end, corners (both hands), running away, a carjacked driver
 godot --headless -s tests/smoke_stage20.gd   # person meshes, tree species, yard and street props, driveway cars, brake lights, pedestrians + player
 godot --headless -s tests/smoke_stage19.gd   # roads level across, house / lawn geometry, slab + lawn textures, car shapes, parked mesh, wheels
@@ -468,6 +470,23 @@ Now (`PedestrianManager._plan / _switch / _walk`):
 - Knocked-down pedestrians lie where they were hit (they do move with the car).
 Measured now (57 000 samples, 5 places, 120 s each): 0.01 % on the asphalt of its own street, 1.5 % on a street it
 crosses; every dead-end turn and corner of both hands tested stays at least 0.3 m off the carriageway.
+
+## Radio and city sounds (stage 22)
+
+- **Radio** (`Radio`, `tools/make_radio.py`): three stations, rendered offline by a small standard-library synthesiser
+  into `assets/audio/radio_*.wav` (16 kHz mono 16-bit, seamless 60-64 s loops, ~2 MB each): *Philly Rock 101.1*
+  (128 bpm, A minor: pumping bass, drums, guitar stabs, arpeggio lead), *Jazz Avenue 89.5* (96 bpm swing: walking bass,
+  electric piano, ride cymbal, a wandering line) and *Beat Block 95.3* (90 bpm boom-bap: 808 bass, snare, swung hats,
+  bells). The *Радіо* button (top right, only in a car) or R tunes to the next station and then off, with a burst of
+  tuning static; the toast shows the name. It plays only while you sit in a car and the game is not paused, and starts
+  at a random point of the loop. The station and the radio volume (settings, *Звук і інше*) are saved.
+- **Footsteps**: `Player.footstep` fires every time a foot comes down; `SoundManager.play_step` plays one of three
+  generated thuds (louder when running, pitch varies).
+- **Birds and crickets** (`SoundManager._ambience`): by day (night factor < 0.35) a chirp every 2.5-8 s, at night a
+  looping cricket chorus fading in; nothing in the rain.
+- The mission hint line at the top shrinks to fit between the clock and the new button.
+- Not done: radio news / talk, DJ voices, ads, radio in other people's cars, positional sound for parked radios,
+  separate footstep sounds for grass / water, doors.
 
 ## Physics notes
 

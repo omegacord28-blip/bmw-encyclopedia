@@ -10,6 +10,7 @@ signal weather_mode_changed(mode: int)
 signal time_skip(hours: float)
 signal time_set(hour: float)
 signal volume_changed(volume: float)
+signal radio_volume_changed(volume: float)
 signal new_game_requested
 signal closed
 
@@ -354,6 +355,9 @@ func _build_other() -> Control:
 	p.add_child(_slider_row("volume", "Гучність", 0.0, 1.0, 0.05, func(x: float) -> void:
 		SaveData.set_setting("volume", x)
 		volume_changed.emit(x)))
+	p.add_child(_slider_row("radio_volume", "Гучність радіо", 0.0, 1.0, 0.05, func(x: float) -> void:
+		SaveData.set_setting("radio_volume", x)
+		radio_volume_changed.emit(x)))
 	var cr := make_button("Автори та джерела даних")
 	cr.pressed.connect(func() -> void:
 		close_screen()
@@ -428,7 +432,7 @@ func sync_from_profile() -> void:
 	var d := SaveData.load_data()
 	_select("steer_mode", int(d["steer_mode"]))
 	_select("left_hand", 1 if bool(d["left_hand"]) else 0)
-	for k in ["sensitivity", "button_scale", "button_opacity", "volume"]:
+	for k in ["sensitivity", "button_scale", "button_opacity", "volume", "radio_volume"]:
 		(_sliders[k] as HSlider).value = float(d[k])
 		(_sliders[k] as HSlider).value_changed.emit(float(d[k]))
 	(_checks["tilt_invert"] as Button).button_pressed = bool(d["tilt_invert"])

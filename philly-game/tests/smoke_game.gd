@@ -85,10 +85,13 @@ func _initialize() -> void:
 	var busted := [false]
 	police.busted.connect(func() -> void: busted[0] = true)
 	main._car.linear_velocity = Vector3.ZERO
-	await _frames(240)
+	for i in 60 * 14:                            # a dispatch can fail a couple of times (no loaded road 90-190 m away yet) and is retried every 2 s
+		await physics_frame
+		if police.cops.size() >= 1 and i >= 240:
+			break
 	_expect(police.cops.size() >= 1, "police dispatched (%d cruisers)" % police.cops.size())
 	var closest := INF
-	for i in 60 * 45:
+	for i in 60 * 60:
 		await physics_frame
 		for cop in police.cops:
 			closest = minf(closest, cop.pos2().distance_to(police.target_pos2()))

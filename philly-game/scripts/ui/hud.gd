@@ -8,6 +8,7 @@ signal camera_pressed
 signal map_pressed
 signal menu_pressed
 signal tune_pressed
+signal radio_pressed
 
 ## Steering modes (setting "steer_mode").
 enum { STEER_STICK, STEER_ARROWS, STEER_WHEEL, STEER_TILT }
@@ -26,6 +27,7 @@ var interact_btn := TouchButton.new("Сісти", 62.0, Color(1.0, 0.85, 0.2))
 var tune_btn := TouchButton.new("Тюнінг", 54.0, Color(0.25, 0.85, 1.0))
 var cam_btn := TouchButton.new("Камера", 46.0, Color(0.75, 0.88, 1.0))
 var map_btn := TouchButton.new("Карта", 46.0, Color(0.75, 0.88, 1.0))
+var radio_btn := TouchButton.new("Радіо", 46.0, Color(0.85, 0.7, 1.0))
 var menu_btn := TouchButton.new("Меню", 46.0, Color(1.0, 1.0, 1.0))
 var settings := SettingsScreen.new()
 var shop := ShopScreen.new()
@@ -72,7 +74,7 @@ func _ready() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash)
 	process_mode = Node.PROCESS_MODE_ALWAYS       # the map screen runs while the game is paused
-	for c: Control in [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, tune_btn, cam_btn, map_btn,
+	for c: Control in [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, tune_btn, cam_btn, map_btn, radio_btn,
 			menu_btn, _attrib, minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice,
 			_speed, _credits, map, settings, shop]:
 		add_child(c)
@@ -101,6 +103,7 @@ func _ready() -> void:
 	cam_btn.tapped.connect(func() -> void: camera_pressed.emit())
 	menu_btn.tapped.connect(func() -> void: menu_pressed.emit())
 	tune_btn.tapped.connect(func() -> void: tune_pressed.emit())
+	radio_btn.tapped.connect(func() -> void: radio_pressed.emit())
 	_attrib.text = "© учасники OpenStreetMap · ліцензія ODbL · висоти: USGS 3DEP"
 	_style(_attrib, 15, 4)
 	_attrib.modulate = Color(1, 1, 1, 0.75)
@@ -143,7 +146,7 @@ func apply_settings() -> void:
 
 
 func _touch_controls() -> Array[Control]:
-	return [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, tune_btn, cam_btn, map_btn, menu_btn]
+	return [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, tune_btn, cam_btn, map_btn, radio_btn, menu_btn]
 
 
 ## x of a point `x` px from the left edge; with left-hand mode it is mirrored to the right edge.
@@ -187,6 +190,7 @@ func layout_for(s: Vector2) -> void:
 	_place(menu_btn, Vector2(s.x - 14.0 - tr, ty))
 	_place(map_btn, Vector2(s.x - 14.0 - tr * 3.0 - 14.0, ty))
 	_place(cam_btn, Vector2(s.x - 14.0 - tr * 5.0 - 28.0, ty))
+	_place(radio_btn, Vector2(s.x - 14.0 - tr * 7.0 - 42.0, ty))
 	map.position = Vector2.ZERO
 	map.size = s
 	settings.position = Vector2.ZERO
@@ -198,8 +202,9 @@ func layout_for(s: Vector2) -> void:
 	_attrib.position = Vector2(s.x * 0.5 - 150, s.y - 26)
 	minimap.position = Vector2(14, 104)
 	_clock.position = Vector2(s.x * 0.5 - 40, 56)
-	var row_left := s.x - 14.0 - tr * 5.0 - 28.0 - tr          # the mission line stays clear of the top-right buttons
+	var row_left := s.x - 14.0 - tr * 7.0 - 42.0 - tr          # the mission line stays clear of the top-right buttons
 	var mission_w := minf(s.x * 0.6, (row_left - s.x * 0.5 - 8.0) * 2.0)
+	_mission.add_theme_font_size_override("font_size", int(clampf(22.0 * mission_w / 820.0, 14.0, 22.0)))     # the hint shrinks to fit
 	_mission.size = Vector2(mission_w, 34)
 	_mission.position = Vector2(s.x * 0.5 - mission_w * 0.5, 96)
 	_money.position = Vector2(14, 342)
@@ -237,6 +242,7 @@ func set_context(in_car: bool, can_interact: bool, jack := false, can_tune := fa
 	_speed.visible = in_car
 	interact_btn.visible = can_interact
 	tune_btn.visible = _can_tune
+	radio_btn.visible = in_car
 	interact_btn.set_label("Вийти" if in_car else ("Викрасти" if jack else "Сісти"))
 
 

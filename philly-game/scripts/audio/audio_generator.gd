@@ -150,3 +150,76 @@ static func explosion() -> AudioStreamWAV:
 	_explosion = _to_wav(s)
 	_explosion.loop_mode = AudioStreamWAV.LOOP_DISABLED
 	return _explosion
+
+
+## A one-shot (no loop) 16-bit mono stream.
+static func _one_shot(samples: PackedFloat32Array) -> AudioStreamWAV:
+	var wav := _to_wav(samples)
+	wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	return wav
+
+
+## A footstep on pavement: a short thud plus a dry click, `variant` 0..2 changes the pitch a little.
+static func footstep(variant: int) -> AudioStreamWAV:
+	var n := int(RATE * 0.11)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31 + variant
+	var f := 95.0 + 18.0 * variant
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.35)
+		s[i] = (sin(TAU * f * t) * exp(-t * 55.0) * 0.8 + lp * exp(-t * 70.0) * 0.55) * 0.9
+	return _one_shot(s)
+
+
+## A bird: two or three quick rising / falling whistles.
+static func bird_chirp(variant: int) -> AudioStreamWAV:
+	var notes := 2 + variant % 2
+	var n := int(RATE * (0.12 * notes + 0.05))
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var base := 2400.0 + 500.0 * float(variant)
+	var ph := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var k := int(t / 0.12)
+		var u := fmod(t, 0.12) / 0.12
+		var env := sin(PI * u) * (1.0 if k < notes else 0.0)
+		var f := base * (1.0 + 0.25 * u * (1.0 if (k + variant) % 2 == 0 else -1.0)) + 200.0 * float(k)
+		ph += TAU * f / RATE
+		s[i] = (sin(ph) + 0.25 * sin(ph * 2.0)) * env * 0.35
+	return _one_shot(s)
+
+
+## Crickets at night: a 2 s loop of 4 kHz chirp bursts (whole bursts, so it repeats without a click).
+static func crickets() -> AudioStreamWAV:
+	var n := RATE * 2
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		var t := float(i) / RATE
+		var u := fmod(t, 0.5) / 0.5                          # four chirp groups per loop, each of 3 pulses
+		var pulse := fmod(u * 3.0, 1.0)
+		var env := (1.0 if u < 0.62 else 0.0) * (0.5 + 0.5 * sin(PI * pulse))
+		s[i] = sin(TAU * 4300.0 * t + 6.0 * sin(TAU * 40.0 * t)) * env * 0.12
+	return _to_wav(s)
+
+
+## Tuning between radio stations: a sweep of filtered noise with a whistle, 0.35 s.
+static func tune_static() -> AudioStreamWAV:
+	var n := int(RATE * 0.35)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var env := sin(PI * t / 0.35)
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.45)
+		var whistle := sin(TAU * (500.0 + 2600.0 * t / 0.35) * t) * 0.18
+		s[i] = (lp * 0.5 + whistle) * env
+	return _one_shot(s)

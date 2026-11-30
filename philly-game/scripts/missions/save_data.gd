@@ -19,6 +19,8 @@ const SETTINGS := {
 	"tilt_neutral": 0.0,              # accelerometer x at the neutral pose, m/s2
 	"volume": [0.8, 0.0, 1.0],
 	"weather_mode": [-1, -1, 3],      # -1 automatic, else a Weather state
+	"radio": [-1, -1, 2],             # car radio: -1 off, else the station
+	"radio_volume": [0.7, 0.0, 1.0],
 }
 
 
