@@ -2,7 +2,10 @@ class_name PedestrianManager
 extends Node3D
 ## Pedestrians that stroll along sidewalks of the road graph. They keep to one
 ## side of the street and take the corner on that side at every junction (so they
-## circle blocks); dead end -> turn around.
+## circle blocks); dead end -> turn around. They never cut across the asphalt: at a corner they switch
+## streets where the two pavement lines meet (`_plan`), a turn-around keeps the same pavement, and
+## a scared pedestrian runs along the pavement, not over the road. The only asphalt they walk
+## on is the mouth of a side street they cross straight on (a bit faster).
 ## They jump away from speeding cars, flee from carjackings and fall when hit.
 ## Drawn with 4 MultiMeshes (torso, head, arms, legs) with swinging limbs.
 
@@ -52,7 +55,16 @@ class Ped:
 	var pants := Color.BLACK
 	var skin := Color.WHITE
 	var hair := Color.BLACK
-	var stray := false       # carjacked driver: no sidewalk to return to
+	var stray := false       # carjacked driver: still on the road, running for the nearest pavement
+	var cur := 1.4           # speed this frame (limb swing)
+	var planned := false
+	var next := Vector2i(-1, 1)     # (edge, direction) after the next junction
+	var next_side := 1
+	var next_s := 0.0
+	var corner := 0.0               # remaining distance on this edge at which the switch happens (< 0 = past the node)
+	var cross_half := 0.0           # half width of the streets crossed straight on at the next junction
+	var kink := Vector2.ZERO        # small leftover offset after a switch, fades out
+	var target := Vector2.ZERO      # stray: the pavement point to run to
 
 var max_peds := 50           # size of the draw buffers
 var limit := 50              # how many may be alive (quality setting)
@@ -90,14 +102,41 @@ func ped_count() -> int:
 	return peds.size()
 
 
-## A driver dragged out of a carjacked car runs away from `from`.
+## A driver dragged out of a carjacked car runs for the nearest pavement (and then walks on like anyone else).
 func spawn_fleeing(pos: Vector2, from: Vector2) -> void:
 	if peds.size() >= max_peds:
 		peds.remove_at(0)
 	var p := _new_ped()
 	p.pos = pos
 	p.stray = true
-	_flee(p, from, 4.0)
+	var best := INF
+	for ei in graph.edges_near(pos, 45.0):
+		var e := graph.edges[ei]
+		if not e.sidewalk or e.length < 4.0:
+			continue
+		for i in e.pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(pos, e.pts[i], e.pts[i + 1])
+			var d := q.distance_to(pos)
+			if d < best:
+				best = d
+				p.edge_idx = ei
+				var seg := e.cum[i + 1] - e.cum[i]
+				var tt := 0.0 if seg < 0.001 else e.pts[i].distance_to(q) / (e.pts[i + 1] - e.pts[i]).length()
+				p.s = e.cum[i] + tt * seg
+	if best == INF:                                 # no pavement around: just run away
+		p.stray = true
+		p.state = RETURN
+		p.target = pos + (pos - from).normalized() * 25.0
+		peds.append(p)
+		return
+	var e2 := graph.edges[p.edge_idx]
+	p.dir = 1 if _rng.randf() < 0.5 else -1
+	var t := e2.tangent_at(p.s) * p.dir
+	var rn := Vector2(-t.y, t.x)
+	var centre := e2.point_at(p.s)
+	p.side = 1 if (pos - centre).dot(rn) >= 0.0 else -1
+	p.target = centre + rn * (p.side * (e2.width * 0.5 + SIDEWALK_MID))
+	p.state = RETURN
 	peds.append(p)
 
 
@@ -123,12 +162,21 @@ func scare(at: Vector2, radius: float) -> void:
 			_flee(p, at, 3.0)
 
 
+## Run away from `from` along the pavement (the way the street lets us): the walk direction turns to face away.
 func _flee(p: Ped, from: Vector2, seconds: float) -> void:
+	if p.stray:
+		return
+	var e := graph.edges[p.edge_idx]
 	var away := p.pos - from
+	var t := e.tangent_at(p.s)
+	var want := 1 if away.dot(t) >= 0.0 else -1
 	if away.length() < 0.1:
-		away = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1))
+		want = 1 if _rng.randf() < 0.5 else -1
+	if want != p.dir:                               # turn round on the same pavement: the same physical offset
+		p.dir = want
+		p.side = -p.side
+		p.planned = false
 	p.state = FLEE
-	p.vel = away.normalized() * _rng.randf_range(4.0, 5.5)
 	p.timer = seconds
 
 
@@ -198,8 +246,7 @@ func _draw_peds() -> void:
 		if p.state == DOWN:
 			root = Transform3D(Basis(Vector3.UP, p.yaw) * Basis(Vector3.RIGHT, -PI * 0.5), Vector3(p.pos.x, y0 + 0.13, p.pos.y))
 		else:
-			var spd := p.vel.length() if p.state != WALK else p.speed
-			var amp := clampf(spd / 5.0, 0.25, 0.95)
+			var amp := clampf(p.cur / 5.0, 0.25, 0.95)
 			sw = sin(p.stride) * amp
 			var bob := absf(cos(p.stride)) * 0.04 * amp
 			root = Transform3D(Basis(Vector3.UP, p.yaw), Vector3(p.pos.x, y0 + bob, p.pos.y))
@@ -298,56 +345,81 @@ func _step(p: Ped, delta: float) -> void:
 			return
 		FLEE:
 			p.timer -= delta
-			p.pos += p.vel * delta
-			p.yaw = lerp_angle(p.yaw, atan2(-p.vel.x, -p.vel.y), 10.0 * delta)
-			p.stride += delta * p.vel.length() * 2.6
 			if p.timer <= 0.0:
-				p.state = RETURN
-			return
-		RETURN:
-			if p.stray:
-				p.pos += p.vel.normalized() * 1.5 * delta
-				p.stride += delta * 4.0
-				return
-			var e := graph.edges[p.edge_idx]
-			var home := e.point_at(p.s) + p.nrm * p.lat
-			var to := home - p.pos
-			if to.length() < 0.3:
 				p.state = WALK
-				return
-			p.vel = to.normalized() * 1.6
-			p.pos += p.vel * delta
-			p.yaw = lerp_angle(p.yaw, atan2(-p.vel.x, -p.vel.y), 8.0 * delta)
-			p.stride += delta * 4.5
+			_walk(p, delta, 3.2)
 			return
+		RETURN:                                     # a carjacked driver running for the pavement
+			var to := p.target - p.pos
+			if to.length() < 0.4:
+				p.state = WALK
+				p.stray = false
+				p.planned = false
+				p.kink = Vector2.ZERO
+				return
+			var v := to.normalized() * 4.5
+			p.pos += v * delta
+			p.cur = 4.5
+			p.yaw = lerp_angle(p.yaw, atan2(-v.x, -v.y), 10.0 * delta)
+			p.stride += delta * 11.0
+			return
+	_walk(p, delta, 1.0)
+
+
+func _remaining(p: Ped, e: RoadGraph.Edge) -> float:
+	return e.length - p.s if p.dir > 0 else p.s
+
+
+## Where the pedestrian stands for its s on edge `e`: on the pavement line, one half-width plus 1 m from the centre
+## line, on its own side. Beyond the ends of the edge the line simply goes on straight.
+func _nominal(p: Ped, e: RoadGraph.Edge) -> Vector2:
+	var sc := clampf(p.s, 0.0, e.length)
+	var tg := e.tangent_at(sc)
+	var t := tg * p.dir
+	return e.point_at(sc) + tg * (p.s - sc) + Vector2(-t.y, t.x) * (p.side * (e.width * 0.5 + SIDEWALK_MID))
+
+
+func _walk(p: Ped, delta: float, mult: float) -> void:
 	var e := graph.edges[p.edge_idx]
-	p.s += p.dir * p.speed * delta
-	if p.dir > 0 and p.s >= e.length:
-		_turn(p, e, e.b, p.s - e.length)
-	elif p.dir < 0 and p.s <= 0.0:
-		_turn(p, e, e.a, -p.s)
-	e = graph.edges[p.edge_idx]
-	var t := e.tangent_at(p.s) * p.dir
-	var k := 1.0 - exp(-6.0 * delta)
+	if not p.planned:
+		_plan(p, e)
+	var spd := p.speed * mult
+	if p.cross_half > 0.0 and absf(_remaining(p, e)) < p.cross_half:
+		spd *= 1.5                                  # hurry over the mouth of a side street
+	p.cur = spd
+	p.s += p.dir * spd * delta
+	if _remaining(p, e) <= p.corner:
+		_switch(p, p.corner - _remaining(p, e))
+		e = graph.edges[p.edge_idx]
+	var nominal := _nominal(p, e)
+	p.kink *= exp(-6.0 * delta)
+	p.pos = nominal + p.kink
+	var tg := e.tangent_at(clampf(p.s, 0.0, e.length))
+	var t := tg * p.dir
+	var k := 1.0 - exp(-8.0 * delta)
 	p.fwd = _safe(p.fwd.lerp(t, k), t)
-	p.nrm = _safe(p.nrm.lerp(Vector2(-t.y, t.x), k), Vector2(-t.y, t.x))
-	p.lat = move_toward(p.lat, p.side * (e.width * 0.5 + SIDEWALK_MID), 2.5 * delta)
-	p.pos = e.point_at(p.s) + p.nrm * p.lat
+	p.nrm = Vector2(-t.y, t.x)
+	p.lat = p.side * (e.width * 0.5 + SIDEWALK_MID)
 	p.yaw = atan2(-p.fwd.x, -p.fwd.y)
-	p.stride += delta * (2.5 + p.speed * 1.8)
+	p.stride += delta * (2.5 + spd * 1.8)
 
 
-## At a junction: take the corner on our own side (right-handers turn right as
-## far as possible, left-handers left). No exit -> turn around on the same
-## physical sidewalk (our left becomes our right).
-func _turn(p: Ped, e: RoadGraph.Edge, node_id: int, over: float) -> void:
-	var opts := graph.walk_exits(node_id, p.edge_idx)
-	if opts.is_empty():
-		p.dir = -p.dir
-		p.side = -p.side
-		p.s = clampf(over if p.dir > 0 else e.length - over, 0.0, e.length)
+## Chooses what comes after the node at the end of this edge, and where the two pavement lines meet there (the
+## corner): the pedestrian changes street at that point, so it follows the pavements round the corner and never cuts
+## across the asphalt. Right-handers take the rightmost exit, left-handers the leftmost; at a dead end the way back.
+func _plan(p: Ped, e: RoadGraph.Edge) -> void:
+	p.planned = true
+	var node := e.b if p.dir > 0 else e.a
+	var end_s := e.length if p.dir > 0 else 0.0
+	var opts := graph.walk_exits(node, p.edge_idx)
+	p.cross_half = 0.0
+	if opts.is_empty():                              # dead end: back along the same pavement
+		p.next = Vector2i(p.edge_idx, -p.dir)
+		p.next_side = -p.side
+		p.next_s = end_s
+		p.corner = 0.0
 		return
-	var t_in := e.tangent_at(e.length if p.dir > 0 else 0.0) * p.dir
+	var t_in := e.tangent_at(end_s) * p.dir
 	var best := opts[0]
 	var best_angle := -INF if p.side > 0 else INF
 	for o in opts:
@@ -357,10 +429,42 @@ func _turn(p: Ped, e: RoadGraph.Edge, node_id: int, over: float) -> void:
 		if (p.side > 0 and ang > best_angle) or (p.side < 0 and ang < best_angle):
 			best_angle = ang
 			best = o
-	var ne2 := graph.edges[best.x]
-	p.edge_idx = best.x
-	p.dir = best.y
-	p.s = clampf(over if p.dir > 0 else ne2.length - over, 0.0, ne2.length)
+	var nb := graph.edges[best.x]
+	var tb := nb.tangent_at(0.0 if best.y > 0 else nb.length) * best.y
+	var off_a := Vector2(-t_in.y, t_in.x) * (p.side * (e.width * 0.5 + SIDEWALK_MID))
+	var off_b := Vector2(-tb.y, tb.x) * (p.side * (nb.width * 0.5 + SIDEWALK_MID))
+	var cr := t_in.x * tb.y - t_in.y * tb.x
+	var u := 0.0
+	var v := 0.0
+	if absf(cr) > 0.3:                               # where the two pavement lines cross
+		var d := off_b - off_a
+		u = clampf((d.x * tb.y - d.y * tb.x) / cr, -14.0, 14.0)
+		v = clampf((d.x * t_in.y - d.y * t_in.x) / cr, -14.0, 14.0)
+	p.next = best
+	p.next_side = p.side
+	p.corner = -u
+	p.next_s = v if best.y > 0 else nb.length - v
+	# streets crossed straight on at this node: hurry across them
+	var g := graph.nodes[node] as RoadGraph.GNode
+	for ei in g.edges:
+		if ei != p.edge_idx and ei != best.x:
+			p.cross_half = maxf(p.cross_half, graph.edges[ei].width * 0.5 + 1.0)
+
+
+## Changes to the planned edge; `over` = how far past the switch point this step went (it is walked on the new edge).
+func _switch(p: Ped, over: float) -> void:
+	var before := p.pos
+	var reversing := p.next.x == p.edge_idx
+	p.edge_idx = p.next.x
+	p.dir = p.next.y
+	p.side = p.next_side
+	if not reversing:                                 # (turning round at a dead end keeps s: the same spot on the same pavement)
+		p.s = p.next_s + p.dir * over
+	p.planned = false
+	var e := graph.edges[p.edge_idx]
+	p.kink = before - _nominal(p, e)
+	if p.kink.length() > 9.0:                         # (a junction made of odd geometry: do not drag the ped over it)
+		p.kink = Vector2.ZERO
 
 
 static func _safe(v: Vector2, fallback: Vector2) -> Vector2:

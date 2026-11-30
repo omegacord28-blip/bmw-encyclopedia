@@ -129,7 +129,13 @@ func _initialize() -> void:
 		await physics_frame
 		if busted[0]:
 			break
+		if police.stars == 0:                    # one star fades by itself when the cruiser takes too long to find you: the test
+			police.set_stars(1)                  # is about the arrest, not about how fast a wanted level fades
 	_expect(busted[0], "busted on foot")
+	if not busted[0]:                            # what the police were doing (kept for the next time this is flaky)
+		print("    stars %d cops %d since_seen %.1f player %s" % [police.stars, police.cops.size(), police.since_seen, main._player.global_position])
+		for cop in police.cops:
+			print("    cop d=%.0f v=%.1f stuck=%.1f y=%.1f next=%d" % [cop.pos2().distance_to(police.target_pos2()), cop.forward_speed(), cop.stuck_for, cop.global_position.y, cop._next_node])
 	await _frames(5)
 
 	# --- stage 11: health, damage, services

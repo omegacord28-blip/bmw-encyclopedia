@@ -27,7 +27,8 @@ No third-party game names, logos or assets.
 | 17 | **Settings and controls**: settings screen (graphics, weather, time, sound), four steering modes (joystick / arrows / wheel / tilt), left-handed layout, button size and opacity, clearly visible buttons | done |
 | 18 | **Your game, your car**: the game continues where you left off (position, car, damage, time), tuning shop at the repair shops (engine / tyres / brakes / body, 3 levels), new game | done |
 | 19 | **The look of the city**: ground levelled under every road (no earth sticking out of the asphalt), American houses (siding / brick, gable roofs, chimneys, doors, garages, drives, mown front lawns), 2 m concrete-slab sidewalks, real car shapes | done |
-| 20 | **Living streets**: people with real shapes (shoulders, head with hair and eyes, hands, shoes), four tree species, mailboxes / hydrants / bins / picket fences / family cars on driveways / utility poles with wires, brake lights | **done (this commit)** |
+| 20 | **Living streets**: people with real shapes (shoulders, head with hair and eyes, hands, shoes), four tree species, mailboxes / hydrants / bins / picket fences / family cars on driveways / utility poles with wires, brake lights | done |
+| 21 | **Pedestrians keep off the road**: they follow the pavement lines round corners, turn round on the same pavement, run away along the pavement; a carjacked driver runs for the nearest pavement | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -88,6 +89,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage21.gd   # 57 000 pedestrian samples off the asphalt, dead end, corners (both hands), running away, a carjacked driver
 godot --headless -s tests/smoke_stage20.gd   # person meshes, tree species, yard and street props, driveway cars, brake lights, pedestrians + player
 godot --headless -s tests/smoke_stage19.gd   # roads level across, house / lawn geometry, slab + lawn textures, car shapes, parked mesh, wheels
 godot --headless -s tests/smoke_stage18.gd   # tuning numbers and physics, shop prices, saved game: autosave, restore (in a car and on foot), damaged saves, new game
@@ -446,6 +448,26 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
   pressed; traffic cars light theirs when they slow down.
 - Not done: people with different clothes shapes (skirts, hats, bags), faces that change, ragdoll, seasons (autumn leaves),
   leaning poles, solid poles / mailboxes, hedges, garden furniture, house numbers, reverse and turn-signal lights.
+
+## Pedestrians keep off the road (stage 21)
+
+Before: a pedestrian's position was `point on the street + normal * lateral offset` with the normal and the offset
+each eased towards the new street on their own, so at every corner it cut diagonally across the junction, a turn
+at a dead end swung it over the carriageway and back, and a scared one ran in a straight line wherever it pointed
+(measured over 85 000 samples: 0.85 % on the asphalt of its own street, 6.0 % on a crossing street).
+Now (`PedestrianManager._plan / _switch / _walk`):
+- **Corners**: when a pedestrian enters a street it plans the next one (right-handers take the rightmost exit,
+  left-handers the leftmost) and computes where the two pavement lines meet. It changes street exactly there
+  (before the node on an inner corner, past it on an outer corner) and walks on from the right point of the new street,
+  so it follows the pavements round the corner. A small leftover offset (odd geometry) fades out in ~0.5 s.
+- **Dead end**: it turns round at the same spot on the same pavement (the physical offset never changes).
+- **Straight on** across the mouth of a side street (the only asphalt left): 1.5 x faster there.
+- **Running away** (a car coming, an explosion, a carjacking nearby): it turns away from the danger and runs along
+  the pavement at 3.2 x the walking speed for a few seconds, then walks on; corners work the same way.
+- **A carjacked driver** stands on the road, runs for the nearest pavement (4.5 m/s), then becomes an ordinary pedestrian.
+- Knocked-down pedestrians lie where they were hit (they do move with the car).
+Measured now (57 000 samples, 5 places, 120 s each): 0.01 % on the asphalt of its own street, 1.5 % on a street it
+crosses; every dead-end turn and corner of both hands tested stays at least 0.3 m off the carriageway.
 
 ## Physics notes
 
