@@ -573,7 +573,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) && screen == Screen.MENU) { startRace() }
-        font.drawRight(batch, "V1.3", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
+        font.drawRight(batch, "V1.4", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
         endUi()
     }
 
@@ -958,6 +958,7 @@ class SnowGame : ApplicationListener, RaceEvents {
                 Mode.TIME_TRIAL -> 50 + (if (outcome?.newBestLap == true) 60 else 0) + r.player.trickScore / 40
                 Mode.TRICK_ATTACK -> r.player.trickScore / 12
             }
+            earned += r.coinsCollected
             progress.earn(earned)
             progress.countRace()
             val pl = r.player
@@ -972,6 +973,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             if (vs && me.place == 1 && pl.type == Vehicle.BIKE) achieve(Achievement.BIKE_WIN)
             if (vs && me.place == 1 && settings.difficulty >= 2) achieve(Achievement.HARD_WIN)
             if (TrackDefs.ALL.indices.all { progress.visited(it) }) achieve(Achievement.ALL_TRACKS)
+            if (r.coinsCollected >= 50) achieve(Achievement.COLLECTOR)
             if (progress.totalRaces >= 10) achieve(Achievement.RACES10)
             if (progress.totalRaces >= 50) achieve(Achievement.RACES50)
         }
@@ -1065,7 +1067,7 @@ class SnowGame : ApplicationListener, RaceEvents {
 
     // ---- HUD -----------------------------------------------------------------------------------------
     /** Round glassy touch button: soft shadow, tinted body, gloss, rim, icon and a small caption. */
-    private fun drawPad(p: Pad, active: Boolean = true, big: Float = 2.6f, labelOverride: String? = null) {
+    private fun drawPad(p: Pad, active: Boolean = true, big: Float = 2.6f, labelOverride: String? = null, meter: Float = -1f) {
         val dt = min(0.05f, Gdx.graphics.deltaTime)
         p.anim = approach(p.anim, if (p.down && active) 1f else 0f, dt * 14f)
         val k = if (active) 1f else 0.45f
@@ -1086,6 +1088,19 @@ class SnowGame : ApplicationListener, RaceEvents {
         font.icon(batch, "btn", cx, cy, d, Color(0.03f + base[0] * m, 0.05f + base[1] * m, 0.1f + base[2] * m, (0.5f + 0.3f * p.anim) * k))
         font.icon(batch, "gloss", cx, cy, d * 0.98f, Color(1f, 1f, 1f, 0.42f * k))
         font.icon(batch, "ring", cx, cy, d, Color(0.75f + base[0] * 0.25f, 0.75f + base[1] * 0.25f, 0.75f + base[2] * 0.25f, (0.55f + 0.45f * p.anim) * k))
+        if (meter >= 0f) {
+            // segmented turbo gauge around the rim, filling clockwise from the top
+            val segs = 28
+            val lit = (meter * segs + 0.001f).toInt()
+            val rr = d * 0.585f; val dot = d * 0.075f
+            val full = meter >= 0.999f && (time * 6f).toInt() % 2 == 0
+            for (i in 0 until segs) {
+                val a = (Math.PI / 2 - i * 2 * Math.PI / segs).toFloat()
+                val on = i < lit
+                val c = if (!on) Color(1f, 1f, 1f, 0.16f) else if (full) GOLD else Color(1f, 0.62f + 0.3f * i / segs, 0.1f, 0.95f)
+                font.icon(batch, "btn", cx + cos(a) * rr, cy + sin(a) * rr, dot, c)
+            }
+        }
         val tint = Color(1f, 1f, 1f, 0.95f * k)
         val iconName = when (p.id) {
             PAD_LEFT -> "arrowL"; PAD_RIGHT -> "arrowR"; PAD_GAS -> "gas"; PAD_BRAKE -> "brake"
@@ -1120,8 +1135,14 @@ class SnowGame : ApplicationListener, RaceEvents {
         }
         // tricks
         font.drawShadow(batch, "ТРЮКИ ${p.trickScore}", m, py0 - font.height(s * 1.2f) - s * 5, s * 1.2f, CYAN)
+        run {
+            val cy0 = py0 - font.height(s * 1.2f) * 2f - s * 10
+            val cd = font.height(s * 1.2f) * 1.15f
+            font.icon(batch, "btn", m + cd / 2f, cy0 + cd * 0.42f, cd, GOLD)
+            font.drawShadow(batch, r.coinsCollected.toString(), m + cd * 1.35f, cy0, s * 1.2f, GOLD)
+        }
         if (p.comboMult > 1) {
-            val cy = py0 - font.height(s * 1.2f) * 2f - s * 12
+            val cy = py0 - font.height(s * 1.2f) * 3f - s * 18
             font.drawShadow(batch, "КОМБО x${p.comboMult}", m, cy, s * 1.4f, GOLD)
             val bw = h * 0.25f; val bh = h * 0.012f
             font.round(batch, m, cy - bh - s * 3, bw, bh, bh / 2f, Color(1f, 1f, 1f, 0.35f))
@@ -1181,7 +1202,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         // touch pads
         val air = !p.onGround && p.airTime > 0.15f
         if (!settings.tilt) { drawPad(pads[PAD_LEFT]); drawPad(pads[PAD_RIGHT]) } else drawTiltIndicator(p)
-        drawPad(pads[PAD_GAS]); drawPad(pads[PAD_BRAKE], true, labelOverride = if (air) "СУПЕРМЕН" else null); drawPad(pads[PAD_TURBO], p.turboMeter > 0.01f)
+        drawPad(pads[PAD_GAS]); drawPad(pads[PAD_BRAKE], true, labelOverride = if (air) "СУПЕРМЕН" else null); drawPad(pads[PAD_TURBO], p.turboMeter > 0.01f, meter = p.turboMeter)
         if (air) {
             val hs = ts(0.9f)
             val t = "ОБИДВІ КНОПКИ = ГВИНТ"
@@ -1304,7 +1325,7 @@ class SnowGame : ApplicationListener, RaceEvents {
             if (o != null && o.newBestRace) msgs.add("НОВИЙ РЕКОРД ГОНКИ!")
             if (o != null && o.newBestLap) msgs.add("НОВИЙ РЕКОРД КОЛА!")
             if (o != null && o.newBestTricks) msgs.add("НОВИЙ РЕКОРД ТРЮКІВ!")
-            if (earned > 0) msgs.add("МОНЕТИ +$earned")
+            if (earned > 0) msgs.add("МОНЕТИ +$earned" + if ((race?.coinsCollected ?: 0) > 0) "  (З ТРАСИ ${race?.coinsCollected})" else "")
             unlockMsg?.let { msgs.add(it) }
             msgs.addAll(achMsgs)
             if (msgs.size > 5) { val more = msgs.size - 4; while (msgs.size > 4) msgs.removeAt(msgs.size - 1); msgs.add("ЩЕ ДОСЯГНЕНЬ: $more") }
@@ -1429,6 +1450,11 @@ class SnowGame : ApplicationListener, RaceEvents {
             mode == Mode.ELIMINATION -> popup("ТИ ВИБУВ - МІСЦЕ $place", RED, 2.4f, 2f)
             else -> popup("ФІНІШ!", GOLD, 2f, 3f)
         }
+    }
+
+    override fun onPickup(s: Sled, kind: Int) {
+        if (!s.isPlayer) return
+        if (kind == Pickup.COIN) sound.coin() else { sound.turboPickup(); popup("ТУРБО +", ORANGE, 1.0f, 1.3f); buzz(25) }
     }
 
     override fun onEliminated(s: Sled, left: Int) {

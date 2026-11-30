@@ -114,6 +114,13 @@ enum class RaceState { COUNTDOWN, RACING, FINISHED }
 
 class ResultRow(val name: String, val place: Int, val time: Float, val finished: Boolean, val gap: Float, val bestLap: Float, val isPlayer: Boolean, val tricks: Int, val out: Boolean = false)
 
+/** A coin or a turbo canister floating above the road. */
+class Pickup(val kind: Int, val x: Float, val y: Float, val z: Float, val phase: Float) {
+    var timer = 0f
+    val active get() = timer <= 0f
+    companion object { const val COIN = 0; const val TURBO = 1 }
+}
+
 /** Game modes. Solo modes have no AI riders. */
 enum class Mode(val label: String, val desc: String, val solo: Boolean) {
     RACE("ГОНКА", "6 ГОНЩИКІВ, ХТО ПЕРШИЙ", false),
@@ -134,6 +141,7 @@ interface RaceEvents : SledEvents {
     fun onFinish(s: Sled, place: Int) {}
     fun onFall(s: Sled) {}
     fun onEliminated(s: Sled, left: Int) {}
+    fun onPickup(s: Sled, kind: Int) {}
 }
 
 /** Owns the six sleds and runs the whole race simulation with a fixed time step. */
@@ -163,6 +171,10 @@ class Race(
     /** Seconds until the next elimination (elimination mode). */
     var elimTimer = Mode.ELIM_INTERVAL
     private var outCount = 0
+    /** Coins and turbo canisters along the road. */
+    val pickups = ArrayList<Pickup>()
+    /** Coins the player picked up in this race. */
+    var coinsCollected = 0
     val active get() = sleds.count { !it.out }
     /** Ghost of the lap the player has just completed (set right before onLap). */
     var lastLapGhost: Ghost? = null
@@ -222,6 +234,49 @@ class Race(
         }
         for (sl in sleds) { sl.frozen = true }
         replay = ReplayRecorder(n)
+        buildPickups()
+    }
+
+    /** Lines of five coins and single turbo canisters every ~100 m, never on the fork or the start straight. */
+    private fun buildPickups() {
+        val r = Random(track.def.id.hashCode().toLong() + 77L)
+        var s = 110f
+        var g = 0
+        while (s < track.length - 70f) {
+            val inFork = track.forkS0 >= 0f && s > track.forkS0 - 30f && s < track.forkS1 + 30f
+            if (!inFork) {
+                val hw = track.halfWidth(s) - 2.5f
+                val d = (r.nextFloat() * 2f - 1f) * hw * 0.8f
+                if (g % 3 == 2) {
+                    add(Pickup.TURBO, s, d, r)
+                } else {
+                    for (k in 0 until 5) add(Pickup.COIN, s + k * 5f, d, r)
+                }
+                g++
+            }
+            s += 85f + r.nextFloat() * 35f
+        }
+    }
+
+    private fun add(kind: Int, s: Float, d: Float, r: Random) {
+        val x = track.xAt(s, d); val z = track.zAt(s, d)
+        pickups.add(Pickup(kind, x, track.heightAt(x, z) + 1.05f, z, r.nextFloat() * 6.28f))
+    }
+
+    private fun collectPickups(dt: Float) {
+        for (p in pickups) {
+            if (!p.active) { p.timer -= dt; continue }
+            for (sl in sleds) {
+                if (sl.out || sl.crashed) continue
+                if (p.kind == Pickup.COIN && !sl.isPlayer) continue
+                val dx = sl.x - p.x; val dz = sl.z - p.z
+                if (dx * dx + dz * dz > 2.1f * 2.1f || abs(sl.y + 0.6f - p.y) > 2.2f) continue
+                if (p.kind == Pickup.COIN) { coinsCollected++; p.timer = 25f }
+                else { sl.turboMeter = min(1f, sl.turboMeter + 0.4f); p.timer = 12f }
+                events?.onPickup(sl, p.kind)
+                break
+            }
+        }
     }
 
     /** Takes [sl] out of an elimination race and parks it at the roadside. */
@@ -317,6 +372,7 @@ class Race(
             }
         }
         collideSleds()
+        if (state != RaceState.COUNTDOWN) collectPickups(dt)
         val pl = sleds[0]
         if (state == RaceState.RACING && pl.lapCount >= 0 && !pl.finished) recorder.tick(dt, pl)
         fauna.update(dt, sleds)

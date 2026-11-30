@@ -136,6 +136,8 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
     private fun partsOf(type: Vehicle, id: Int): VehicleParts = if (type == Vehicle.BIKE) bikeParts[id] else sledParts[id]
     private val m3 = Matrix4()
     private var flame: Mesh? = null
+    private var coinMesh: Mesh? = null
+    private var canMesh: Mesh? = null
     private class AnimalModel(val body: Mesh?, val leg: Mesh?, val legs: Array<FloatArray>, val hipH: Float)
     private var animalModels: Map<Species, AnimalModel> = emptyMap()
     private val m2 = Matrix4()
@@ -190,6 +192,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         sledParts = Array(Race.NAMES.size) { Models.snowmobile(Race.BODY[it], Race.SUIT[it]) }
         bikeParts = Array(Race.NAMES.size) { Models.snowbike(Race.BODY[it], Race.SUIT[it]) }
         flame = buildFlame()
+        coinMesh = buildCoin(); canMesh = buildCan()
         animalModels = Species.values().associateWith { buildAnimal(it) }
         shadow = buildShadow()
         sky = buildSky()
@@ -514,6 +517,49 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             .rotateRad(1f, 0f, 0f, lean).rotateRad(0f, 0f, 1f, -stand * 0.12f)
         sh.setUniformMatrix("u_model", m3)
         if (rider) vp.rider?.render(sh, GL20.GL_TRIANGLES)
+    }
+
+    /** Polished gold coin: a lens with a raised rim and an embossed star-like centre. */
+    private fun buildCoin(): Mesh? {
+        val g = Geo()
+        val gold = Geo.rgb(0xF2C230); val dark = Geo.rgb(0xC8901A)
+        g.defaultAlpha = 0.75f    // metal
+        g.ellipsoid(0f, 0f, 0f, 0.09f, 0.56f, 0.56f, 22, 8, gold)
+        g.tube(-0.1f, 0f, 0f, 0.1f, 0f, 0f, 0.6f, dark, 22, 0.6f)
+        g.ellipsoid(0f, 0f, 0f, 0.13f, 0.24f, 0.24f, 12, 5, Geo.rgb(0xFFE070))
+        return g.toMesh()
+    }
+
+    /** Turbo canister: orange paint, dark caps, a glowing band. */
+    private fun buildCan(): Mesh? {
+        val g = Geo()
+        g.defaultAlpha = 0.95f    // paint
+        g.tube(0f, -0.45f, 0f, 0f, 0.4f, 0f, 0.34f, Geo.rgb(0xF06A10), 16)
+        g.defaultAlpha = 0.75f
+        g.ellipsoid(0f, 0.4f, 0f, 0.34f, 0.12f, 0.34f, 16, 4, Geo.rgb(0x2A2E36))
+        g.ellipsoid(0f, -0.45f, 0f, 0.34f, 0.1f, 0.34f, 16, 4, Geo.rgb(0x2A2E36))
+        g.tube(0f, 0.48f, 0f, 0f, 0.62f, 0f, 0.1f, Geo.rgb(0x9098A8), 10)
+        g.defaultAlpha = 0.03f    // lamp: emissive band
+        g.tube(0f, -0.08f, 0f, 0f, 0.06f, 0f, 0.355f, Geo.rgb(0xFFD24A), 16)
+        return g.toMesh()
+    }
+
+    private fun drawPickups(race: Race, time: Float) {
+        val cx = cam.position.x; val cz = cam.position.z
+        shader.setUniformf("u_world", 2f)
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        for (p in race.pickups) {
+            if (!p.active) continue
+            val dx = p.x - cx; val dz = p.z - cz
+            if (dx * dx + dz * dz > 160f * 160f) continue
+            val bob = sin(time * 2.4f + p.phase) * 0.15f
+            q1.setFromAxisRad(0f, 1f, 0f, time * (if (p.kind == Pickup.COIN) 3.2f else 1.4f) + p.phase)
+            m.set(tmpV.set(p.x, p.y + bob, p.z), q1)
+            setModel(m)
+            (if (p.kind == Pickup.COIN) coinMesh else canMesh)?.render(shader, GL20.GL_TRIANGLES)
+        }
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+        shader.setUniformf("u_world", 0f)
     }
 
     private fun buildFlame(): Mesh? {
@@ -1107,6 +1153,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
             }
         }
 
+        drawPickups(race, time)
         drawAnimals(shader, race.fauna, cam.position.x, cam.position.z, 190f)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         drawGhost(race)
@@ -1126,7 +1173,7 @@ class Renderer(private var track: Track, private val settings: Settings) : Dispo
         shader.dispose()
         for (vp in sledParts) vp.dispose()
         for (vp in bikeParts) vp.dispose()
-        flame?.dispose(); shadow?.dispose(); sky?.dispose(); mountains?.dispose(); pMesh?.dispose()
+        flame?.dispose(); coinMesh?.dispose(); canMesh?.dispose(); shadow?.dispose(); sky?.dispose(); mountains?.dispose(); pMesh?.dispose()
         snowMesh?.dispose(); trailMesh?.dispose(); lampMesh?.dispose()
         post?.dispose(); shadowMap?.dispose(); shDepth.dispose(); shSky.dispose()
         texSnow.dispose(); texIce.dispose(); texGlint.dispose()

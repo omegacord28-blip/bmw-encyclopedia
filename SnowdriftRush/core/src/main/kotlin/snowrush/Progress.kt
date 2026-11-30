@@ -49,6 +49,7 @@ enum class Achievement(val title: String, val desc: String, val reward: Int) {
     TUNED("ПОВНИЙ ТЮНІНГ", "ПРОКАЧАЙ УСЕ ДО МАКСИМУМУ", 1000),
     LAST_ONE("ОСТАННІЙ НА ТРАСІ", "ВИГРАЙ ВИБУВАННЯ", 300),
     TRICK_ATTACK("ШОУМЕН", "8000 ОЧОК У ТРЮК-АТАЦІ", 400),
+    COLLECTOR("СКАРБНИЧКА", "ЗБЕРИ 50 МОНЕТ НА ТРАСІ ЗА ГОНКУ", 250),
 }
 
 /** Coins, garage levels, achievements and per-player career counters. */

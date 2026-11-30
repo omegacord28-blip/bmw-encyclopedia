@@ -86,6 +86,14 @@ class SoundEngine {
         fx.add(Fx(2, 500f, 150f, 0.14f, 0.6f * v))
         fx.add(Fx(0, 150f, 70f, 0.1f, 0.5f * v))
     }
+    fun coin() {
+        fx.add(Fx(1, 1318f, 1318f, 0.06f, 0.2f))
+        fx.add(Fx(1, 1975f, 1975f, 0.14f, 0.2f, 0.06f))
+    }
+    fun turboPickup() {
+        fx.add(Fx(1, 380f, 1250f, 0.28f, 0.26f))
+        fx.add(Fx(2, 1500f, 400f, 0.25f, 0.15f))
+    }
     fun trick() {
         fx.add(Fx(1, 523f, 523f, 0.09f, 0.28f))
         fx.add(Fx(1, 659f, 659f, 0.09f, 0.28f, 0.09f))
