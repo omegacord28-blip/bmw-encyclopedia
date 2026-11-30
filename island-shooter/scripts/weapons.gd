@@ -15,6 +15,7 @@ var cur: int = 1
 
 var cooldown: float = 0.0
 var reload_left: float = 0.0
+var reload_total: float = 1.0
 var aiming: bool = false
 var bloom: float = 0.0
 var recoil_acc: float = 0.0
@@ -266,7 +267,8 @@ func start_reload() -> void:
 	var a: Dictionary = ammo[id]
 	if a["mag"] >= d["mag"] or a["reserve"] <= 0:
 		return
-	reload_left = d["reload"]
+	reload_left = d["reload"] * Shop.reload_mult()
+	reload_total = reload_left
 	aiming = false
 	Sfx.play("reload")
 
@@ -428,7 +430,7 @@ func _animate_parts(delta: float) -> void:
 		var off := 0.0
 		if reload_left > 0.0:
 			var d := current_def()
-			var prog := 1.0 - reload_left / maxf(d["reload"], 0.01)
+			var prog := 1.0 - reload_left / maxf(reload_total, 0.01)
 			if prog < 0.5:
 				off = smoothstep(0.08, 0.38, prog)
 			else:
@@ -478,7 +480,7 @@ func _animate(delta: float) -> void:
 	var rot := Vector3(_kick * 0.06, 0, 0)
 	if reload_left > 0.0:
 		var d := current_def()
-		var prog := 1.0 - reload_left / maxf(d["reload"], 0.01)
+		var prog := 1.0 - reload_left / maxf(reload_total, 0.01)
 		var s := smoothstep(0.0, 0.15, prog) * (1.0 - smoothstep(0.85, 1.0, prog))
 		pos.y -= 0.03 * s
 		pos.x -= 0.07 * s

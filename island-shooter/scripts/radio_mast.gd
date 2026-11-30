@@ -38,5 +38,6 @@ func _destroy() -> void:
 	remove_from_group("damageable")
 	Game.collected["mast_" + site] = true
 	Game.explosion_damage(global_position + Vector3(0, 1.0, 0), 5.0, 50.0, "mast")
+	Game.earn(100, "мачта")
 	Game.mission_event.emit("mast_destroyed")
 	queue_free()

@@ -885,6 +885,8 @@ func _die(headshot: bool, _source: String) -> void:
 	Game.killed[uid] = true
 	Game.kills += 1
 	Game.ach_event("kill")
+	var reward: int = {"heavy": 60, "officer": 50, "sniper": 40, "gunner": 45}.get(role, 25) + (15 if headshot else 0) + (20 if _source == "knife" else 0)
+	Game.earn(reward, "постріл у голову" if headshot else ("ніж" if _source == "knife" else ""))
 	if _source == "knife":
 		Game.ach_event("knife_kill")
 	remove_from_group("enemies")

@@ -38,6 +38,9 @@ func _ready() -> void:
 	var new_btn := UiTheme.button("Нова гра")
 	new_btn.pressed.connect(_choose_mission)
 	_root.add_child(new_btn)
+	var shop_btn := UiTheme.button("Арсенал  ($%d)" % Game.money)
+	shop_btn.pressed.connect(_open_shop)
+	_root.add_child(shop_btn)
 	var ach_btn := UiTheme.button("Досягнення (%d / %d)" % [Game.ach.size(), Achievements.LIST.size()])
 	ach_btn.pressed.connect(_open_achievements)
 	_root.add_child(ach_btn)
@@ -51,6 +54,8 @@ func _ready() -> void:
 	for c in _root.get_children():
 		if c is Button:
 			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if OS.get_environment("ISLAND_SHOP") != "":
+		_open_shop.call_deferred()
 	_loading = Label.new()
 	_loading.text = "Завантаження острова..."
 	_loading.set_anchors_preset(Control.PRESET_CENTER)
@@ -73,6 +78,123 @@ func _open_settings() -> void:
 	_settings.closed.connect(func():
 		c.queue_free()
 		_root.visible = true)
+
+var _shop_layer: Control = null
+
+func _open_shop() -> void:
+	_root.visible = false
+	if _shop_layer:
+		_shop_layer.queue_free()
+	var c := CenterContainer.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shop_layer = c
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0.05, 0.1, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(dim)
+	c.tree_exited.connect(dim.queue_free)
+	var sc := ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(900, minf(size.y - 20.0, 700.0))
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	c.add_child(sc)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	var t := Label.new()
+	t.text = "АРСЕНАЛ   $ %d" % Game.money
+	t.add_theme_font_size_override("font_size", 42)
+	t.add_theme_color_override("font_color", Color(0.65, 1.0, 0.55))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	_shop_header(v, "Стартова зброя (до 2 у спорядженні)")
+	for w in Shop.WEAPONS:
+		var id: String = w[0]
+		var price: int = w[2]
+		if Game.owned.has(id):
+			var inl: bool = id in Game.loadout
+			_shop_row(v, w[1], "У спорядженні" if inl else "Взяти з собою", inl, func():
+				if id in Game.loadout:
+					Game.loadout.erase(id)
+				else:
+					if Game.loadout.size() >= 2:
+						Game.loadout.pop_front()
+					Game.loadout.append(id)
+				Game.save_settings()
+				_open_shop())
+		else:
+			_shop_row(v, w[1], "Купити $%d" % price, false, func():
+				if Shop.buy(price):
+					Game.owned[id] = true
+					if Game.loadout.size() < 2:
+						Game.loadout.append(id)
+					Game.save_settings()
+					Sfx.play("pickup")
+				_open_shop(), Game.money < price)
+	_shop_header(v, "Модулі (постійно на зброї)")
+	for m in Shop.MODS:
+		var mid: String = m[0]
+		var mprice: int = m[2]
+		if Game.owned.has(mid):
+			_shop_row(v, m[1], "Куплено", true, func(): pass, true)
+		else:
+			_shop_row(v, m[1], "Купити $%d" % mprice, false, func():
+				if Shop.buy(mprice):
+					Game.owned[mid] = true
+					Game.save_settings()
+					Sfx.play("pickup")
+				_open_shop(), Game.money < mprice)
+	_shop_header(v, "Навички")
+	for sk in Shop.SKILLS:
+		var sid: String = sk[0]
+		var lvl := Shop.skill(sid)
+		var prices: Array = sk[3]
+		var label := "%s  (%d/3) — %s" % [sk[1], lvl, sk[2]]
+		if lvl >= 3:
+			_shop_row(v, label, "Максимум", true, func(): pass, true)
+		else:
+			var sprice: int = prices[lvl]
+			_shop_row(v, label, "Рівень %d: $%d" % [lvl + 1, sprice], false, func():
+				if Shop.buy(sprice):
+					Game.skills[sid] = Shop.skill(sid) + 1
+					Game.save_settings()
+					Sfx.play("pickup")
+				_open_shop(), Game.money < sprice)
+	var back := UiTheme.button("Назад", 680)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func():
+		c.queue_free()
+		_shop_layer = null
+		get_tree().reload_current_scene())
+	v.add_child(back)
+	add_child(c)
+
+func _shop_header(v: Control, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 26)
+	l.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+	v.add_child(l)
+
+func _shop_row(v: Control, title: String, btn_text: String, active: bool, fn: Callable, disabled: bool = false) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l := Label.new()
+	l.text = title
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 20)
+	row.add_child(l)
+	var b := UiTheme.button(btn_text, 250)
+	b.custom_minimum_size = Vector2(250, 58)
+	b.add_theme_font_size_override("font_size", 20)
+	b.disabled = disabled
+	if active:
+		b.add_theme_color_override("font_color", Color(0.6, 1.0, 0.55))
+	b.pressed.connect(fn)
+	row.add_child(b)
+	v.add_child(row)
 
 func _open_achievements() -> void:
 	_root.visible = false

@@ -111,6 +111,7 @@ func _crash() -> void:
 	remove_from_group("enemy_boats")
 	Game.kills += 1
 	Game.unlock("heli")
+	Game.earn(300, "вертоліт")
 	if Game.hud:
 		Game.hud.banner("ВЕРТОЛІТ ЗБИТО!", 3.0)
 	_fall_v = Vector3(randf_range(-4, 4), -2.0, randf_range(-4, 4))

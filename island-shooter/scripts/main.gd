@@ -15,6 +15,7 @@ func _ready() -> void:
 	Game.main = self
 	Game.cover_points.clear()
 	Game.kills = 0
+	Game.earned_this_mission = 0
 	Game.shots = 0
 	Game.hits = 0
 	Game.heads = 0
@@ -68,6 +69,9 @@ func _ready() -> void:
 	screens = Screens.new()
 	screens.name = "Screens"
 	add_child(screens)
+	player.max_health = Shop.max_health()
+	if save.is_empty():
+		Shop.equip(player)
 	if save.is_empty() and Game.mission_id == 2:
 		_start_mission2()
 		mission.start(0)
@@ -89,7 +93,7 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "" or OS.get_environment("ISLAND_M2TEST") != "" or OS.get_environment("ISLAND_M3TEST") != "" or OS.get_environment("ISLAND_M3LIVE") != "" or OS.get_environment("ISLAND_HTEST") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "" or OS.get_environment("ISLAND_M2TEST") != "" or OS.get_environment("ISLAND_M3TEST") != "" or OS.get_environment("ISLAND_M3LIVE") != "" or OS.get_environment("ISLAND_HTEST") != "" or OS.get_environment("ISLAND_SHOPTEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)

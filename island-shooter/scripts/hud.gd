@@ -24,6 +24,8 @@ var prompt: String = ""
 var fps_on: bool = true
 var map_open: bool = false
 var side_text: String = ""
+var _money_t: float = 0.0
+var _money_text: String = ""
 var _toast_text: String = ""
 var _toast_t: float = 0.0
 
@@ -47,6 +49,10 @@ func _ready() -> void:
 	add_child(touch)
 
 # ---------------------------------------------------------------- public API
+func money_popup(amount: int, reason: String) -> void:
+	_money_text = "+$%d %s" % [amount, reason]
+	_money_t = 1.8
+
 func toast(text: String) -> void:
 	_toast_text = text
 	_toast_t = 4.0
@@ -81,6 +87,7 @@ func _process(delta: float) -> void:
 		map_open = not map_open
 	_hit_t = maxf(0.0, _hit_t - delta)
 	_toast_t = maxf(0.0, _toast_t - delta)
+	_money_t = maxf(0.0, _money_t - delta)
 	_dmg_flash = maxf(0.0, _dmg_flash - delta * 1.2)
 	_banner_t = maxf(0.0, _banner_t - delta)
 	for m in _messages:
@@ -160,6 +167,9 @@ func _on_draw() -> void:
 		var frac: float = p.breath / 45.0
 		canvas.draw_rect(Rect2(c.x - 100, sz.y * 0.72, 200, 10), Color(0, 0, 0, 0.5))
 		canvas.draw_rect(Rect2(c.x - 100, sz.y * 0.72, 200.0 * frac, 10), Color(0.5, 0.85, 1.0, 0.9))
+	_txt(Vector2(16, 236), "$ %d" % Game.money, 20, Color(0.6, 1.0, 0.55))
+	if _money_t > 0.0:
+		_txt(Vector2(16, 262), _money_text, 16, Color(0.7, 1.0, 0.6, clampf(_money_t, 0.0, 1.0)))
 	if _toast_t > 0.0:
 		var ta := clampf(_toast_t, 0.0, 1.0)
 		var tw := 440.0
@@ -188,7 +198,7 @@ func _draw_status(p: Player, ws: WeaponSystem, sz: Vector2) -> void:
 	var x := 330.0
 	var y := sz.y - 70.0
 	canvas.draw_rect(Rect2(x, y, 280, 18), Color(0, 0, 0, 0.55))
-	canvas.draw_rect(Rect2(x, y, 280.0 * p.health / 100.0, 18), Color(0.85, 0.15, 0.15) if p.health < 35.0 else Color(0.25, 0.8, 0.3))
+	canvas.draw_rect(Rect2(x, y, 280.0 * p.health / maxf(p.max_health, 1.0), 18), Color(0.85, 0.15, 0.15) if p.health < 35.0 else Color(0.25, 0.8, 0.3))
 	_txt(Vector2(x + 6, y + 15), "ЗДОРОВ'Я %d" % int(p.health), 13)
 	canvas.draw_rect(Rect2(x, y + 24, 280, 12), Color(0, 0, 0, 0.55))
 	canvas.draw_rect(Rect2(x, y + 24, 280.0 * p.armor / 100.0, 12), Color(0.3, 0.55, 0.95))

@@ -212,6 +212,7 @@ func _process_m1(p: Player) -> void:
 func _victory() -> void:
 	finished = true
 	Game.unlock(["", "escape", "rescue", "defender"][Game.mission_id])
+	Game.earn([0, 500, 700, 800][Game.mission_id], "за місію")
 	main.hud.banner(["", "ВДАЛОСЯ ВТЕКТИ!", "РЕЙД УСПІШНИЙ!", "СЕЛО ВИСТОЯЛО!"][Game.mission_id], 3.0)
 	Sfx.play("pickup")
 	await get_tree().create_timer(2.5).timeout

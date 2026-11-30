@@ -26,6 +26,7 @@ var in_vehicle: Node = null
 var dead: bool = false
 
 var health: float = 100.0
+var max_health: float = 100.0
 var armor: float = 0.0
 var breath: float = 45.0
 var noise_level: float = 0.0        # how audible the player is right now (metres)
@@ -142,7 +143,7 @@ func _walk(delta: float, depth: float) -> void:
 		velocity.y -= GRAV * delta
 		Ctl.take("jump")
 	var moving := Vector2(velocity.x, velocity.z).length()
-	noise_level = 0.0 if moving < 0.5 else (4.0 if crouching else (22.0 if speed >= SPRINT else 10.0))
+	noise_level = (0.0 if moving < 0.5 else (4.0 if crouching else (22.0 if speed >= SPRINT else 10.0))) * Shop.noise_mult()
 
 func _swim(delta: float, wl: float) -> void:
 	crouching = false
@@ -177,7 +178,7 @@ func take_damage(amount: float, from_pos: Vector3, silent: bool = false) -> void
 		died.emit()
 
 func heal(v: float) -> void:
-	health = minf(100.0, health + v)
+	health = minf(max_health, health + v)
 
 func add_armor(v: float) -> void:
 	armor = minf(100.0, armor + v)

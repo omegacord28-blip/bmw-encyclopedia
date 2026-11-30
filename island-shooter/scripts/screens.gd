@@ -94,7 +94,7 @@ func show_victory(seconds: float) -> void:
 	for k in Game.collected:
 		if str(k).begins_with("mast_"):
 			masts += 1
-	l.text = ("НОВИЙ РЕКОРД ЧАСУ!\n" if is_record else "") + (["", "Ви відплили з острова.\n", "Полонену врятовано, паливний склад знищено.\n", "Село вистояло — усі хвилі відбито.\n"][Game.mission_id]) + "Ліквідовано найманців: %d\nВлучність: %d%%  |  Постріли в голову: %d\nРадіомачт знищено: %d з 3\nЧас: %d хв %02d с" % [Game.kills, acc, Game.heads, masts, int(seconds) / 60, int(seconds) % 60]
+	l.text = ("НОВИЙ РЕКОРД ЧАСУ!\n" if is_record else "") + (["", "Ви відплили з острова.\n", "Полонену врятовано, паливний склад знищено.\n", "Село вистояло — усі хвилі відбито.\n"][Game.mission_id]) + "Ліквідовано найманців: %d\nВлучність: %d%%  |  Постріли в голову: %d\nРадіомачт знищено: %d з 3\nЗароблено: $%d (усього $%d)\nЧас: %d хв %02d с" % [Game.kills, acc, Game.heads, masts, Game.earned_this_mission, Game.money, int(seconds) / 60, int(seconds) % 60]
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
 	Game.delete_save()

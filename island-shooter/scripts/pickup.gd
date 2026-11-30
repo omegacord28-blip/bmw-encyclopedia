@@ -88,7 +88,7 @@ func _on_body(body: Node3D) -> void:
 	var msg := ""
 	match kind:
 		"health":
-			if p.health >= 100.0:
+			if p.health >= p.max_health:
 				return
 			p.heal(amount)
 			msg = "+%d здоров'я" % amount

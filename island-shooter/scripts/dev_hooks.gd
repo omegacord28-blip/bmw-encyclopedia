@@ -18,6 +18,20 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_SHOPTEST") != "":
+		if _f == 5:
+			print("SHOP start: slots=", player.weapons.slots, " mods=", player.weapons.mods.keys(), " hp=", player.health, "/", player.max_health, " armor=", player.armor, " grenades=", player.weapons.grenades, " money=", Game.money)
+			player.weapons._select(2)
+			var am: Dictionary = player.weapons.ammo["rifle"]
+			am["mag"] = 5
+			player.weapons.start_reload()
+			print("SHOP reload time=", snappedf(player.weapons.reload_left, 0.01), " (base 2.0)")
+			var e: Enemy = get_tree().get_nodes_in_group("enemies")[0]
+			e.take_hit(9999.0, e.global_position + Vector3(0, 1.7, 0), Vector3.ZERO, true, "rifle")
+			print("SHOP after headshot kill: money=", Game.money, " earned=", Game.earned_this_mission)
+			print("SHOP noise mult=", Shop.noise_mult())
+			get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_HTEST") != "":
 		var hs := get_tree().get_nodes_in_group("enemy_boats").filter(func(n): return n is Helicopter)
 		if _f == 5:

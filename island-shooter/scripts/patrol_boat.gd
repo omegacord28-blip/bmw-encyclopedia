@@ -49,6 +49,7 @@ func on_destroyed() -> void:
 	remove_from_group("enemy_boats")
 	Game.kills += 1
 	Game.unlock("boat")
+	Game.earn(150, "катер")
 	if Game.hud:
 		Game.hud.message("Патрульний катер знищено!", 3.0)
 

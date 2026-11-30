@@ -40,6 +40,11 @@ var pending_load: Dictionary = {}
 var mission_id: int = 1
 var records: Dictionary = {}       # mission id (string) -> best time in seconds
 var ach: Dictionary = {}           # unlocked achievement ids
+var money: int = 0
+var owned: Dictionary = {}         # bought weapons / mods
+var skills: Dictionary = {}        # skill id -> level
+var loadout: Array = []            # up to 2 weapon ids given at mission start
+var earned_this_mission: int = 0
 var ach_stats: Dictionary = {}     # lifetime counters
 var play_time: float = 0.0
 var cover_points: Array[Vector3] = []
@@ -51,6 +56,11 @@ func _ready() -> void:
 	if is_mobile:
 		quality = 1
 	load_settings()
+	if OS.get_environment("ISLAND_SHOPTEST") != "":
+		money = 1250
+		owned = {"rifle": true, "sniper": true, "suppressor": true}
+		loadout = ["rifle", "sniper"]
+		skills = {"health": 2, "armor": 1, "reload": 3, "grenades": 1, "stealth": 2}
 	if OS.get_environment("ISLAND_QUALITY") != "":
 		quality = int(OS.get_environment("ISLAND_QUALITY"))
 
@@ -72,6 +82,10 @@ func load_settings() -> void:
 	weather = cf.get_value("video", "weather", true)
 	records = cf.get_value("progress", "records", {})
 	ach = cf.get_value("progress", "ach", {})
+	money = cf.get_value("progress", "money", 0)
+	owned = cf.get_value("progress", "owned", {})
+	skills = cf.get_value("progress", "skills", {})
+	loadout = cf.get_value("progress", "loadout", [])
 	ach_stats = cf.get_value("progress", "ach_stats", {})
 
 func save_settings() -> void:
@@ -90,6 +104,10 @@ func save_settings() -> void:
 	cf.set_value("video", "weather", weather)
 	cf.set_value("progress", "records", records)
 	cf.set_value("progress", "ach", ach)
+	cf.set_value("progress", "money", money)
+	cf.set_value("progress", "owned", owned)
+	cf.set_value("progress", "skills", skills)
+	cf.set_value("progress", "loadout", loadout)
 	cf.set_value("progress", "ach_stats", ach_stats)
 	cf.save(SETTINGS_PATH)
 	settings_changed.emit()
@@ -203,3 +221,12 @@ func ach_event(kind: String) -> void:
 		unlock("sniper")
 	if n % 5 == 0:
 		save_settings()
+
+func earn(amount: int, reason: String = "") -> void:
+	if amount <= 0:
+		return
+	money += amount
+	earned_this_mission += amount
+	if hud:
+		hud.money_popup(amount, reason)
+	save_settings()
