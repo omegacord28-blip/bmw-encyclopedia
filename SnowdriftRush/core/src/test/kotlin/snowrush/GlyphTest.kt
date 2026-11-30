@@ -15,7 +15,7 @@ class GlyphTest {
             "ҐЄЇЙЖЦ абвгдеєжзиіїйклмнопрстуфхцчшщьюя"
         val d = data()
         val extra = Achievement.values().joinToString(" ") { it.title + " " + it.desc } + " " +
-            Part.values().joinToString(" ") { it.label + " " + it.desc } + " ГАРАЖ ДОСЯГНЕННЯ МОНЕТИ КУПИТИ МАКС РІВЕНЬ ОТРИМАНО"
+            Part.values().joinToString(" ") { it.label + " " + it.desc } + " " + SnowGame.HELP.joinToString(" ") { it.first + " " + it.second.joinToString(" ") } + " " + SnowGame.TIPS.joinToString(" ") + " ПІДКАЗКА ЯК ГРАТИ ШВИДКІСТЬ РОЗГІН КЕРОВАНІСТЬ ПОТЯГНИ ПАЛЬЦЕМ ПОВЕРНУТИ НАБЛИЗИТИ ТОРКНИСЬ ДЕТАЛІ + ГАРАЖ ДОСЯГНЕННЯ МОНЕТИ КУПИТИ МАКС РІВЕНЬ ОТРИМАНО"
         val missing = (ui + extra).filter { it != ' ' && d.glyphs[it] == null }.toSet()
         assertTrue(missing.isEmpty(), "missing glyphs: $missing")
         for (n in listOf("white", "round", "arrowL", "arrowR", "pause")) assertTrue(d.icons.containsKey(n), "icon $n")

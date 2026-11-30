@@ -54,7 +54,10 @@ object ShotLauncher {
                     if (frame == 41) game.debugOpenGarage()
                     if (frame == 60) take(dir, "garage", w, h)
                     if (frame == 61) game.debugOpenAchievements()
-                    if (frame == 80) { take(dir, "achievements", w, h); Gdx.app.exit() }
+                    if (frame == 80) take(dir, "achievements", w, h)
+                    if (frame == 81) game.debugOpenHelp(1)
+                    if (frame == 100) { take(dir, "help", w, h); game.debugStartRace(); started = true; frame = 0 }
+                    if (started && frame == 40) { take(dir, "countdown", w, h); Gdx.app.exit() }
                 } else if (game.currentScreen == Screen.MENU && !started && frame == 30) {
                     take(dir, "menu", w, h)
                     game.debugOpenTracks()
