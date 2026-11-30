@@ -56,6 +56,13 @@ func cycle() -> void:
 	changed.emit(level, false)
 
 
+## Picks a level from the settings screen; `automatic` = step down by itself when the frame rate is low.
+func set_level(lv: int, automatic: bool) -> void:
+	auto = automatic
+	apply(lv)
+	SaveData.set_quality(level, auto)
+
+
 func apply(lv: int) -> void:
 	level = clampi(lv, 0, 2)
 	var p: Dictionary = PRESETS[level]

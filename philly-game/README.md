@@ -23,7 +23,8 @@ No third-party game names, logos or assets.
 | 13 | City life: full-screen map + GPS (route line, turn instructions, rerouting), real named places (tags, missions), parked cars in lots | done |
 | 14 | **Real terrain**: USGS 3DEP 1 m elevation (hills, valleys, slopes), everything draped on it, bridges / tunnels / lake beds, terrain chunks with LOD and heightmap collision | done |
 | 15 | **Parked cars you can take** (15 000 in lots) and **weather**: clear / cloudy / rain / fog, wet roads, rain sound, grip and traffic react | done |
-| 16 | **Wanted level 2.0**: police helicopter with a searchlight (4+ stars, blocked by tunnels / bridges / buildings), roadblocks ahead of a fleeing driver (3+ stars) | **done (this commit)** |
+| 16 | **Wanted level 2.0**: police helicopter with a searchlight (4+ stars, blocked by tunnels / bridges / buildings), roadblocks ahead of a fleeing driver (3+ stars) | done |
+| 17 | **Settings and controls**: settings screen (graphics, weather, time, sound), four steering modes (joystick / arrows / wheel / tilt), left-handed layout, button size and opacity, clearly visible buttons | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -66,9 +67,9 @@ crossings, POIs. Building height = `height` → `building:levels × 3.2 m` → 7
 1. Install Godot 4.3+. Open `philly-game/project.godot`, let it import, press F5.
 2. Desktop: WASD walk / drive (W gas, S brake+reverse, A/D steer), F enter/exit car,
    C change camera (near / far / first-person-hood), hold right mouse to orbit.
-   Touch: left stick moves (steers in the car), right stick orbits the camera on foot,
-   GAS / BRAKE buttons in the car, Enter/Exit button appears next to the car, Cam button,
-   *Графіка* cycles the quality preset, *Карта* (or M, or a tap on the minimap) opens the map.
+   Touch: left stick moves (steers in the car, depending on the steering mode), right stick orbits the camera
+   on foot, GAS / BRAKE buttons in the car, Enter/Exit button appears next to the car, *Камера*, *Карта* (or M,
+   or a tap on the minimap) opens the map, *Меню* (or Esc, or the Android back button) opens the settings.
    You start next to a car on a main road; walk up to it (< 4.5 m) and press Enter.
 3. Android: install the Android export template + SDK, set the keystore in
    *Project → Export → Android*, export. `.osmc` files are included by
@@ -84,6 +85,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage17.gd   # settings screen + saved profile, four steering modes, left-handed layout, no overlapping buttons, graphics / weather / time / volume from the menu
 godot --headless -s tests/smoke_stage16.gd   # helicopter (flies in, circles, sight blocked in the tunnel, leaves), roadblocks (ahead, solid, removed)
 godot --headless -s tests/smoke_stage15.gd   # take a parked car (box off, stays gone after reload, crime only near police), weather states, wet grip / braking
 godot --headless -s tests/smoke_terrain.gd   # real elevation: DEM values, collision == surface, bridges, tunnel, lake bed, graph heights, car on a 14 % hill
@@ -313,7 +315,7 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
   A taken car stays gone while its chunk is unloaded and rebuilt. Nobody is in it, so it is no crime unless a
   police car is within 70 m (then +1 star).
 - **Weather** (`Weather`): clear / cloudy / rain / fog; changes ease in over 8-14 s and happen by themselves every
-  100-220 s (never the same twice in a row), the *Погода* button picks the next one by hand. Per state: sky
+  100-220 s (never the same twice in a row), the settings (stage 17) pick one by hand or leave it on *Авто*. Per state: sky
   and sun (`DayNight.overcast`: flat grey sky, sun dimmed up to 72 %), fog density, rain (CPU particles that follow
   the camera, 700 at High / 420 / 245 by quality preset, plus a synthesised rain loop), wet look (asphalt, pavement,
   ground and roofs darken and turn glossy via `WorldMaterials.set_wet`; it dries slowly, ~2 min), driving
@@ -336,6 +338,31 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
   blue glow on the road; solid static bodies (you crash into them). Removed once you are 50 m past, > 520 m away,
   on foot, or when the chase ends. They show on the minimap.
 - Not done: spike strips, SWAT / army, officers on foot at roadblocks, shooting.
+
+## Settings and controls (stage 17)
+
+- **Settings screen** (`SettingsScreen`, the *Меню* button, Esc or the Android back button; the game is paused
+  while it is open; *Закрити* resumes). Four pages: *Керування* (steering mode, right / left hand, steering
+  sensitivity 50-160 %, button size 80-140 %, button visibility 40-100 %, tilt tools), *Графіка* (Низька /
+  Середня / Висока + "lower automatically when the frame rate is low"), *Погода і час* (Авто / Ясно / Хмарно /
+  Дощ / Туман; Ранок / День / Вечір / Ніч; "sleep 3 hours"), *Звук і інше* (volume, credits, reset the controls).
+  Big touch targets (62 px buttons, 54 px sliders with a round handle). Every change is applied at once and stored
+  in the profile (`SaveData.set_setting`, `user://save.json`); the graphics, weather and time buttons are no
+  longer on the main screen.
+- **Steering modes** (a car only shows the control of the chosen mode, plus GAS / BRAKE): *Джойстик* (the left
+  stick, x axis), *Стрілки* (two big arrows; holding one ramps the steering up in 0.3 s, letting go centres it
+  in 0.12 s), *Кермо* (a wheel you grab and rotate round its centre, +-100 degrees = full lock, springs back),
+  *Нахил* (tilt the phone like a wheel: accelerometer x, 4.5 m/s2 = full lock, dead zone, low-pass filter;
+  *Відкалібрувати* stores the current pose as neutral, *Інвертувати* flips it, a live bar shows the value).
+  On foot the left stick always walks. The keyboard (A / D) works in every mode.
+- **Layout**: bottom-left steering / stick, bottom-right pedals (GAS is the biggest), the action button above
+  them (above the look stick on foot), *Камера / Карта / Меню* in a row top right; *Лівші* mirrors all of it.
+  Buttons are a dark disc with a bright coloured ring and an outlined label so they show on any background
+  (sky, grass, night); pressed = filled. The test checks 480 layouts (5 screen sizes x 3 button sizes x hand x
+  mode x context): nothing overlaps and everything is on screen.
+- Not done / unverified: the tilt direction has been checked only against the documented accelerometer sign
+  (Android reports minus gravity) - there is no phone here, so use *Інвертувати* if it feels backwards;
+  the sensitivity slider scales the touch controls only (the keyboard always gives full lock); no key rebinding.
 
 ## Physics notes
 

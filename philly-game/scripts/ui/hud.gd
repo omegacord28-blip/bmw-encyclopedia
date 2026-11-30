@@ -5,23 +5,38 @@ extends CanvasLayer
 
 signal interact_pressed
 signal camera_pressed
-signal time_pressed
-signal quality_pressed
-signal weather_pressed
-
 signal map_pressed
+signal menu_pressed
+
+## Steering modes (setting "steer_mode").
+enum { STEER_STICK, STEER_ARROWS, STEER_WHEEL, STEER_TILT }
+const TILT_RANGE := 4.5          # m/s2 of sideways acceleration for full lock (about 27 degrees of tilt)
+const TILT_DEAD := 0.05
 
 var move_stick := VirtualJoystick.new()
 var look_stick := VirtualJoystick.new()
-var gas_btn := TouchButton.new("ГАЗ", 75.0)
-var brake_btn := TouchButton.new("ГАЛЬМО", 60.0)
-var interact_btn := TouchButton.new("Сісти", 58.0)
-var cam_btn := TouchButton.new("Камера", 46.0)
-var time_btn := TouchButton.new("+3 год", 40.0)
-var quality_btn := TouchButton.new("Графіка", 46.0)
-var weather_btn := TouchButton.new("Погода", 46.0)
-var map_btn := TouchButton.new("Карта", 46.0)
+var wheel := SteeringWheel.new()
+var left_btn := TouchButton.new("", 66.0, Color(0.45, 0.8, 1.0), "left")
+var right_btn := TouchButton.new("", 66.0, Color(0.45, 0.8, 1.0), "right")
+var tilt_bar := TiltBar.new()
+var gas_btn := TouchButton.new("ГАЗ", 78.0, Color(0.3, 0.95, 0.4))
+var brake_btn := TouchButton.new("ГАЛЬМО", 62.0, Color(1.0, 0.3, 0.25))
+var interact_btn := TouchButton.new("Сісти", 62.0, Color(1.0, 0.85, 0.2))
+var cam_btn := TouchButton.new("Камера", 46.0, Color(0.75, 0.88, 1.0))
+var map_btn := TouchButton.new("Карта", 46.0, Color(0.75, 0.88, 1.0))
+var menu_btn := TouchButton.new("Меню", 46.0, Color(1.0, 1.0, 1.0))
+var settings := SettingsScreen.new()
 var map := MapScreen.new()
+
+# settings (see SaveData.SETTINGS); apply_settings() reads them
+var steer_mode := STEER_STICK
+var left_hand := false
+var sensitivity := 1.0
+var button_scale := 1.0
+var button_opacity := 0.9
+var tilt_invert := false
+var tilt_neutral := 0.0
+var tilt_override: Variant = null      # tests: a Vector3 that replaces the accelerometer
 var minimap := Minimap.new()
 var stars := StarsDisplay.new()
 var bars := HealthBars.new()
@@ -41,8 +56,11 @@ var _attrib := Label.new()
 var _flash := ColorRect.new()
 var _big_time := 0.0
 var _credits := Credits.new()
-var _credits_btn := Button.new()
 var _in_car := false
+var _can_interact := false
+var _jack := false
+var _arrow := 0.0                 # eased value of the two arrow buttons
+var _tilt := 0.0                  # filtered tilt steering
 
 
 func _ready() -> void:
@@ -50,14 +68,16 @@ func _ready() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash)
 	process_mode = Node.PROCESS_MODE_ALWAYS       # the map screen runs while the game is paused
-	for c: Control in [move_stick, look_stick, gas_btn, brake_btn, interact_btn, cam_btn, time_btn, quality_btn, weather_btn, map_btn, _attrib,
-			minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice, _speed, _credits_btn, _credits, map]:
+	for c: Control in [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, cam_btn, map_btn,
+			menu_btn, _attrib, minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice,
+			_speed, _credits, map, settings]:
 		add_child(c)
+	settings.hud = self
 	_style(_info, 22, 6)
 	_style(_street, 34, 8)
 	_style(_speed, 54, 8)
 	_style(_clock, 30, 6)
-	_style(_mission, 26, 6)
+	_style(_mission, 22, 5)
 	_style(_money, 30, 6)
 	_style(_navigation, 20, 5)
 	_style(_toast, 40, 8)
@@ -73,14 +93,9 @@ func _ready() -> void:
 	_style(_notice, 24, 6)
 	_notice.add_theme_color_override("font_color", Color(1, 0.8, 0.2))
 
-	_credits_btn.text = "Автори"
-	_credits_btn.custom_minimum_size = Vector2(150, 56)
-	_credits_btn.pressed.connect(func() -> void: _credits.visible = not _credits.visible)
 	interact_btn.tapped.connect(func() -> void: interact_pressed.emit())
 	cam_btn.tapped.connect(func() -> void: camera_pressed.emit())
-	time_btn.tapped.connect(func() -> void: time_pressed.emit())
-	quality_btn.tapped.connect(func() -> void: quality_pressed.emit())
-	weather_btn.tapped.connect(func() -> void: weather_pressed.emit())
+	menu_btn.tapped.connect(func() -> void: menu_pressed.emit())
 	_attrib.text = "© учасники OpenStreetMap · ліцензія ODbL · висоти: USGS 3DEP"
 	_style(_attrib, 15, 4)
 	_attrib.modulate = Color(1, 1, 1, 0.75)
@@ -89,8 +104,7 @@ func _ready() -> void:
 	map_btn.tapped.connect(func() -> void: map_pressed.emit())
 
 	get_viewport().size_changed.connect(_layout)
-	set_context(false, false)
-	_layout()
+	apply_settings()
 
 
 func _style(l: Label, size: int, outline: int) -> void:
@@ -103,25 +117,82 @@ func _place(c: Control, center: Vector2) -> void:
 	c.position = center - c.size * 0.5
 
 
+## Reads the control settings from the profile and rebuilds the layout.
+func apply_settings() -> void:
+	steer_mode = int(SaveData.get_setting("steer_mode"))
+	left_hand = bool(SaveData.get_setting("left_hand"))
+	sensitivity = float(SaveData.get_setting("sensitivity"))
+	button_scale = float(SaveData.get_setting("button_scale"))
+	button_opacity = float(SaveData.get_setting("button_opacity"))
+	tilt_invert = bool(SaveData.get_setting("tilt_invert"))
+	tilt_neutral = float(SaveData.get_setting("tilt_neutral"))
+	for c: Control in _touch_controls():
+		if c is TouchButton:
+			(c as TouchButton).set_scale_factor(button_scale)
+		else:
+			# the wheel is the biggest control: it stops growing at 115 % so the action button still fits above it
+			c.call("set_scale_factor", minf(button_scale, 1.15) if c == wheel else button_scale)
+		c.modulate.a = button_opacity
+	_layout()
+	set_context(_in_car, _can_interact, _jack)
+
+
+func _touch_controls() -> Array[Control]:
+	return [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, cam_btn, map_btn, menu_btn]
+
+
+## x of a point `x` px from the left edge; with left-hand mode it is mirrored to the right edge.
+func _mx(x: float, w: float) -> float:
+	return w - x if left_hand else x
+
+
 func _layout() -> void:
-	var s := Vector2(get_viewport().get_visible_rect().size)
-	move_stick.position = Vector2(30, s.y - move_stick.size.y - 30)
-	look_stick.position = Vector2(s.x - look_stick.size.x - 30, s.y - look_stick.size.y - 30)
-	_place(gas_btn, Vector2(s.x - 120, s.y - 150))
-	_place(brake_btn, Vector2(s.x - 300, s.y - 110))
-	_place(interact_btn, Vector2(s.x - 90, s.y - 340))
-	_place(cam_btn, Vector2(s.x - 70, 135))
-	_place(time_btn, Vector2(s.x - 70, 232))
-	_place(quality_btn, Vector2(s.x - 170, 232))
-	_place(weather_btn, Vector2(s.x - 270, 232))
-	_place(map_btn, Vector2(s.x - 170, 135))
+	layout_for(Vector2(get_viewport().get_visible_rect().size))
+
+
+## Places everything for a screen of size `s` (also used by the tests with other sizes).
+func layout_for(s: Vector2) -> void:
+	var pad := 28.0
+	# bottom-left (bottom-right when left-handed): move stick / steering; opposite side: pedals, look stick
+	for c: Control in [move_stick, wheel]:
+		c.position = Vector2(_mx(pad, s.x) - (c.size.x if left_hand else 0.0), s.y - c.size.y - pad)
+	var ar := left_btn.radius
+	_place(left_btn, Vector2(_mx(pad + ar, s.x), s.y - pad - ar - 10.0))
+	_place(right_btn, Vector2(_mx(pad + ar * 3.0 + 26.0, s.x), s.y - pad - ar - 10.0))
+	tilt_bar.position = Vector2(_mx(pad, s.x) - (tilt_bar.size.x if left_hand else 0.0), s.y - tilt_bar.size.y - pad - 10.0)
+	var gr := gas_btn.radius
+	var br := brake_btn.radius
+	var rx := func(x: float) -> float: return s.x - x if not left_hand else x
+	_place(gas_btn, Vector2(rx.call(pad + gr), s.y - pad - gr - 10.0))
+	_place(brake_btn, Vector2(rx.call(pad + gr * 2.0 + 26.0 + br), s.y - pad - br - 10.0))
+	look_stick.position = Vector2(s.x - look_stick.size.x - pad if not left_hand else pad, s.y - look_stick.size.y - pad)
+	# the action button always sits on the right, above whatever stands in the right-hand corner: the pedals and
+	# the look stick, or (left-handed) the steering controls
+	var stack_top := minf(gas_btn.position.y, look_stick.position.y + look_stick.size.y * 0.5 - look_stick.radius)
+	var stack_x := look_stick.position.x + look_stick.size.x * 0.5
+	if left_hand:
+		stack_top = minf(minf(move_stick.position.y + move_stick.size.y * 0.5 - move_stick.radius, wheel.position.y + wheel.size.y * 0.5 - wheel.radius),
+			minf(left_btn.position.y, tilt_bar.position.y))
+		stack_x = move_stick.position.x + move_stick.size.x * 0.5
+	_place(interact_btn, Vector2(stack_x, stack_top - 16.0 - interact_btn.radius))
+	# top right: camera, map, menu
+	var tr := menu_btn.radius
+	var ty := 62.0 + tr
+	_place(menu_btn, Vector2(s.x - 14.0 - tr, ty))
+	_place(map_btn, Vector2(s.x - 14.0 - tr * 3.0 - 14.0, ty))
+	_place(cam_btn, Vector2(s.x - 14.0 - tr * 5.0 - 28.0, ty))
 	map.position = Vector2.ZERO
 	map.size = s
+	settings.position = Vector2.ZERO
+	settings.size = s
+	settings.layout()
 	_attrib.position = Vector2(s.x * 0.5 - 150, s.y - 26)
 	minimap.position = Vector2(14, 104)
 	_clock.position = Vector2(s.x * 0.5 - 40, 56)
-	_mission.size = Vector2(s.x * 0.6, 34)
-	_mission.position = Vector2(s.x * 0.2, 96)
+	var row_left := s.x - 14.0 - tr * 5.0 - 28.0 - tr          # the mission line stays clear of the top-right buttons
+	var mission_w := minf(s.x * 0.6, (row_left - s.x * 0.5 - 8.0) * 2.0)
+	_mission.size = Vector2(mission_w, 34)
+	_mission.position = Vector2(s.x * 0.5 - mission_w * 0.5, 96)
 	_money.position = Vector2(14, 342)
 	bars.position = Vector2(14, 386)
 	_flash.size = s
@@ -131,24 +202,35 @@ func _layout() -> void:
 	_toast.position = Vector2(s.x * 0.1, 150)
 	_big.size = Vector2(s.x, 120)
 	_big.position = Vector2(0, s.y * 0.32)
-	stars.position = Vector2(s.x - 170 - stars.size.x - 16, 18)
-	_credits_btn.position = Vector2(s.x - 170, 14)
+	stars.position = Vector2(s.x - stars.size.x - 16, 14)
 	_info.position = Vector2(14, 10)
 	_street.position = Vector2(s.x * 0.5 - 200, 14)
 	_speed.position = Vector2(s.x * 0.5 - 90, s.y - 90)
 	_notice.position = Vector2(14, 70)
 	_credits.position = (s - _credits.custom_minimum_size) * 0.5
+	_credits.z_index = 10
 
 
-## Shows the controls that make sense right now.
+## Shows the controls that make sense right now. In a car only the chosen steering control is shown.
 func set_context(in_car: bool, can_interact: bool, jack := false) -> void:
 	_in_car = in_car
+	_can_interact = can_interact
+	_jack = jack
 	look_stick.visible = not in_car
+	move_stick.visible = not in_car or steer_mode == STEER_STICK
+	wheel.visible = in_car and steer_mode == STEER_WHEEL
+	left_btn.visible = in_car and steer_mode == STEER_ARROWS
+	right_btn.visible = in_car and steer_mode == STEER_ARROWS
+	tilt_bar.visible = in_car and steer_mode == STEER_TILT
 	gas_btn.visible = in_car
 	brake_btn.visible = in_car
 	_speed.visible = in_car
 	interact_btn.visible = can_interact
 	interact_btn.set_label("Вийти" if in_car else ("Викрасти" if jack else "Сісти"))
+
+
+func show_credits() -> void:
+	_credits.visible = true
 
 
 func set_mission(text: String) -> void:
@@ -177,6 +259,7 @@ func big_message(text: String, col: Color, seconds := 3.0) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_steering(delta)
 	if _flash.color.a > 0.0:
 		_flash.color.a = maxf(_flash.color.a - delta * 0.9, 0.0)
 	if _big_time > 0.0:
@@ -203,9 +286,52 @@ func update_info(text: String, street: String, speed_kmh: float) -> void:
 	_speed.text = "%d км/год" % int(round(speed_kmh))
 
 
+## Walking: keyboard + the left stick.
 func get_move() -> Vector2:
 	var kb := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	return (kb + move_stick.output).limit_length(1.0)
+
+
+## Driving: -1 (left) .. +1 (right) from the keyboard and the chosen steering control.
+func get_steer() -> float:
+	var touch := 0.0
+	match steer_mode:
+		STEER_STICK:
+			touch = move_stick.output.x
+		STEER_ARROWS:
+			touch = _arrow
+		STEER_WHEEL:
+			touch = wheel.output
+		STEER_TILT:
+			touch = _tilt
+	return clampf(Input.get_axis("move_left", "move_right") + touch * sensitivity, -1.0, 1.0)
+
+
+func _raw_tilt() -> Vector3:
+	return tilt_override if tilt_override is Vector3 else Input.get_accelerometer()
+
+
+## Tilt steering is relative to the pose you calibrated in: tilt the phone like a steering wheel.
+func calibrate_tilt() -> void:
+	tilt_neutral = _raw_tilt().x
+	SaveData.set_setting("tilt_neutral", tilt_neutral)
+
+
+## The current tilt reading as a steering value, before filtering (-1..1).
+func tilt_value() -> float:
+	# the accelerometer reports minus gravity: the right edge down gives a negative x
+	var v := -(_raw_tilt().x - tilt_neutral) / TILT_RANGE
+	if tilt_invert:
+		v = -v
+	var m := absf(v)
+	return 0.0 if m < TILT_DEAD else signf(v) * minf((m - TILT_DEAD) / (1.0 - TILT_DEAD), 1.0)
+
+
+func _update_steering(delta: float) -> void:
+	var target := (1.0 if right_btn.held else 0.0) - (1.0 if left_btn.held else 0.0)
+	_arrow = move_toward(_arrow, target, (3.4 if target != 0.0 else 8.0) * delta)
+	_tilt = lerpf(_tilt, tilt_value(), 1.0 - exp(-10.0 * delta))
+	tilt_bar.value = _tilt
 
 
 func get_look() -> Vector2:

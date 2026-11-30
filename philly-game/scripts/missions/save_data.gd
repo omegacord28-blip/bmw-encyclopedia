@@ -6,8 +6,26 @@ static var path := "user://save.json"
 static var _data := {}
 
 
+## Settings screen values and their limits (key -> [default, min, max]; bools and ints have no limits).
+const SETTINGS := {
+	"steer_mode": [0, 0, 3],          # 0 joystick, 1 arrows, 2 wheel, 3 tilt
+	"left_hand": false,               # mirror the layout
+	"sensitivity": [1.0, 0.5, 1.6],   # steering gain
+	"button_scale": [1.0, 0.8, 1.4],
+	"button_opacity": [0.9, 0.4, 1.0],
+	"tilt_invert": false,
+	"tilt_neutral": 0.0,              # accelerometer x at the neutral pose, m/s2
+	"volume": [0.8, 0.0, 1.0],
+	"weather_mode": [-1, -1, 3],      # -1 automatic, else a Weather state
+}
+
+
 static func _defaults() -> Dictionary:
-	return {"money": 0, "best_race": 0.0, "quality": 2, "auto_quality": true}
+	var d := {"money": 0, "best_race": 0.0, "quality": 2, "auto_quality": true}
+	for k: String in SETTINGS:
+		var spec: Variant = SETTINGS[k]
+		d[k] = (spec as Array)[0] if spec is Array else spec
+	return d
 
 
 static func load_data() -> Dictionary:
@@ -20,7 +38,38 @@ static func load_data() -> Dictionary:
 			_data["best_race"] = float(parsed.get("best_race", 0.0))
 			_data["quality"] = clampi(int(parsed.get("quality", 2)), 0, 2)
 			_data["auto_quality"] = bool(parsed.get("auto_quality", true))
+			for k: String in SETTINGS:
+				if parsed.has(k):
+					_data[k] = _clean(k, parsed[k])
 	return _data.duplicate()
+
+
+## A setting value forced into its type and range.
+static func _clean(key: String, v: Variant) -> Variant:
+	var spec: Variant = SETTINGS[key]
+	if not (v is int or v is float or v is bool or v is String):      # null, arrays ... from a damaged file
+		return (spec as Array)[0] if spec is Array else spec
+	if spec is Array:
+		var a: Array = spec
+		if a[0] is int:
+			return clampi(int(v), int(a[1]), int(a[2]))
+		return clampf(float(v), float(a[1]), float(a[2]))
+	if spec is bool:
+		return bool(v)
+	return float(v)
+
+
+static func get_setting(key: String) -> Variant:
+	if _data.is_empty():
+		load_data()
+	return _data[key]
+
+
+static func set_setting(key: String, value: Variant) -> void:
+	if _data.is_empty():
+		load_data()
+	_data[key] = _clean(key, value)
+	_save()
 
 
 static func write(money: int, best_race: float) -> void:

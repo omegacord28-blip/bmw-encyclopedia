@@ -70,9 +70,17 @@ func _ready() -> void:
 	add_child(_weather)
 	_weather.setup(_env, _daynight, _cam)
 	_weather.changed.connect(func(s: int) -> void: _hud.toast(Weather.TOASTS[s], 3.0))
-	_hud.weather_pressed.connect(func() -> void:
-		_weather.cycle()
-		_hud.toast("Погода: %s" % _weather.label(), 2.0))
+	_weather.set_mode(int(SaveData.get_setting("weather_mode")), false)
+	_weather.snap()
+	_apply_volume(float(SaveData.get_setting("volume")))
+	_hud.settings.weather_mode_changed.connect(func(mode: int) -> void:
+		_weather.set_mode(mode)
+		if mode < 0:
+			_hud.toast("Погода: авто", 2.0))
+	_hud.settings.time_skip.connect(func(h: float) -> void: _daynight.advance(h))
+	_hud.settings.time_set.connect(func(h: float) -> void: _daynight.set_hour(h))
+	_hud.settings.volume_changed.connect(_apply_volume)
+	_hud.menu_pressed.connect(_hud.settings.open_screen)
 	_hud.set_notice("Завантаження карти…")
 	await get_tree().process_frame      # let the loading notice reach the screen first
 	await get_tree().process_frame
@@ -146,7 +154,6 @@ func _ready() -> void:
 
 	_daynight.car = _car
 	_hud.minimap.setup(WorldData.load_streets())
-	_hud.time_pressed.connect(func() -> void: _daynight.advance(3.0))
 	_hud.map.setup(WorldData.load_streets(), WorldData.load_places())
 	_hud.map_pressed.connect(_open_map)
 	_hud.map.waypoint_set.connect(set_navigation_destination)
@@ -161,7 +168,7 @@ func _ready() -> void:
 	_quality.setup(_loader, _traffic, _peds, _sun)
 	_quality.changed.connect(func(_lv: int, automatic: bool) -> void:
 		_hud.toast(_quality.label() + (" — кадрів замало, знижено" if automatic else ""), 3.0))
-	_hud.quality_pressed.connect(_quality.cycle)
+	_hud.settings.quality_changed.connect(_quality.set_level)
 	_find_spawn()
 	_reset_actors()
 	_loader.load_around_now(1)          # the first frame already shows the surroundings
@@ -689,7 +696,7 @@ func _physics_process(delta: float) -> void:
 		if _below_ground(_player.global_position, 8.0):
 			_fell_off_map()
 	else:
-		_car.steer_in = move.x
+		_car.steer_in = _hud.get_steer()
 		_car.throttle = _hud.get_throttle()
 		_car.brake_in = _hud.get_brake()
 		_cam.look_input = Vector2.ZERO
@@ -779,6 +786,10 @@ func _update_navigation(delta: float, a: Node3D) -> void:
 	if _route_timer <= 0.0 and _navigator.active:
 		_route_timer = 0.4
 		_route_line.show_route(_navigator.route_ahead(260.0), _navigator.route_ahead_z(260.0))
+
+
+func _apply_volume(v: float) -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(clampf(v, 0.0, 1.0)) if v > 0.001 else -80.0)
 
 
 func _setup_inputs() -> void:

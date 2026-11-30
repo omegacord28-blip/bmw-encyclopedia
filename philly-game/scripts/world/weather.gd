@@ -7,7 +7,7 @@ extends Node
 ##                 rain loop; wet ground darkens and turns glossy (WorldMaterials.set_wet), it dries slowly
 ##   driving     : Car.grip_scale (tyres slip more on wet roads), NpcCar.weather_speed (traffic slows down),
 ##                 headlights come on in rain and fog
-## The cycle changes the weather every 100-220 s; the *Погода* button picks the next state by hand.
+## The cycle changes the weather every 100-220 s; the settings screen picks a state by hand (Weather.set_mode).
 ## (No automatic changes in headless runs, so tests stay deterministic.)
 
 signal changed(state: int)
@@ -89,6 +89,16 @@ func label() -> String:
 func cycle() -> void:
 	set_state((state + 1) % NAMES.size())
 	_timer = 300.0
+
+
+## From the settings screen: -1 = automatic changes, otherwise that weather stays until it is changed.
+func set_mode(mode: int, announce := true) -> void:
+	if mode < 0:
+		auto = true
+		_timer = _rng.randf_range(100.0, 220.0)
+	else:
+		auto = false
+		set_state(mode, announce)
 
 
 func set_state(s: int, announce := true) -> void:

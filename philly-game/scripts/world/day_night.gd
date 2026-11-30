@@ -29,6 +29,11 @@ func advance(h: float) -> void:
 	_apply()
 
 
+func set_hour(h: float) -> void:
+	hours = fposmod(h, 24.0)
+	_apply()
+
+
 func clock_text() -> String:
 	return "%02d:%02d" % [int(hours), int((hours - floor(hours)) * 60.0)]
 
