@@ -23,6 +23,10 @@ const PANTS := [
 	Color(0.18, 0.24, 0.38), Color(0.1, 0.1, 0.12), Color(0.62, 0.55, 0.4), Color(0.4, 0.4, 0.42),
 	Color(0.3, 0.22, 0.15),
 ]
+const HAIRS := [
+	Color(0.08, 0.06, 0.05), Color(0.2, 0.12, 0.07), Color(0.36, 0.22, 0.1), Color(0.78, 0.62, 0.3),
+	Color(0.55, 0.22, 0.1), Color(0.6, 0.6, 0.6), Color(0.1, 0.08, 0.08),
+]
 const SKINS := [
 	Color(0.96, 0.8, 0.67), Color(0.87, 0.68, 0.52), Color(0.72, 0.52, 0.36),
 	Color(0.55, 0.38, 0.25), Color(0.4, 0.27, 0.18),
@@ -47,6 +51,7 @@ class Ped:
 	var shirt := Color.WHITE
 	var pants := Color.BLACK
 	var skin := Color.WHITE
+	var hair := Color.BLACK
 	var stray := false       # carjacked driver: no sidewalk to return to
 
 var max_peds := 50           # size of the draw buffers
@@ -61,7 +66,9 @@ var _near := PackedInt32Array()     # edges around the player, refreshed once a 
 var _near_timer := 0.0
 var _torso: MultiMesh
 var _head: MultiMesh
+var _hair: MultiMesh
 var _arms: MultiMesh
+var _hands: MultiMesh
 var _legs: MultiMesh
 var _rng := RandomNumberGenerator.new()
 var _hidden := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)
@@ -71,21 +78,12 @@ func setup(g: RoadGraph, ref: Node3D) -> void:
 	graph = g
 	reference = ref
 	_rng.randomize()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.42, 0.6, 0.24)
-	var head := SphereMesh.new()
-	head.radius = 0.13
-	head.height = 0.27
-	var arm := CapsuleMesh.new()
-	arm.radius = 0.06
-	arm.height = 0.62
-	var leg := CapsuleMesh.new()
-	leg.radius = 0.085
-	leg.height = 0.88
-	_torso = _make_multimesh(box, Vector3.ZERO, max_peds)
-	_head = _make_multimesh(head, Vector3.ZERO, max_peds)
-	_arms = _make_multimesh(arm, Vector3(0, -0.29, 0), max_peds * 2)
-	_legs = _make_multimesh(leg, Vector3(0, -0.42, 0), max_peds * 2)
+	_torso = _make_multimesh(PersonShape.torso(), max_peds)
+	_head = _make_multimesh(PersonShape.head(), max_peds)
+	_hair = _make_multimesh(PersonShape.hair(), max_peds)
+	_arms = _make_multimesh(PersonShape.arm(), max_peds * 2)
+	_hands = _make_multimesh(PersonShape.hand(), max_peds * 2)
+	_legs = _make_multimesh(PersonShape.leg(), max_peds * 2)
 
 
 func ped_count() -> int:
@@ -134,22 +132,13 @@ func _flee(p: Ped, from: Vector2, seconds: float) -> void:
 	p.timer = seconds
 
 
-static func _shifted(m: PrimitiveMesh, off: Vector3) -> ArrayMesh:
-	var arr := m.get_mesh_arrays()
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	for i in v.size():
-		v[i] += off
-	arr[Mesh.ARRAY_VERTEX] = v
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return am
-
-
-func _make_multimesh(shape: PrimitiveMesh, offset: Vector3, count: int) -> MultiMesh:
-	var mesh := _shifted(shape, offset)
+## One body part of every pedestrian: a shared mesh (vertex colours x the instance colour).
+func _make_multimesh(shape: ArrayMesh, count: int) -> MultiMesh:
+	var mesh := shape.duplicate() as ArrayMesh
 	var mat := StandardMaterial3D.new()
 	mat.roughness = 1.0
 	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
 	mesh.surface_set_material(0, mat)
 	var mm := MultiMesh.new()
@@ -196,8 +185,10 @@ func _draw_peds() -> void:
 		if i >= peds.size():
 			_torso.set_instance_transform(i, _hidden)
 			_head.set_instance_transform(i, _hidden)
+			_hair.set_instance_transform(i, _hidden)
 			for k in 2:
 				_arms.set_instance_transform(i * 2 + k, _hidden)
+				_hands.set_instance_transform(i * 2 + k, _hidden)
 				_legs.set_instance_transform(i * 2 + k, _hidden)
 			continue
 		var p := peds[i]
@@ -214,13 +205,19 @@ func _draw_peds() -> void:
 			root = Transform3D(Basis(Vector3.UP, p.yaw), Vector3(p.pos.x, y0 + bob, p.pos.y))
 		_torso.set_instance_transform(i, root * Transform3D(Basis(), Vector3(0, 1.16, 0)))
 		_torso.set_instance_color(i, p.shirt)
-		_head.set_instance_transform(i, root * Transform3D(Basis(), Vector3(0, 1.6, 0)))
+		var head_t := root * Transform3D(Basis(Vector3.UP, sin(p.stride * 0.5) * 0.12 * float(p.state == WALK)), Vector3(0, 1.6, 0))
+		_head.set_instance_transform(i, head_t)
 		_head.set_instance_color(i, p.skin)
+		_hair.set_instance_transform(i, head_t)
+		_hair.set_instance_color(i, p.hair)
 		for k in 2:
 			var sx := -1.0 if k == 0 else 1.0
 			var a := sw if k == 0 else -sw
-			_arms.set_instance_transform(i * 2 + k, root * Transform3D(Basis(Vector3.RIGHT, a), Vector3(sx * 0.28, 1.42, 0)))
+			var arm_t := root * Transform3D(Basis(Vector3.RIGHT, a), Vector3(sx * 0.28, 1.42, 0))
+			_arms.set_instance_transform(i * 2 + k, arm_t)
 			_arms.set_instance_color(i * 2 + k, p.shirt)
+			_hands.set_instance_transform(i * 2 + k, arm_t)
+			_hands.set_instance_color(i * 2 + k, p.skin)
 			_legs.set_instance_transform(i * 2 + k, root * Transform3D(Basis(Vector3.RIGHT, -a), Vector3(sx * 0.11, 0.87, 0)))
 			_legs.set_instance_color(i * 2 + k, p.pants)
 
@@ -233,6 +230,7 @@ func _new_ped() -> Ped:
 	p.shirt = SHIRTS[_rng.randi() % SHIRTS.size()]
 	p.pants = PANTS[_rng.randi() % PANTS.size()]
 	p.skin = SKINS[_rng.randi() % SKINS.size()]
+	p.hair = HAIRS[_rng.randi() % HAIRS.size()]
 	return p
 
 

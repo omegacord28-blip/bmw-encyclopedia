@@ -15,6 +15,8 @@ var edge_idx := 0
 var dir := 1
 var s := 0.0
 var speed := 0.0
+var _tail_mat: StandardMaterial3D
+var _brake_lit := false
 var dead := false
 var stuck_time := 0.0
 var car_type := CarModel.SEDAN
@@ -40,6 +42,7 @@ func _init(police := false) -> void:
 	color = CarModel.random_color(_rng, car_type)
 	CarModel.add_collision(self, car_type)
 	light_bar = CarModel.add_body(self, color, car_type)
+	_tail_mat = get_meta("tail_mat") as StandardMaterial3D
 	CarModel.add_static_wheels(self, car_type)
 
 
@@ -111,6 +114,10 @@ func step(delta: float, graph: RoadGraph, lights: TrafficLights, others: PackedV
 			pull_over = 2.2
 			target = minf(target, 2.5)
 	speed = move_toward(speed, target, (ACCEL if target > speed else BRAKE * 1.6) * delta)
+	var braking := target < speed - 0.15
+	if braking != _brake_lit and _tail_mat != null:
+		_brake_lit = braking
+		_tail_mat.emission_energy_multiplier = CarShape.TAIL_BRAKE if braking else CarShape.TAIL_DIM
 	stuck_time = stuck_time + delta if speed < 0.2 else 0.0
 
 	s += dir * speed * delta

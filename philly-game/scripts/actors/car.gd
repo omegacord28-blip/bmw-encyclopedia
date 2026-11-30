@@ -53,6 +53,8 @@ var _burn_t := 0.0
 var _skip_dv := 2
 var _parts: Array[MeshInstance3D] = []   # the body mesh (char)
 var _paint_mat: StandardMaterial3D        # the paint surface (respray)
+var _tail_mat: StandardMaterial3D         # the tail lights (they glow when the brakes are on)
+var _brake_lit := false
 var _smoke: CPUParticles3D
 var _fire: CPUParticles3D
 var _flash := OmniLight3D.new()
@@ -81,6 +83,7 @@ func _init(type := CarModel.SEDAN, col: Color = CarModel.PALETTE[0]) -> void:
 		if c is MeshInstance3D:
 			_parts.append(c)
 	_paint_mat = get_meta("paint_mat") as StandardMaterial3D
+	_tail_mat = get_meta("tail_mat") as StandardMaterial3D
 	var front := -CarModel.length(type) * 0.5
 	_smoke = _make_particles(false, Vector3(0, 1.0, front + 0.8))
 	_fire = _make_particles(true, Vector3(0, 0.95, front + 0.9))
@@ -353,6 +356,10 @@ func _physics_process(delta: float) -> void:
 	_prev_vel = linear_velocity
 	engine_force = -eng   # VehicleBody3D drives toward +Z for positive force; our nose is -Z
 	brake = brk * _power_scale * pow(grip_scale, 1.6) * brake_mult()       # wet road: the brakes bite less
+	var lit := driven and brake_in > 0.05 and fwd > -0.5
+	if lit != _brake_lit and _tail_mat != null:
+		_brake_lit = lit
+		_tail_mat.emission_energy_multiplier = CarShape.TAIL_BRAKE if lit else CarShape.TAIL_DIM
 	steering = move_toward(steering, steer_target, 3.0 * delta)
 
 	# Flip recovery: turned over for 2.5 s -> set upright.

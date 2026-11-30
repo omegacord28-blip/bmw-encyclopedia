@@ -184,8 +184,8 @@ var water_polys: Array[PackedVector2Array] = []
 var parked_data := PackedFloat32Array()
 var parked_boxes := PackedFloat32Array()       # per parked car: centre xyz, yaw, half extents xyz (collision, one shape each)
 var parked_count := 0
-var tree_data: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
-var tree_count: Array[int] = [0, 0]
+var tree_data: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+var tree_count: Array[int] = [0, 0, 0, 0]
 var grid := PackedFloat32Array()         # this chunk's ground lattice (65 x 65), water / tunnels carved in
 var base_col := PackedColorArray()       # ground colour per lattice point (land-use tint)
 var _tc := {}                            # Vector2i -> terrain tile (this builder's own cache, lock free)
@@ -249,7 +249,7 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 		"lo": _finish(b.lo, BUILDING_SURFACES),
 		"props": _finish(b.props, PROP_SURFACES),
 		"col": b.col_faces,
-		"trees": [[b.tree_count[0], b.tree_data[0]], [b.tree_count[1], b.tree_data[1]]],
+		"trees": [[b.tree_count[0], b.tree_data[0]], [b.tree_count[1], b.tree_data[1]], [b.tree_count[2], b.tree_data[2]], [b.tree_count[3], b.tree_data[3]]],
 		"parked": [b.parked_count, b.parked_data, b.parked_boxes],
 		"water": b.water_polys,
 		"roads": data.get("r", []),
@@ -1080,6 +1080,8 @@ func _add_road(r: Dictionary) -> void:
 				_add_sidewalk(pts, arcs, float(spans[i]), float(spans[i + 1]), float(side), w, y)
 			if hw != "service" and not spans.is_empty():
 				_add_lamps(pts, arcs, spans, float(side), w, y, hw, int(r.get("i", 0)))
+		if hw in POLE_ROADS:
+			_add_poles(pts, arcs, r.get("sp", []), w, int(r.get("i", 0)))
 
 	var major := hw in ["motorway", "trunk", "primary", "secondary"]
 	if srf == 2:
@@ -1296,6 +1298,77 @@ func _add_sidewalk(pts: PackedVector2Array, arcs: PackedFloat32Array, s0: float,
 	_slope_arr(s, p, n, a, e2, y2, e3, y3, CURB_COLOR, 3.0, 3.0, 0.0, true)
 
 
+const POLE_ROADS := ["residential", "tertiary", "secondary", "unclassified", "primary", "living_street"]
+const POLE_SPACING := 46.0
+
+
+## Wooden utility poles with a cross arm every ~46 m on the right-hand side, joined by two sagging wires.
+func _add_poles(pts: PackedVector2Array, arcs: PackedFloat32Array, spans: Array, w: float, id: int) -> void:
+	var total := arcs[arcs.size() - 1]
+	var phase := 8.0 + float(_hash(id, 17) % 100) * 0.01 * POLE_SPACING
+	var wood := Color(0.30, 0.22, 0.15)
+	var iron := Color(0.30, 0.31, 0.33)
+	var s := phase
+	var prev: Dictionary = {}
+	while s < total:
+		var covered := false
+		for i in range(0, spans.size(), 2):
+			if s >= float(spans[i]) + 1.0 and s <= float(spans[i + 1]) - 1.0:
+				covered = true
+				break
+		if not covered:
+			prev = {}
+			s += POLE_SPACING
+			continue
+		var sub := _sub(pts, arcs, maxf(s - 0.6, 0.0), minf(s + 0.6, total))
+		var sp: PackedVector2Array = sub[0]
+		if sp.size() < 2:
+			s += POLE_SPACING
+			continue
+		var dir := (sp[sp.size() - 1] - sp[0]).normalized()
+		var nrm := Vector2(-dir.y, dir.x)
+		var c := sp[0].lerp(sp[sp.size() - 1], 0.5)
+		var foot := c + nrm * (w * 0.5 + 2.0 * CURB_W + SIDEWALK_W + 0.7)
+		var base := _vt(foot, Y_ROAD)
+		var top := 8.4
+		box_surf(props["props"], base - Vector3(0, 0.3, 0), Vector3(0.22, top + 0.3, 0.22), wood)
+		_oriented_box(props["props"], foot, nrm, dir, base.y + top - 0.55, base.y + top - 0.4, 2.1, 0.13, wood)
+		_oriented_box(props["props"], foot, nrm, dir, base.y + top - 1.5, base.y + top - 1.38, 0.9, 0.1, wood)     # lower brace
+		var tips: Array = []
+		for k: float in [-0.9, 0.9]:
+			var tp := foot + nrm * k
+			_oriented_box(props["props"], tp, nrm, dir, base.y + top - 0.4, base.y + top - 0.22, 0.09, 0.09, iron)    # insulator
+			tips.append(Vector3(tp.x, base.y + top - 0.2, tp.y))
+		if not prev.is_empty():
+			var pa: Array = prev["tips"]
+			var d := (tips[0] as Vector3).distance_to(pa[0])
+			if d < POLE_SPACING * 1.6:
+				for k in 2:
+					_wire(props["props"], pa[k], tips[k], 0.025 * d)
+		prev = {"tips": tips}
+		s += POLE_SPACING
+
+
+## A wire between two points with a sag (`sag` metres at the middle), drawn as a thin ribbon tilted 45 degrees so it
+## shows from any side.
+func _wire(s: Surf, a: Vector3, b: Vector3, sag: float) -> void:
+	var segs := 4
+	var col := Color(0.08, 0.08, 0.09)
+	var hd := Vector3(b.x - a.x, 0.0, b.z - a.z)
+	if hd.length() < 0.5:
+		return
+	var side := Vector3(-hd.z, 0.0, hd.x).normalized()
+	var o := (Vector3.UP + side).normalized() * 0.03
+	var z := Vector2.ZERO
+	var prev := a
+	for k in range(1, segs + 1):
+		var t := float(k) / segs
+		var p := a.lerp(b, t)
+		p.y -= sag * 4.0 * t * (1.0 - t)
+		s.quad(prev - o, prev + o, p + o, p - o, Vector3.UP, col, z, z, z, z)
+		prev = p
+
+
 ## Street lamps on the sidewalk every ~40 m (every other one per side on busy roads): a pole, a glowing
 ## head (night) and a soft light spot on the road under it (night).
 func _add_lamps(pts: PackedVector2Array, arcs: PackedFloat32Array, spans: Array, side: float, w: float,
@@ -1508,6 +1581,96 @@ func _dress_house(b: Dictionary, poly: PackedVector2Array, surfs: Dictionary, de
 		_strip(sw, a0, b0, ra, rb, t_door, 0.55 / len)
 		if gar:
 			_strip(sw, a0, b0, ra, rb, t_gar, 1.5 / len)
+		_yard_props(id, a0, b0, ra, rb, gar, t_gar, t_door, flip)
+
+
+## Mailbox, fire hydrant, bins, a picket fence and the family car on the lawn side of a house. All positions come
+## from the lawn quad (near edge a0 - b0 at the house, far edge ra - rb at the pavement); the choice of what a house
+## has comes from a hash of its id, so a rebuilt chunk looks the same.
+func _yard_props(id: int, a0: Vector2, b0: Vector2, ra: Vector2, rb: Vector2, gar: bool, t_gar: float, t_door: float,
+		flip: float) -> void:
+	var pr: Surf = props["props"]
+	var wood := Color(0.42, 0.30, 0.20)
+	# mailbox on a post at the pavement edge
+	var t_m := clampf(0.5 - flip * 0.36, 0.12, 0.88)
+	var far_m := ra.lerp(rb, t_m)
+	var near_m := a0.lerp(b0, t_m)
+	var out_m := (far_m - near_m)
+	if out_m.length() > 3.0:
+		var dirm := out_m.normalized()
+		var pm := far_m - dirm * 0.8
+		var y := _ty(pm) + LAWN_Y
+		var perp := Vector2(-dirm.y, dirm.x)
+		_oriented_box(pr, pm, dirm, perp, y, y + 1.05, 0.09, 0.09, wood)
+		var mail_col: Color = [Color(0.12, 0.25, 0.55), Color(0.12, 0.25, 0.55), Color(0.08, 0.08, 0.09), Color(0.85, 0.85, 0.85)][_hash(id, 71) % 4]
+		_oriented_box(pr, pm, dirm, perp, y + 1.05, y + 1.34, 0.52, 0.25, mail_col)
+		_oriented_box(pr, pm + perp * 0.16 - dirm * 0.12, dirm, perp, y + 1.2, y + 1.46, 0.03, 0.03, Color(0.8, 0.1, 0.08))
+	# a fire hydrant at the pavement edge now and then
+	if _hash(id, 72) % 100 < 7:
+		var t_h := 0.5 + flip * 0.42
+		var ph := ra.lerp(rb, t_h) - (ra.lerp(rb, t_h) - a0.lerp(b0, t_h)).normalized() * 0.7
+		var yh := _ty(ph) + LAWN_Y
+		var red := Color(0.78, 0.10, 0.08)
+		var ax := Vector2.RIGHT
+		var az := Vector2.DOWN
+		_oriented_box(pr, ph, ax, az, yh, yh + 0.62, 0.26, 0.26, red)
+		_oriented_box(pr, ph, ax, az, yh + 0.62, yh + 0.74, 0.34, 0.34, red.darkened(0.1))
+		_oriented_box(pr, ph, ax, az, yh + 0.28, yh + 0.4, 0.5, 0.14, red)
+		_oriented_box(pr, ph, ax, az, yh + 0.74, yh + 0.8, 0.12, 0.12, Color(0.85, 0.75, 0.2))
+	# the garage drive: the family car and the bins
+	if gar:
+		var near_g := a0.lerp(b0, t_gar)
+		var far_g := ra.lerp(rb, t_gar)
+		var depth := near_g.distance_to(far_g)
+		var dir := (far_g - near_g).normalized()
+		var perp := Vector2(-dir.y, dir.x)
+		if depth >= 8.0 and _hash(id, 101) % 100 < 42 and parked_count < MAX_PARKED:
+			var facing := dir if _hash(id, 102) % 2 == 0 else -dir
+			_add_parked_car(near_g + dir * 3.3, facing, _hash(id, 103))
+		if _hash(id, 81) % 100 < 45 and depth > 4.0:
+			var pb := a0.lerp(b0, clampf(t_gar + flip * 0.2, 0.04, 0.96)) + dir * 1.5
+			var yb := _ty(pb) + LAWN_Y
+			var bin_col: Color = [Color(0.16, 0.38, 0.2), Color(0.15, 0.25, 0.5), Color(0.25, 0.25, 0.27)][_hash(id, 82) % 3]
+			_oriented_box(pr, pb, dir, perp, yb, yb + 0.95, 0.6, 0.55, bin_col)
+			_oriented_box(pr, pb, dir, perp, yb + 0.95, yb + 1.02, 0.66, 0.6, bin_col.darkened(0.2))
+	# a white picket fence along one side of the lawn
+	if _hash(id, 91) % 100 < 16:
+		var side_t := 0.0 if flip > 0.0 else 1.0
+		var p_near := a0.lerp(b0, side_t)
+		var p_far := ra.lerp(rb, side_t)
+		var along := p_far - p_near
+		if along.length() > 6.0:
+			var d := along.normalized()
+			var inward := Vector2(-d.y, d.x) * (1.0 if side_t < 0.5 else -1.0)
+			if (a0.lerp(b0, 0.5) - p_near).dot(inward) < 0.0:
+				inward = -inward
+			_picket_fence(pr, p_near + d * 2.0 + inward * 0.12, minf(along.length() - 3.5, 7.0), d)
+
+
+## White pickets (a rectangle with a pointed top every 20 cm) and two rails over `length` metres from `start`.
+func _picket_fence(s: Surf, start: Vector2, length: float, dir: Vector2) -> void:
+	var white := Color(0.94, 0.94, 0.92)
+	var n := int(length / 0.2)
+	var nrm := Vector3(-dir.y, 0.0, dir.x)
+	var z := Vector2.ZERO
+	for k in n:
+		var c := start + dir * (0.2 * k + 0.1)
+		var y := _ty(c) + LAWN_Y
+		var l := c - dir * 0.05
+		var r := c + dir * 0.05
+		var h := 0.85
+		s.quad(Vector3(l.x, y, l.y), Vector3(r.x, y, r.y), Vector3(r.x, y + h, r.y), Vector3(l.x, y + h, l.y), nrm, white, z, z, z, z)
+		s.tri(Vector3(l.x, y + h, l.y), Vector3(r.x, y + h, r.y), Vector3(c.x, y + h + 0.08, c.y), nrm, white, z, z, z)
+	var segs := int(ceil(length / 1.4))
+	for k in segs:
+		var p0 := start + dir * (length * float(k) / segs)
+		var p1 := start + dir * (length * float(k + 1) / segs)
+		var y0 := _ty(p0) + LAWN_Y
+		var y1 := _ty(p1) + LAWN_Y
+		for hh in [0.25, 0.62]:
+			var o := nrm * 0.03
+			s.quad(Vector3(p0.x, y0 + hh, p0.y) + o, Vector3(p1.x, y1 + hh, p1.y) + o, Vector3(p1.x, y1 + hh + 0.07, p1.y) + o,
+				Vector3(p0.x, y0 + hh + 0.07, p0.y) + o, nrm, white.darkened(0.05), z, z, z, z)
 
 
 ## A strip of the lawn quad (near edge a0 - b0, far edge ra - rb) around fraction `t`, `half` wide as a fraction.
@@ -1689,6 +1852,9 @@ func _add_tree(t: Array) -> void:
 	var kind := clampi(int(t[3]), 0, 1)
 	var sc := float(t[2])
 	var hh := _hash(int(float(t[0]) * 10.0), int(float(t[1]) * 10.0))
+	if kind == 0:                                  # broadleaf: oak, maple or birch (a spruce stays a spruce)
+		var pick := (hh >> 4) % 100
+		kind = 0 if pick < 50 else (2 if pick < 82 else 3)
 	var r1 := float(hh & 1023) / 1023.0
 	var r2 := float((hh >> 10) & 1023) / 1023.0
 	var r3 := float((hh >> 20) & 1023) / 1023.0

@@ -104,6 +104,7 @@ static func add_body(parent: Node3D, col: Color, type := SEDAN) -> Node3D:
 	mi.mesh = CarShape.make_mesh(type, col, paint)
 	parent.add_child(mi)
 	parent.set_meta("paint_mat", paint[0])
+	parent.set_meta("tail_mat", paint[1])
 	var roof := CarShape.roof_y(type)
 	var cz := CarShape.cabin_z(type)
 	if type == TAXI:

@@ -42,14 +42,37 @@ func _init() -> void:
 	var skin := Color(0.9, 0.72, 0.58)
 	var shirt := Color(0.15, 0.35, 0.75)
 	var jeans := Color(0.18, 0.22, 0.32)
-	_add_part(BoxMesh.new(), Vector3(0, 1.17, 0), shirt, 0.0, 0.0, Vector3(0.46, 0.62, 0.26))      # torso
-	_add_part(SphereMesh.new(), Vector3(0, 1.64, 0), skin, 0.15, 0.3)                              # head
-	_add_part(CylinderMesh.new(), Vector3(0, 1.5, 0), skin, 0.06, 0.1)                             # neck
-	_add_part(BoxMesh.new(), Vector3(0, 0.84, 0), jeans, 0.0, 0.0, Vector3(0.44, 0.12, 0.24))      # hips
-	for side in [-1.0, 1.0]:
-		_limbs.append(_add_limb(Vector3(side * 0.31, 1.44, 0), shirt, skin, 0.075, 0.62))         # arms
-	for side in [-1.0, 1.0]:
-		_limbs.append(_add_limb(Vector3(side * 0.12, 0.84, 0), jeans, Color(0.12, 0.12, 0.12), 0.09, 0.84))  # legs
+	var hair := Color(0.2, 0.12, 0.07)
+	_add_shape(PersonShape.torso(), Vector3(0, 1.16, 0), shirt, _visual)
+	_add_shape(PersonShape.head(), Vector3(0, 1.6, 0), skin, _visual)
+	_add_shape(PersonShape.hair(), Vector3(0, 1.6, 0), hair, _visual)
+	for side in [-1.0, 1.0]:                                   # arms: sleeve + hand, swinging from the shoulder
+		var pivot := Node3D.new()
+		pivot.position = Vector3(side * 0.28, 1.42, 0)
+		_visual.add_child(pivot)
+		_add_shape(PersonShape.arm(), Vector3.ZERO, shirt, pivot)
+		_add_shape(PersonShape.hand(), Vector3.ZERO, skin, pivot)
+		_limbs.append(pivot)
+	for side in [-1.0, 1.0]:                                   # legs: trousers + shoe, swinging from the hip
+		var pivot := Node3D.new()
+		pivot.position = Vector3(side * 0.11, 0.87, 0)
+		_visual.add_child(pivot)
+		_add_shape(PersonShape.leg(), Vector3.ZERO, jeans, pivot)
+		_limbs.append(pivot)
+
+
+## A PersonShape mesh tinted with `col` (its white vertices; eyes and shoes stay dark).
+func _add_shape(mesh: ArrayMesh, pos: Vector3, col: Color, parent: Node3D) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh.duplicate() as ArrayMesh
+	mi.mesh.surface_set_material(0, mat)
+	mi.position = pos
+	parent.add_child(mi)
 
 
 func _add_part(mesh: Mesh, pos: Vector3, col: Color, radius := 0.0, height := 0.0, box := Vector3.ZERO) -> void:

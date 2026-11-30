@@ -73,7 +73,10 @@ static func wheel_x(type: int) -> float:
 
 
 ## The body of a driven or traffic car: one mesh, one surface per category with a material. The paint material is
-## returned in `paint_out[0]` so the car can be resprayed.
+## returned in `paint_out[0]` (respray) and the tail-light material in `paint_out[1]` (a copy of its own, so the
+## brake lights of one car do not light up all the others).
+const TAIL_DIM := 0.5
+const TAIL_BRAKE := 3.2
 static func make_mesh(type: int, col: Color, paint_out: Array) -> ArrayMesh:
 	var body := build(type, 1)
 	var mesh := ArrayMesh.new()
@@ -84,6 +87,9 @@ static func make_mesh(type: int, col: Color, paint_out: Array) -> ArrayMesh:
 	paint.metallic_specular = 0.7
 	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
 	paint_out.append(paint)
+	var tail := _material(Cat.TAIL).duplicate() as StandardMaterial3D
+	tail.emission_energy_multiplier = TAIL_DIM
+	paint_out.append(tail)
 	for c in CATS:
 		var p: Part = body.parts[c]
 		if p.v.is_empty():
@@ -93,7 +99,8 @@ static func make_mesh(type: int, col: Color, paint_out: Array) -> ArrayMesh:
 		arr[Mesh.ARRAY_VERTEX] = p.v
 		arr[Mesh.ARRAY_NORMAL] = p.n
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, paint if c == Cat.PAINT else _material(c))
+		var mat: StandardMaterial3D = paint if c == Cat.PAINT else (tail if c == Cat.TAIL else _material(c))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
 	return mesh
 
 

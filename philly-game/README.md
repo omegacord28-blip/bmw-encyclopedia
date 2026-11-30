@@ -26,7 +26,8 @@ No third-party game names, logos or assets.
 | 16 | **Wanted level 2.0**: police helicopter with a searchlight (4+ stars, blocked by tunnels / bridges / buildings), roadblocks ahead of a fleeing driver (3+ stars) | done |
 | 17 | **Settings and controls**: settings screen (graphics, weather, time, sound), four steering modes (joystick / arrows / wheel / tilt), left-handed layout, button size and opacity, clearly visible buttons | done |
 | 18 | **Your game, your car**: the game continues where you left off (position, car, damage, time), tuning shop at the repair shops (engine / tyres / brakes / body, 3 levels), new game | done |
-| 19 | **The look of the city**: ground levelled under every road (no earth sticking out of the asphalt), American houses (siding / brick, gable roofs, chimneys, doors, garages, drives, mown front lawns), 2 m concrete-slab sidewalks, real car shapes | **done (this commit)** |
+| 19 | **The look of the city**: ground levelled under every road (no earth sticking out of the asphalt), American houses (siding / brick, gable roofs, chimneys, doors, garages, drives, mown front lawns), 2 m concrete-slab sidewalks, real car shapes | done |
+| 20 | **Living streets**: people with real shapes (shoulders, head with hair and eyes, hands, shoes), four tree species, mailboxes / hydrants / bins / picket fences / family cars on driveways / utility poles with wires, brake lights | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -87,6 +88,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage20.gd   # person meshes, tree species, yard and street props, driveway cars, brake lights, pedestrians + player
 godot --headless -s tests/smoke_stage19.gd   # roads level across, house / lawn geometry, slab + lawn textures, car shapes, parked mesh, wheels
 godot --headless -s tests/smoke_stage18.gd   # tuning numbers and physics, shop prices, saved game: autosave, restore (in a car and on foot), damaged saves, new game
 godot --headless -s tests/smoke_stage17.gd   # settings screen + saved profile, four steering modes, left-handed layout, no overlapping buttons, graphics / weather / time / volume from the menu
@@ -420,6 +422,30 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
   one shared mesh, paint tinted per instance). Respray changes the paint material only.
 - Not done: interiors, steering wheels turning, brake lights, door animation, rotating front wheels; trees are still
   simple blobs; rowhouse stoops / awnings; fences, mailboxes, garden objects.
+
+## Living streets (stage 20)
+
+- **People** (`PersonShape`): smooth lofted meshes instead of boxes and capsules: torso with shoulders and a collar,
+  head with chin, neck, eyes and a nose, a cap of hair, sleeves, hands, trousers and shoes (852 triangles per person,
+  1.74 m, feet at y = 0). Pedestrians are 6 shared MultiMeshes (torso, head, hair, arms, hands, legs) with a colour per
+  instance: shirt, skin tone (5), hair colour (7), trousers; the head turns a little while walking. The player uses
+  the same meshes on swinging pivots. Vertex colours: white takes the instance colour, dark = eyes and shoes.
+- **Trees** (`TreeMeshes`, 34-122 triangles): oak (four overlapping lumpy blobs of foliage, a branch stub), spruce
+  (four tiers), maple (tall oval, lighter) and birch (white trunk with dark bands, airy crown). A broadleaf tree from the
+  map data becomes an oak (50 %), maple (32 %) or birch (18 %) by a hash of its position, so a rebuilt chunk looks the
+  same; 4 MultiMeshes per chunk.
+- **Yards** (`ChunkBuilder._yard_props`, from the lawn quad of each house): a mailbox on a post at the pavement (blue /
+  black / white, red flag), a fire hydrant at 7 % of the houses, wheelie bins next to the garage drive (45 %), a white
+  picket fence along one side of the lawn (16 %: a picket every 20 cm with a pointed top, two rails, up to 7 m) and the
+  family car on the drive of 42 % of the houses with a garage (an ordinary parked-car instance with its own collision
+  box: it can be taken like any parked car).
+- **Streets**: wooden utility poles (8.4 m, cross arm with insulators, brace) every ~46 m on the right-hand side of
+  residential / tertiary / secondary / primary streets, joined by two sagging wires (ribbons tilted 45 degrees so they
+  show from any side). They are not solid.
+- **Brake lights**: every car has its own tail-light material that glows (emission 0.5 -> 3.2) while its brake is
+  pressed; traffic cars light theirs when they slow down.
+- Not done: people with different clothes shapes (skirts, hats, bags), faces that change, ragdoll, seasons (autumn leaves),
+  leaning poles, solid poles / mailboxes, hedges, garden furniture, house numbers, reverse and turn-signal lights.
 
 ## Physics notes
 
