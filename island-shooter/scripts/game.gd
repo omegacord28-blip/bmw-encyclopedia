@@ -14,6 +14,7 @@ var sensitivity: float = 1.0
 var quality: int = 1            # 0 low, 1 medium, 2 high
 var day_night: bool = true
 var volume: float = 1.0
+var music: float = 0.7
 var invert_y: bool = false
 var difficulty: int = 1           # 0 easy, 1 normal, 2 hard
 var btn_scale: float = 1.0
@@ -63,6 +64,7 @@ func load_settings() -> void:
 	quality_auto_done = cf.get_value("video", "quality_auto_done", false)
 	day_night = cf.get_value("video", "day_night", true)
 	volume = cf.get_value("audio", "volume", 1.0)
+	music = cf.get_value("audio", "music", 0.7)
 	difficulty = cf.get_value("game", "difficulty", 1)
 	btn_scale = cf.get_value("input", "btn_scale", 1.0)
 	auto_res = cf.get_value("video", "auto_res", true)
@@ -80,6 +82,7 @@ func save_settings() -> void:
 	cf.set_value("video", "quality_auto_done", quality_auto_done)
 	cf.set_value("video", "day_night", day_night)
 	cf.set_value("audio", "volume", volume)
+	cf.set_value("audio", "music", music)
 	cf.set_value("game", "difficulty", difficulty)
 	cf.set_value("input", "btn_scale", btn_scale)
 	cf.set_value("video", "auto_res", auto_res)

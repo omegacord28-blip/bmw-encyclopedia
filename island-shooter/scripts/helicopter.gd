@@ -85,6 +85,7 @@ func _ready() -> void:
 	_smoke.position = Vector3(0, 1.0, 1.0)
 	add_child(_smoke)
 	_snd = AudioStreamPlayer3D.new()
+	_snd.bus = "World"
 	_snd.stream = Sfx.stream("heli")
 	_snd.unit_size = 30.0
 	_snd.max_distance = 450.0

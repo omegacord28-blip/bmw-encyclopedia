@@ -65,6 +65,7 @@ func _ready() -> void:
 		Game.save_settings())
 	add_child(_weather_btn)
 	_vol_lbl = _stepper("Гучність", func(d): Game.volume = clampf(Game.volume + d * 0.1, 0.0, 1.0); AudioServer.set_bus_volume_db(0, linear_to_db(maxf(Game.volume, 0.001))), func(): return "%d%%" % int(Game.volume * 100.0))
+	_stepper("Музика", func(d): Game.music = clampf(Game.music + d * 0.1, 0.0, 1.0); Sfx.apply_music_volume(), func(): return "%d%%" % int(Game.music * 100.0))
 	_inv_btn = UiTheme.button("", 560)
 	_inv_btn.pressed.connect(func():
 		Game.invert_y = not Game.invert_y

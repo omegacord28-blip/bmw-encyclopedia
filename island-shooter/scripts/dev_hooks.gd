@@ -291,6 +291,10 @@ func _ai(player: Player, world: IslandWorld) -> void:
 	if _f < 400:
 		player.global_position = _hold
 		player.velocity = Vector3.ZERO
+	if _f == 150:
+		Game.noise.emit(player.global_position, 85.0, "shot")
+	if _f == 400:
+		player.global_position = Vector3(300, 60, 0)
 	if _f % 100 == 0:
 		var counts := {}
 		for e in get_tree().get_nodes_in_group("enemies"):

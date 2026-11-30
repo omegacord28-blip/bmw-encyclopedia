@@ -318,17 +318,46 @@ func force_alert(pos: Vector3) -> void:
 	if role == "officer" and _gesture_t <= 0.0:
 		_gesture_t = 1.4
 		Sfx.play("shout", global_position, 2.0)
+		say("Вперед! Оточуйте!")
 
 func _enter_suspicious() -> void:
 	state = S.SUSPICIOUS
 	_susp_t = 0.0
+
+static var _last_bark_ms: int = -100000
+var _bubble: Label3D
+
+func say(text: String) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_bark_ms < 1400 or dead:
+		return
+	var p := _player()
+	if p == null or p.global_position.distance_to(global_position) > 60.0:
+		return
+	_last_bark_ms = now
+	if _bubble == null:
+		_bubble = Label3D.new()
+		_bubble.position = Vector3(0, 2.5, 0)
+		_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_bubble.font_size = 44
+		_bubble.pixel_size = 0.006
+		_bubble.outline_size = 10
+		_bubble.no_depth_test = true
+		_bubble.modulate = Color(1.0, 0.95, 0.8)
+		add_child(_bubble)
+	_bubble.text = text
+	if OS.get_environment("ISLAND_AITEST") != "":
+		print("BARK ", role, ": ", text)
+	_bubble.visible = true
+	get_tree().create_timer(1.6).timeout.connect(_bubble.hide)
+	Sfx.play("bark%d" % (randi() % 3), global_position, 3.0)
 
 func _become_alert() -> void:
 	if state == S.COMBAT:
 		return
 	var p := _player()
 	force_alert(p.global_position if p else last_known)
-	Sfx.play("shout", global_position)
+	say(["Он він!", "Тривога!", "Ворог тут!"][randi() % 3])
 	Game.alarm.emit(last_known)
 
 # ------------------------------------------------------------------ perception
@@ -400,6 +429,7 @@ func _perceive(dt: float) -> void:
 		S.COMBAT:
 			if _see_t > 6.0:
 				state = S.SEARCH
+				say(["Де він?", "Шукайте його!", "Він десь тут…"][randi() % 3])
 				_search_t = 0.0
 		S.SEARCH:
 			if can_see:
@@ -834,6 +864,7 @@ func take_hit(dmg: float, hit_pos: Vector3, _dir: Vector3, headshot: bool, sourc
 	_flinch_dir = 1.0 if randf() < 0.5 else -1.0
 	if role != "heavy" and (dmg >= 30.0 or (health < max_health * 0.35 and randf() < 0.4)) and _kneel_t <= 0.0:
 		_kneel_t = 0.8
+		say(["А-а!", "Я поранений!", "Прикрийте!"][randi() % 3])
 	if state != S.COMBAT:
 		var p := _player()
 		force_alert(p.global_position if p else global_position + Vector3(1, 0, 1))
@@ -961,3 +992,5 @@ func _try_grenade(p: Player) -> void:
 	g.linear_velocity = (aim - from) / t + Vector3(0, 4.9 * t, 0)
 	Sfx.play("throw", global_position)
 	_face(target, 1.0, 50.0)
+	_last_bark_ms = -100000
+	say("Граната!")
