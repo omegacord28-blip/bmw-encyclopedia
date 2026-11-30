@@ -25,7 +25,8 @@ No third-party game names, logos or assets.
 | 15 | **Parked cars you can take** (15 000 in lots) and **weather**: clear / cloudy / rain / fog, wet roads, rain sound, grip and traffic react | done |
 | 16 | **Wanted level 2.0**: police helicopter with a searchlight (4+ stars, blocked by tunnels / bridges / buildings), roadblocks ahead of a fleeing driver (3+ stars) | done |
 | 17 | **Settings and controls**: settings screen (graphics, weather, time, sound), four steering modes (joystick / arrows / wheel / tilt), left-handed layout, button size and opacity, clearly visible buttons | done |
-| 18 | **Your game, your car**: the game continues where you left off (position, car, damage, time), tuning shop at the repair shops (engine / tyres / brakes / body, 3 levels), new game | **done (this commit)** |
+| 18 | **Your game, your car**: the game continues where you left off (position, car, damage, time), tuning shop at the repair shops (engine / tyres / brakes / body, 3 levels), new game | done |
+| 19 | **The look of the city**: ground levelled under every road (no earth sticking out of the asphalt), American houses (siding / brick, gable roofs, chimneys, doors, garages, drives, mown front lawns), 2 m concrete-slab sidewalks, real car shapes | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -86,6 +87,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage19.gd   # roads level across, house / lawn geometry, slab + lawn textures, car shapes, parked mesh, wheels
 godot --headless -s tests/smoke_stage18.gd   # tuning numbers and physics, shop prices, saved game: autosave, restore (in a car and on foot), damaged saves, new game
 godot --headless -s tests/smoke_stage17.gd   # settings screen + saved profile, four steering modes, left-handed layout, no overlapping buttons, graphics / weather / time / volume from the menu
 godot --headless -s tests/smoke_stage16.gd   # helicopter (flies in, circles, sight blocked in the tunnel, leaves), roadblocks (ahead, solid, removed)
@@ -385,6 +387,39 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
   braking per level. Body: -15 % damage per level. Tuning belongs to the car: take another car and it is plain, the tuned one
   stays where you left it. The shop (`ShopScreen`) pauses the game; Esc / back closes it.
 - Not done: other paint colours or looks in the shop, buying cars, a garage that keeps several cars, nitro.
+
+## The look of the city (stage 19)
+
+- **Level ground under roads** (`tools/terrain_field.py Lattice.carve_roads`, called by `convert.py bake_terrain`): the
+  DEM has the real hill sides right up to the asphalt, and the road ribbon (which only follows the ground within
+  35 cm across its width) left the earth sticking out of the road on every hillside. Now every road that lies on the
+  ground (15 676 of them; not bridges, tunnels or footpaths) gets its cross-section levelled: the lattice points within
+  half the width + pavement + a margin take the height of the road's centre line (the DEM along it, lightly smoothed),
+  and over the next 5 m the ground eases back into the hill (smoothstep). A point belongs to the road whose carriageway
+  it is closest to, so an overpass or a ramp at another level never drags the road beside it to its height. Result over
+  232 000 road stations: the ground differs from the centre line by more than 0.35 m at 0.3 % of them (was 1.7 %),
+  by more than 0.12 m at 2.1 % (was 15.9 %); the rest are crossings at different levels. Footpaths and tracks are drawn
+  below the road surface (`Y_FOOT` 0.12 < `Y_ROAD` 0.16) so a path crossing a road no longer shows on the asphalt.
+- **American houses** (`tools/houses.py` + `ChunkBuilder._dress_house`): the converter marks every house-like building
+  (OSM house / detached / residential / terrace tags, or `building=yes` without shop / amenity / office tags; 45-450 m2,
+  <= 10.5 m, no roof tags) as `t` 1 (detached) or 2 (attached: it shares a wall, a row house), finds its front edge `f`
+  (the free edge that faces the nearest street) and the front-lawn quad `lw` (down to the outer edge of the pavement). In
+  the game: detached houses get lap siding (pastel colours, white-framed windows with shutters, `w3`) or brick, a gable
+  roof over the footprint's smallest rectangle (ridge along the long side, eaves and rakes, shingles, gable ends in the
+  wall colour) or a hip roof where the footprint is not a rectangle, a chimney on 55 %; the front wall has a white-framed
+  door in one of six colours with a stoop, a garage door (if the front is >= 8.5 m) and a concrete drive; a concrete walk
+  leads to the door. Row houses are brick with flat roofs. 13 363 detached and 18 892 attached houses, 28 753 lawns.
+- **Lawns and ground**: a mown lawn (stripes of light and dark grass, `lawn.png`) between every house and its
+  sidewalk, draped on the terrain 10 cm above it; untagged ground and residential land use are grass green now.
+- **Sidewalks**: concrete slabs, 2 x 2 m squares with dark joints (`sidewalk.png`: 4 m tile), counted from the kerb
+  edge so exactly one slab spans the 2 m pavement.
+- **Cars** (`CarShape`): a faceted lofted body (tapered nose and tail, hood, fenders, trunk), a greenhouse with glass set
+  into paint pillars, wheel arches, bumpers, grille, head and tail lights, plates, door seams and handles, mirrors,
+  pickup bed, van box, taxi sign, police black-and-white with the light bar; 230-260 triangles each. Wheels are a
+  tyre + alloy rim + hub and sit inside the body (`CarShape.wheel_x`). Parked cars use the same shape (304 triangles,
+  one shared mesh, paint tinted per instance). Respray changes the paint material only.
+- Not done: interiors, steering wheels turning, brake lights, door animation, rotating front wheels; trees are still
+  simple blobs; rowhouse stoops / awnings; fences, mailboxes, garden objects.
 
 ## Physics notes
 

@@ -21,7 +21,7 @@ const Y_ROAD := 0.16
 const CURB_W := 0.15
 const CURB_H := 0.12
 const Y_SIDEWALK := Y_ROAD + CURB_H
-const Y_FOOT := 0.17
+const Y_FOOT := 0.12          # footpaths and tracks lie below the road surface (Y_ROAD), so a path crossing a road never shows on the asphalt
 const Y_MARK := 0.22
 const Y_TREE := 0.10
 const SIDEWALK_W := 2.0
@@ -48,16 +48,39 @@ const TUNNEL_SIDE := 3.0          # clear width beside the road inside a tunnel 
 const DECK_COLOR := Color(0.55, 0.55, 0.53)
 const DECK_UNDER_COLOR := Color(0.38, 0.38, 0.37)
 
-const GROUND_SURFACES := ["ground", "asphalt", "sidewalk", "paint", "water", "lamp_pool"]
+const GROUND_SURFACES := ["ground", "lawn", "asphalt", "sidewalk", "paint", "water", "lamp_pool"]
 const PROP_SURFACES := ["props", "lamp_head"]
-const BUILDING_SURFACES := ["w0", "w1", "w2", "roof"]
+const BUILDING_SURFACES := ["w0", "w1", "w2", "w3", "roof", "trim"]      # w3 = house siding, trim = plain colour (doors, gables ...)
+
+# houses (see tools/houses.py): mown front lawn, siding / brick, shingle roof
+const LAWN_Y := 0.10
+const LAWN_COLOR := Color(0.30, 0.56, 0.20)
+const DRIVE_Y := 0.115
+const CONCRETE := Color(0.66, 0.66, 0.64)
+const HOUSE_SIDING_PALETTE := [
+	Color(0.95, 0.90, 0.76), Color(0.66, 0.78, 0.90), Color(0.72, 0.82, 0.68), Color(0.97, 0.88, 0.60),
+	Color(0.97, 0.97, 0.95), Color(0.78, 0.80, 0.84), Color(0.86, 0.76, 0.60), Color(0.82, 0.66, 0.66),
+	Color(0.62, 0.70, 0.60), Color(0.90, 0.82, 0.70),
+]
+const HOUSE_BRICK_PALETTE := [
+	Color(0.70, 0.38, 0.30), Color(0.62, 0.32, 0.25), Color(0.76, 0.48, 0.36), Color(0.58, 0.30, 0.24),
+	Color(0.80, 0.62, 0.48), Color(0.66, 0.44, 0.36),
+]
+const SHINGLE_PALETTE := [
+	Color(0.30, 0.29, 0.30), Color(0.42, 0.34, 0.30), Color(0.24, 0.25, 0.28), Color(0.36, 0.28, 0.24),
+	Color(0.34, 0.38, 0.34), Color(0.48, 0.42, 0.38),
+]
+const DOOR_PALETTE := [
+	Color(0.16, 0.22, 0.42), Color(0.50, 0.12, 0.12), Color(0.16, 0.34, 0.22), Color(0.95, 0.95, 0.93),
+	Color(0.12, 0.12, 0.13), Color(0.55, 0.36, 0.20),
+]
 
 const AREA_Y := {
 	"residential": 0.03, "commercial": 0.03, "industrial": 0.03, "parking": 0.04, "grass": 0.04,
 	"wood": 0.045, "scrub": 0.045, "sand": 0.05, "park": 0.05, "pitch": 0.06, "water": 0.07, "pool": 0.075,
 }
 const AREA_COLOR := {
-	"residential": Color(0.56, 0.58, 0.50), "commercial": Color(0.58, 0.58, 0.58),
+	"residential": Color(0.36, 0.54, 0.29), "commercial": Color(0.58, 0.58, 0.58),
 	"industrial": Color(0.52, 0.48, 0.44), "parking": Color(0.34, 0.34, 0.36),
 	"grass": Color(0.40, 0.60, 0.30), "wood": Color(0.26, 0.44, 0.22), "scrub": Color(0.38, 0.50, 0.28),
 	"sand": Color(0.82, 0.76, 0.58), "park": Color(0.34, 0.62, 0.30), "pitch": Color(0.40, 0.66, 0.36),
@@ -69,12 +92,12 @@ const ROAD_RANK := {
 	"tertiary_link": 2, "secondary": 3, "secondary_link": 3, "primary": 4, "primary_link": 4,
 	"trunk": 5, "trunk_link": 5, "motorway": 6, "motorway_link": 6,
 }
-const GROUND_COLOR := Color(0.50, 0.53, 0.46)
+const GROUND_COLOR := Color(0.42, 0.57, 0.33)        # untagged ground is grass
 const ROAD_COLOR := Color(0.27, 0.27, 0.29)
 const ROAD_MAJOR_COLOR := Color(0.22, 0.22, 0.24)
 const ROAD_CONCRETE_COLOR := Color(0.58, 0.58, 0.56)
 const ROAD_DIRT_COLOR := Color(0.55, 0.45, 0.32)
-const SIDEWALK_COLOR := Color(0.74, 0.74, 0.72)
+const SIDEWALK_COLOR := Color(0.60, 0.60, 0.59)
 const CURB_COLOR := Color(0.64, 0.64, 0.62)
 const FOOTWAY_COLOR := Color(0.66, 0.62, 0.54)
 const MARK_YELLOW := Color(0.92, 0.78, 0.15)
@@ -1265,10 +1288,10 @@ func _add_sidewalk(pts: PackedVector2Array, arcs: PackedFloat32Array, s0: float,
 		var b0 := _v3(p[i] + n[i] * e2, y2[i])
 		var a1 := _v3(p[i + 1] + n[i + 1] * e1, y1[i + 1])
 		var b1 := _v3(p[i + 1] + n[i + 1] * e2, y2[i + 1])
-		var ua := a[i] / 3.0
-		var ub := a[i + 1] / 3.0
-		s.quad(a0, b0, b1, a1, _qn(a0, b0, b1, a1), SIDEWALK_COLOR, Vector2(ua, e1 / 3.0), Vector2(ua, e2 / 3.0),
-			Vector2(ub, e2 / 3.0), Vector2(ub, e1 / 3.0))
+		var ua := a[i] / 4.0                      # 4 m texture tile = 2 x 2 slabs of 2 m; v counted from the kerb edge
+		var ub := a[i + 1] / 4.0
+		s.quad(a0, b0, b1, a1, _qn(a0, b0, b1, a1), SIDEWALK_COLOR, Vector2(ua, 0.0), Vector2(ua, (e2 - e1) / 4.0),
+			Vector2(ub, (e2 - e1) / 4.0), Vector2(ub, 0.0))
 		col_faces.append_array(PackedVector3Array([a0, b0, b1, a0, b1, a1]))
 	_slope_arr(s, p, n, a, e2, y2, e3, y3, CURB_COLOR, 3.0, 3.0, 0.0, true)
 
@@ -1356,6 +1379,7 @@ func _add_building(b: Dictionary, surfs: Dictionary, detailed: bool, collide: bo
 		return
 	var id := int(b.get("i", 0))
 	var kind := int(b.get("k", 0))
+	var house := int(b.get("t", 0))              # 1 detached, 2 attached (tools/houses.py); 0 = anything else
 	# the floor is the mean ground level under the footprint; every wall corner reaches down to the ground
 	# at that corner (so walls never float on a slope), the roof is flat over the floor
 	var gy := PackedFloat32Array()
@@ -1368,8 +1392,12 @@ func _add_building(b: Dictionary, surfs: Dictionary, detailed: bool, collide: bo
 	var h: float = base + float(b.get("h", 7.0))
 	var y0: float = float(b.get("m", 0.0))        # parts that start above the ground (min_height)
 	var wall_col: Color
+	var siding := false
 	if b.has("c"):
 		wall_col = Color.html(String(b["c"]))
+	elif house > 0:
+		siding = house == 1 and _hash(id, 21) % 100 < 72           # row houses are brick, most detached ones siding
+		wall_col = _pick(HOUSE_SIDING_PALETTE if siding else HOUSE_BRICK_PALETTE, id, 3)
 	elif kind == 1:
 		wall_col = _pick(GLASS_PALETTE, id, 1)
 	elif kind == 2:
@@ -1377,7 +1405,7 @@ func _add_building(b: Dictionary, surfs: Dictionary, detailed: bool, collide: bo
 	else:
 		wall_col = _pick(WALL_PALETTE, id, 3)
 	var ccw := _signed_area(poly) > 0.0
-	var walls: Surf = surfs["w%d" % kind]
+	var walls: Surf = surfs["w3" if siding else "w%d" % kind]
 	var u_off := float(_hash(id, 7) % 800) * 0.01      # windows do not line up between neighbours
 	var v1 := 1.0 - (h - base) / 6.4
 	var acc := u_off
@@ -1406,11 +1434,194 @@ func _add_building(b: Dictionary, surfs: Dictionary, detailed: bool, collide: bo
 		acc += seg_len
 
 	var roof: Surf = surfs["roof"]
+	if house > 0:
+		_dress_house(b, poly, surfs, detailed, base, h, wall_col, id, house, collide)
+		return
 	var rh: float = b.get("rh", 0.0)
 	if detailed and rh > 0.0 and _add_pitched_roof(roof, poly, h, rh, String(b.get("r", "h")),
 			_pick(ROOF_PITCHED_PALETTE, id, 4)):
 		return
 	_fill_polygon(roof, poly, h, _pick(ROOF_FLAT_PALETTE, id, 5), 4.0, 4.0, collide)
+
+
+## Roof, door, garage, chimney, drive, front walk and lawn of a house. `base` = floor level, `h` = top of the walls.
+func _dress_house(b: Dictionary, poly: PackedVector2Array, surfs: Dictionary, detailed: bool, base: float, h: float,
+		wall_col: Color, id: int, house: int, collide: bool) -> void:
+	var roof: Surf = surfs["roof"]
+	var trim: Surf = surfs["trim"]
+	var shingle := _pick(SHINGLE_PALETTE, id, 4)
+	var rect := _min_rect(poly)
+	var ratio: float = absf(_signed_area(poly)) / maxf(float(rect["area"]), 0.1)
+	var ridge_y := h
+	if house == 1 and ratio >= 0.78 and rect["lb"] >= 2.2:
+		ridge_y = _gable_roof(roof, trim, rect, h, shingle, wall_col, id, detailed)
+	elif house == 1 and poly.size() <= 10:
+		var rise := clampf(float(rect["lb"]) * 0.5, 1.2, 3.0)
+		_add_pitched_roof(roof, poly, h, rise, "h", shingle)
+		ridge_y = h + rise
+	else:
+		_fill_polygon(roof, poly, h, _pick(ROOF_FLAT_PALETTE, id, 5), 4.0, 4.0, collide)
+	if not detailed:
+		return
+	if house == 1 and ridge_y > h + 0.5 and _hash(id, 31) % 100 < 55:
+		var a: Vector2 = rect["a"]
+		var bb := Vector2(-a.y, a.x)
+		var cpos: Vector2 = rect["c"] + a * float(rect["la"]) * (0.45 if _hash(id, 32) % 2 == 0 else -0.45) + bb * float(rect["lb"]) * 0.28
+		var roof_at := h + (ridge_y - h) * (1.0 - 0.28)
+		_oriented_box(trim, cpos, a, bb, roof_at - 0.3, ridge_y + 0.8, 0.45, 0.35, Color(0.55, 0.30, 0.24))
+	var f := int(b.get("f", -1))
+	if f < 0 or f >= poly.size():
+		return
+	var p := poly[f]
+	var q := poly[(f + 1) % poly.size()]
+	var d := q - p
+	var len := d.length()
+	var dir := d / len
+	var out := Vector2(dir.y, -dir.x)
+	if _signed_area(poly) <= 0.0:
+		out = -out
+	var flip := 1.0 if _hash(id, 41) % 2 == 0 else -1.0
+	var gar := house == 1 and len >= 8.5
+	var t_door := 0.5 - flip * 0.2 if gar else 0.5 + flip * 0.12
+	var t_gar := 0.5 + flip * 0.2
+	var floor_y := minf(_ty(p), _ty(q)) + 0.12
+	var door_col := _pick(DOOR_PALETTE, id, 6)
+	_wall_panel(trim, p, dir, out, len * t_door, 1.3, 2.35, floor_y, 0.03, Color(0.95, 0.95, 0.93))
+	_wall_panel(trim, p, dir, out, len * t_door, 0.95, 2.1, floor_y, 0.06, door_col)
+	_oriented_box(trim, p + dir * len * t_door + out * 0.9, dir, out, floor_y - 0.25, floor_y + 0.2, 1.1, 0.9, CONCRETE)
+	if gar:
+		_wall_panel(trim, p, dir, out, len * t_gar, 2.7, 2.25, floor_y, 0.04, Color(0.97, 0.97, 0.95))
+		for k in 3:
+			_wall_panel(trim, p, dir, out, len * t_gar, 2.5, 0.05, floor_y + 0.45 + k * 0.55, 0.06, Color(0.62, 0.62, 0.62))
+	var lawn: Variant = b.get("lw")
+	if lawn is Array and (lawn as Array).size() >= 8:
+		var lw: Array = lawn
+		var a0 := _v2([lw[0], lw[1]])
+		var b0 := _v2([lw[2], lw[3]])
+		var rb := _v2([lw[4], lw[5]])
+		var ra := _v2([lw[6], lw[7]])
+		var quad := PackedVector2Array([a0, b0, rb, ra])
+		var tint := 0.92 + 0.16 * float(_hash(id, 51) % 100) * 0.01
+		_fill_draped(ground["lawn"], quad, LAWN_Y, Color(LAWN_COLOR.r * tint, LAWN_COLOR.g * tint, LAWN_COLOR.b * tint), 8.0, 8.0)
+		var sw: Surf = ground["sidewalk"]
+		# front walk to the door and the drive to the garage: strips from the house to the pavement edge
+		_strip(sw, a0, b0, ra, rb, t_door, 0.55 / len)
+		if gar:
+			_strip(sw, a0, b0, ra, rb, t_gar, 1.5 / len)
+
+
+## A strip of the lawn quad (near edge a0 - b0, far edge ra - rb) around fraction `t`, `half` wide as a fraction.
+func _strip(s: Surf, a0: Vector2, b0: Vector2, ra: Vector2, rb: Vector2, t: float, half: float) -> void:
+	var poly := PackedVector2Array([a0.lerp(b0, t - half), a0.lerp(b0, t + half), ra.lerp(rb, t + half), ra.lerp(rb, t - half)])
+	_fill_draped(s, poly, DRIVE_Y, CONCRETE, 4.0, 4.0)
+
+
+## A vertical panel on a wall: `along` metres from `p` in direction `dir`, `w` wide, `hgt` high, standing on `y`,
+## pushed `push` metres out of the wall (`out` = outward normal).
+func _wall_panel(s: Surf, p: Vector2, dir: Vector2, out: Vector2, along: float, w: float, hgt: float, y: float,
+		push: float, col: Color) -> void:
+	var c := p + dir * along + out * push
+	var l := c - dir * (w * 0.5)
+	var r := c + dir * (w * 0.5)
+	var z := Vector2.ZERO
+	var nrm := Vector3(out.x, 0.0, out.y)
+	s.quad(Vector3(l.x, y, l.y), Vector3(r.x, y, r.y), Vector3(r.x, y + hgt, r.y), Vector3(l.x, y + hgt, l.y), nrm, col, z, z, z, z)
+
+
+## Box between y0 and y1, `size_a` x `size_b` metres along axes `a` and `b`, centred at `c` (xz).
+func _oriented_box(s: Surf, c: Vector2, a: Vector2, b: Vector2, y0: float, y1: float, size_a: float, size_b: float,
+		col: Color) -> void:
+	var ha := a * (size_a * 0.5)
+	var hb := b * (size_b * 0.5)
+	var p0 := c - ha - hb
+	var p1 := c + ha - hb
+	var p2 := c + ha + hb
+	var p3 := c - ha + hb
+	var z := Vector2.ZERO
+	var pts := [p0, p1, p2, p3]
+	for i in 4:
+		var u: Vector2 = pts[i]
+		var v: Vector2 = pts[(i + 1) % 4]
+		var e := v - u
+		var nrm := Vector3(e.y, 0.0, -e.x).normalized()
+		var mid := (u + v) * 0.5 - c
+		if nrm.dot(Vector3(mid.x, 0.0, mid.y)) < 0.0:
+			nrm = -nrm
+		s.quad(Vector3(u.x, y0, u.y), Vector3(v.x, y0, v.y), Vector3(v.x, y1, v.y), Vector3(u.x, y1, u.y), nrm, col, z, z, z, z)
+	s.quad(Vector3(p0.x, y1, p0.y), Vector3(p1.x, y1, p1.y), Vector3(p2.x, y1, p2.y), Vector3(p3.x, y1, p3.y), UP, col, z, z, z, z)
+
+
+## The smallest rectangle around a footprint (tried along every edge): centre c, unit axis a along the long side,
+## half extents la (long) and lb (short), and its area.
+static func _min_rect(poly: PackedVector2Array) -> Dictionary:
+	var best := {"area": INF}
+	for i in poly.size():
+		var d := poly[(i + 1) % poly.size()] - poly[i]
+		if d.length() < 0.2:
+			continue
+		d = d.normalized()
+		var e := Vector2(-d.y, d.x)
+		var d0 := INF
+		var d1 := -INF
+		var e0 := INF
+		var e1 := -INF
+		for p in poly:
+			var pd := p.dot(d)
+			var pe := p.dot(e)
+			d0 = minf(d0, pd)
+			d1 = maxf(d1, pd)
+			e0 = minf(e0, pe)
+			e1 = maxf(e1, pe)
+		var area := (d1 - d0) * (e1 - e0)
+		if area < float(best["area"]):
+			var c := d * ((d0 + d1) * 0.5) + e * ((e0 + e1) * 0.5)
+			if d1 - d0 >= e1 - e0:
+				best = {"area": area, "c": c, "a": d, "la": (d1 - d0) * 0.5, "lb": (e1 - e0) * 0.5}
+			else:
+				best = {"area": area, "c": c, "a": e, "la": (e1 - e0) * 0.5, "lb": (d1 - d0) * 0.5}
+	if not best.has("c"):
+		best = {"area": 1.0, "c": poly[0], "a": Vector2.RIGHT, "la": 1.0, "lb": 1.0}
+	return best
+
+
+## Gable roof over the rectangle (ridge along its long side) with eaves and rakes, gable ends in the wall colour.
+## Returns the ridge height.
+func _gable_roof(s: Surf, trim: Surf, rect: Dictionary, h: float, col: Color, wall_col: Color, id: int,
+		detailed: bool) -> float:
+	var c: Vector2 = rect["c"]
+	var a: Vector2 = rect["a"]
+	var b := Vector2(-a.y, a.x)
+	var la: float = rect["la"]
+	var lb: float = rect["lb"]
+	var pitch := 0.42 + 0.14 * float(_hash(id, 61) % 100) * 0.01
+	var rise := clampf(lb * pitch, 1.1, 3.4)
+	var slope := rise / lb
+	var eave := 0.42 if detailed else 0.2
+	var rake := 0.3 if detailed else 0.1
+	var ye := h - eave * slope
+	var yr := h + rise
+	var slope_len := sqrt((lb + eave) * (lb + eave) + (rise + eave * slope) * (rise + eave * slope))
+	for side: float in [1.0, -1.0]:
+		var e0 := c - a * (la + rake) + b * ((lb + eave) * side)
+		var e1 := c + a * (la + rake) + b * ((lb + eave) * side)
+		var r1 := c + a * (la + rake)
+		var r0 := c - a * (la + rake)
+		var va := Vector3(e0.x, ye, e0.y)
+		var vb := Vector3(e1.x, ye, e1.y)
+		var vc := Vector3(r1.x, yr, r1.y)
+		var vd := Vector3(r0.x, yr, r0.y)
+		var u1 := (la + rake) * 2.0 / 3.0
+		s.quad(va, vb, vc, vd, _qn(va, vb, vc, vd), col, Vector2(0.0, slope_len / 3.0), Vector2(u1, slope_len / 3.0),
+			Vector2(u1, 0.0), Vector2(0.0, 0.0))
+	var z := Vector2.ZERO
+	for end: float in [1.0, -1.0]:
+		var g0 := c + a * (la * end) + b * lb
+		var g1 := c + a * (la * end) - b * lb
+		var ap := c + a * (la * end)
+		var n3 := Vector3(a.x * end, 0.0, a.y * end)
+		trim.tri(Vector3(g0.x, h, g0.y), Vector3(g1.x, h, g1.y), Vector3(ap.x, yr, ap.y), n3, wall_col, z, z, z)
+		trim.tri(Vector3(g1.x, h, g1.y), Vector3(g0.x, h, g0.y), Vector3(ap.x, yr, ap.y), n3, wall_col, z, z, z)
+	return yr
 
 
 func _add_pitched_roof(s: Surf, poly: PackedVector2Array, h: float, rh: float, shape: String, col: Color) -> bool:

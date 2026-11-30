@@ -30,6 +30,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # also under python -I
 import world_index as wi  # noqa: E402
 import terrain_field as tfield  # noqa: E402
+import houses as houses_mod  # noqa: E402
 
 CHUNK_SIZE = 250.0
 EARTH_R = 6378137.0
@@ -53,6 +54,8 @@ DRIVABLE = {
 WALKWAY = {"footway", "pedestrian", "path", "cycleway", "steps", "track", "bridleway"}
 STREET_TREE_ROADS = {"residential", "tertiary", "secondary", "unclassified", "living_street"}
 HOUSE_TAGS = {"house", "detached", "semidetached_house", "residential", "terrace", "bungalow"}
+NOT_A_HOUSE_KEYS = ("shop", "amenity", "office", "tourism", "craft", "industrial", "man_made", "leisure", "healthcare")
+HOUSE_MIN_AREA, HOUSE_MAX_AREA, HOUSE_MAX_H = 45.0, 450.0, 10.5      # what the game dresses as an American house
 CANOPY_TAGS = {"roof", "carport", "canopy"}
 METAL_TAGS = {"industrial", "warehouse", "factory", "hangar", "barn", "shed", "garage", "garages", "service",
               "static_caravan", "manufacture", "storage_tank", "farm_auxiliary", "silo"}
@@ -424,12 +427,39 @@ def portal_height(terrain, end, inner):
     return min(terrain.height(end[0] + ux * s, end[1] + uz * s) for s in (0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0))
 
 
+ROAD_BLEND = 5.0          # m over which the levelled ground eases back into the natural ground
+SIDEWALK_REACH = 2.0 * 0.15 + 2.0 + 1.4      # kerb + pavement + kerb + a margin: the ground stays level under all of it
+
+
+def road_corridors(chunks, stats):
+    """Roads that lie on the ground (no bridges, tunnels, footpaths), widest first, each with the half-width
+    of ground that must be level: the carriageway, its pavements and a margin of one lattice cell."""
+    seen = set()
+    roads = []
+    for data in chunks.values():
+        for r in data["r"]:
+            if int(r.get("l", 2)) <= 0 or int(r.get("st", 0)) != 0 or int(r.get("br", 0)) == 1:
+                continue
+            key = (r.get("i"), tuple(r["p"][0]), len(r["p"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            w = float(r.get("w", 7.0))
+            paved = bool(r.get("sp") or r.get("sn"))
+            flat = w * 0.5 + (SIDEWALK_REACH if paved else 1.0) + 2.0
+            roads.append({"p": [tuple(p) for p in r["p"]], "flat": flat, "blend": ROAD_BLEND, "w": w})
+    roads.sort(key=lambda x: -x["w"])
+    stats["terrain_roads_levelled"] = len(roads)
+    return roads
+
+
 def bake_terrain(raw_dir, out_dir, chunks, stats):
     """Writes the terrain tiles the game loads: the raw DEM with lake / river beds and tunnel corridors
     cut in, so Terrain.height() in the game is the truth everywhere (roads next to a tunnel portal,
     traffic, physics...). Features are taken from the converted chunks (each is listed in every chunk
     it touches; ids de-duplicate)."""
     lat = tfield.Lattice(raw_dir)
+    stats["terrain_road_points_levelled"] = lat.carve_roads(road_corridors(chunks, stats))
     done = set()
     for data in chunks.values():
         for a in data["a"]:
@@ -702,6 +732,8 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
     # --- pass 2: buildings, areas, rails, water lines, tree rows, POIs from ways
     buildings = wi.BuildingIndex()
     houses = []                     # (id, centroid, area) of detached houses, for yard trees
+    house_cands = []                # (record, ring) of every building that looks like a house (annotated below)
+    all_rings = []                  # (id, ring) of every building
     tree_areas = []                 # (id, ring, tree class, tags)
     data_trees = []
     for w_ in ways:
@@ -719,7 +751,14 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
                     rec["k"] = kd
                 chunks[chunk_of(*c)]["b"].append(rec)
                 buildings.add(ring)
+                all_rings.append((w_["id"], ring))
                 stats["buildings"] += 1
+                bld = str(tg.get("building")).lower()
+                area_ = abs(signed_area(ring))
+                if (bld in HOUSE_TAGS or (bld == "yes" and not any(k in tg for k in NOT_A_HOUSE_KEYS))) \
+                        and kd == 0 and "r" not in prm and "m" not in prm and prm["h"] <= HOUSE_MAX_H \
+                        and HOUSE_MIN_AREA <= area_ <= HOUSE_MAX_AREA:
+                    house_cands.append((rec, ring))
                 if str(tg.get("building")).lower() in HOUSE_TAGS and 40 <= abs(signed_area(ring)) <= 450:
                     houses.append((w_["id"], c, abs(signed_area(ring))))
         elif tg.get("railway") in ("rail", "light_rail", "tram", "subway", "narrow_gauge") \
@@ -842,6 +881,10 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
         for t in wi.scatter_polygon(ring, spacing, keep, wi.make_rng(wid), roads, buildings, scale, conifer):
             trees[chunk_of(t[0], t[1])].append(t)
             stats["trees_in_" + tkey] += 1
+    street_reach = [(r["pts"], r["prm"]["w"] * 0.5 + ((2.0 * CURB_W + SIDEWALK_W) if r["prm"]["sd"] else 0.5))
+                    for r in road_ways if r["prm"]["hw"] in DRIVABLE and r["prm"]["hw"] != "service"
+                    and not r["prm"].get("br") and not r["tunnel"]]
+    houses_mod.annotate(house_cands, all_rings, street_reach, stats)
     if decor_trees:
         for wid, c, area in houses:
             rng = wi.make_rng(wid)

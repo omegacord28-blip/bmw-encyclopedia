@@ -51,7 +51,8 @@ var flooded := false        # engine drowned in water
 
 var _burn_t := 0.0
 var _skip_dv := 2
-var _parts: Array[MeshInstance3D] = []   # body boxes (repaint / char)
+var _parts: Array[MeshInstance3D] = []   # the body mesh (char)
+var _paint_mat: StandardMaterial3D        # the paint surface (respray)
 var _smoke: CPUParticles3D
 var _fire: CPUParticles3D
 var _flash := OmniLight3D.new()
@@ -79,6 +80,7 @@ func _init(type := CarModel.SEDAN, col: Color = CarModel.PALETTE[0]) -> void:
 	for c in get_children():
 		if c is MeshInstance3D:
 			_parts.append(c)
+	_paint_mat = get_meta("paint_mat") as StandardMaterial3D
 	var front := -CarModel.length(type) * 0.5
 	_smoke = _make_particles(false, Vector3(0, 1.0, front + 0.8))
 	_fire = _make_particles(true, Vector3(0, 0.95, front + 0.9))
@@ -101,7 +103,7 @@ func _init(type := CarModel.SEDAN, col: Color = CarModel.PALETTE[0]) -> void:
 		add_child(l)
 		_lights.append(l)
 
-	var wx := CarModel.width(type) * 0.5
+	var wx := CarModel.wheel_x(type)
 	var wz := CarModel.wheel_z(type)
 	for x in [-wx, wx]:
 		for z in [-wz, wz]:
@@ -253,10 +255,8 @@ func repair() -> void:
 
 
 func repaint(col: Color) -> void:
-	for part in _parts:
-		var mat := (part.mesh as BoxMesh).material as StandardMaterial3D
-		if mat != null and mat.albedo_color.is_equal_approx(color):
-			mat.albedo_color = col
+	if _paint_mat != null:
+		_paint_mat.albedo_color = col
 	color = col
 
 

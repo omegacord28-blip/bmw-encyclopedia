@@ -5,13 +5,14 @@ extends RefCounted
 ## missing texture just means flat colours. Main thread only.
 
 const TEX_DIR := "res://assets/textures/"
-const SURFACES := ["ground", "asphalt", "sidewalk", "paint", "water", "lamp_pool", "w0", "w1", "w2", "roof",
-		"props", "lamp_head", "parked_body", "parked_trim"]
+const SURFACES := ["ground", "lawn", "asphalt", "sidewalk", "paint", "water", "lamp_pool", "w0", "w1", "w2", "w3", "roof",
+		"trim", "props", "lamp_head", "parked_body", "parked_trim"]
 
 ## How a soaked surface looks: [colour multiplier, roughness, specular]
 const WET_LOOK := {
 	"asphalt": [Color(0.60, 0.62, 0.68), 0.30, 0.8], "sidewalk": [Color(0.72, 0.74, 0.78), 0.50, 0.5],
-	"ground": [Color(0.78, 0.82, 0.80), 0.85, 0.2], "roof": [Color(0.78, 0.80, 0.84), 0.55, 0.4],
+	"ground": [Color(0.78, 0.82, 0.80), 0.85, 0.2], "lawn": [Color(0.78, 0.82, 0.80), 0.85, 0.2],
+	"roof": [Color(0.78, 0.80, 0.84), 0.55, 0.4],
 	"paint": [Color(0.85, 0.86, 0.9), 0.5, 0.4],
 }
 
@@ -45,6 +46,8 @@ static func _make(name: String) -> StandardMaterial3D:
 			m.metallic_specular = 0.25
 		"sidewalk":
 			m.albedo_texture = _tex("sidewalk.png")
+		"lawn":
+			m.albedo_texture = _tex("lawn.png")
 		"paint":
 			m.roughness = 0.75
 		"parked_body":
@@ -69,8 +72,8 @@ static func _make(name: String) -> StandardMaterial3D:
 			m.metallic_specular = 0.8
 		"roof":
 			m.albedo_texture = _tex("roof.png")
-		"w0", "w1", "w2":
-			var f: String = ["facade_brick", "facade_glass", "facade_industrial"][int(name.substr(1))]
+		"w0", "w1", "w2", "w3":
+			var f: String = ["facade_brick", "facade_glass", "facade_industrial", "facade_house"][int(name.substr(1))]
 			m.albedo_texture = _tex(f + ".png")
 			var emit := _tex(f + "_emit.png")
 			if emit != null:
@@ -130,7 +133,7 @@ static func set_night(f: float) -> void:
 	if absf(f - night) < 0.01:
 		return
 	night = f
-	for name in ["w0", "w1", "w2"]:
+	for name in ["w0", "w1", "w2", "w3"]:
 		if _mats.has(name):
 			(_mats[name] as StandardMaterial3D).emission_energy_multiplier = f * 2.2
 	if _mats.has("lamp_head"):

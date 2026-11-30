@@ -55,6 +55,7 @@ static func random_color(rng: RandomNumberGenerator, type: int) -> Color:
 static func width(type: int) -> float: return DIMS[type][0]
 static func length(type: int) -> float: return DIMS[type][2]
 static func wheel_z(type: int) -> float: return DIMS[type][3]
+static func wheel_x(type: int) -> float: return CarShape.wheel_x(type)
 static func mass(type: int) -> float: return DIMS[type][4]
 
 
@@ -94,74 +95,24 @@ static func add_box(parent: Node3D, size: Vector3, pos: Vector3, col: Color, emi
 	return mi
 
 
-## The boxes a car body is made of: [{size, pos, col, emit, body}]. `body` boxes carry the paint colour
-## `col`; the rest (glass, lights, bumpers, trim) have fixed colours.
-static func body_boxes(type: int, col: Color) -> Array:
-	var out := []
-	var d: Array = DIMS[type]
-	var w: float = d[0]
-	var h: float = d[1]
-	var l: float = d[2]
-	var dark := Color(0.08, 0.08, 0.09)
-	var put := func(size: Vector3, pos: Vector3, c: Color, emit := false, is_body := false) -> void:
-		out.append({"size": size, "pos": pos, "col": c, "emit": emit, "body": is_body})
-	match type:
-		VAN:
-			put.call(Vector3(w, h, l - 0.6), Vector3(0, 0.3 + h * 0.5, 0.3), col, false, true)
-			put.call(Vector3(w, 0.75, 0.75), Vector3(0, 0.68, -l * 0.5 + 0.38), col, false, true)
-			put.call(Vector3(w - 0.12, 0.7, 0.08), Vector3(0, 1.45, -l * 0.5 + 0.62), GLASS)
-			put.call(Vector3(w + 0.02, 0.45, 1.0), Vector3(0, 1.55, -l * 0.5 + 1.25), GLASS)
-		PICKUP:
-			put.call(Vector3(w, h, l), Vector3(0, 0.3 + h * 0.5, 0), col, false, true)
-			put.call(Vector3(w - 0.1, 0.7, 1.9), Vector3(0, 0.3 + h + 0.35, -0.55), col, false, true)
-			put.call(Vector3(w - 0.06, 0.48, 1.7), Vector3(0, 0.3 + h + 0.38, -0.55), GLASS)
-			put.call(Vector3(w - 0.3, 0.05, 2.1), Vector3(0, 0.3 + h + 0.01, 1.45), dark)
-			for sx in [-1.0, 1.0]:
-				put.call(Vector3(0.08, 0.38, 2.2), Vector3(sx * (w * 0.5 - 0.04), 0.3 + h + 0.19, 1.45), col, false, true)
-			put.call(Vector3(w, 0.38, 0.08), Vector3(0, 0.3 + h + 0.19, l * 0.5 - 0.04), col, false, true)
-		_:
-			var cab_l := l * 0.47
-			var cab_z := 0.15
-			var cab_h := 0.55
-			if type == HATCH:
-				cab_l = l * 0.55
-				cab_z = 0.45
-			elif type == SUV:
-				cab_l = l * 0.62
-				cab_z = 0.4
-				cab_h = 0.68
-			put.call(Vector3(w, h, l), Vector3(0, 0.3 + h * 0.5, 0), col, false, true)
-			var roof_col := col
-			var roof_body := true
-			if type == POLICE:
-				put.call(Vector3(w + 0.02, h * 0.62, l * 0.42), Vector3(0, 0.3 + h * 0.55, 0.1), Color(0.95, 0.95, 0.95))
-				roof_col = Color(0.95, 0.95, 0.95)
-				roof_body = false
-			put.call(Vector3(w - 0.2, cab_h, cab_l), Vector3(0, 0.3 + h + cab_h * 0.5, cab_z), roof_col, false, roof_body)
-			put.call(Vector3(w - 0.16, cab_h - 0.14, cab_l - 0.2), Vector3(0, 0.3 + h + cab_h * 0.5, cab_z), GLASS)
-			if type == TAXI:
-				put.call(Vector3(0.75, 0.22, 0.3), Vector3(0, 0.3 + h + cab_h + 0.11, cab_z), Color(1, 1, 0.85), true)
-	put.call(Vector3(0.38, 0.12, 0.06), Vector3(-w * 0.5 + 0.3, 0.3 + h * 0.6, -l * 0.5 - 0.01), HEADLIGHT, true)
-	put.call(Vector3(0.38, 0.12, 0.06), Vector3(w * 0.5 - 0.3, 0.3 + h * 0.6, -l * 0.5 - 0.01), HEADLIGHT, true)
-	put.call(Vector3(0.34, 0.12, 0.06), Vector3(-w * 0.5 + 0.28, 0.3 + h * 0.6, l * 0.5 + 0.01), TAILLIGHT, true)
-	put.call(Vector3(0.34, 0.12, 0.06), Vector3(w * 0.5 - 0.28, 0.3 + h * 0.6, l * 0.5 + 0.01), TAILLIGHT, true)
-	put.call(Vector3(w + 0.04, 0.16, 0.12), Vector3(0, 0.36, -l * 0.5), dark)
-	put.call(Vector3(w + 0.04, 0.16, 0.12), Vector3(0, 0.36, l * 0.5), dark)
-	return out
-
-
-## Builds the body. Returns the police light bar node ([red, blue] meshes in its
-## meta "lamps"), or null for other types.
+## Builds the body (see CarShape). Returns the police light bar node ([red, blue] meshes in its meta "lamps"),
+## or null for other types. The paint material is kept in the parent's meta "paint_mat" (respray).
 static func add_body(parent: Node3D, col: Color, type := SEDAN) -> Node3D:
-	var d: Array = DIMS[type]
-	var h: float = d[1]
-	for b: Dictionary in body_boxes(type, col):
-		add_box(parent, b["size"], b["pos"], b["col"], b["emit"])
+	var paint: Array = []
+	var mi := MeshInstance3D.new()
+	mi.name = "Body"
+	mi.mesh = CarShape.make_mesh(type, col, paint)
+	parent.add_child(mi)
+	parent.set_meta("paint_mat", paint[0])
+	var roof := CarShape.roof_y(type)
+	var cz := CarShape.cabin_z(type)
+	if type == TAXI:
+		add_box(parent, Vector3(0.75, 0.22, 0.3), Vector3(0, roof + 0.11, cz), Color(1, 1, 0.85), true)
 	if type != POLICE:
 		return null
 	var dark := Color(0.08, 0.08, 0.09)
 	var bar := Node3D.new()
-	bar.position = Vector3(0, 0.3 + h + 0.55 + 0.08, 0.15)
+	bar.position = Vector3(0, roof + 0.08, cz)
 	parent.add_child(bar)
 	add_box(bar, Vector3(1.2, 0.1, 0.26), Vector3.ZERO, dark)
 	var red := add_box(bar, Vector3(0.52, 0.12, 0.24), Vector3(-0.32, 0.08, 0), Color(0.35, 0.02, 0.02))
@@ -172,9 +123,7 @@ static func add_body(parent: Node3D, col: Color, type := SEDAN) -> Node3D:
 
 # ------------------------------------------------------------------ parked cars
 ## Trim colours of the shared parked-car mesh live in a tiny palette texture (u = index), so the
-## MultiMesh instance colour only tints the paint.
-const TRIM := {"glass": 0, "tire": 1, "head": 2, "tail": 3, "dark": 4}
-const TRIM_COLORS := [Color(0.32, 0.42, 0.52), Color(0.05, 0.05, 0.05), Color(1.0, 0.97, 0.8), Color(0.75, 0.05, 0.05), Color(0.08, 0.08, 0.09)]
+## MultiMesh instance colour only tints the paint (see CarShape.TRIM_COLORS).
 static var _parked_mesh: ArrayMesh
 static var _trim_texture: ImageTexture
 
@@ -183,7 +132,7 @@ static func trim_texture() -> ImageTexture:
 	if _trim_texture == null:
 		var bytes := PackedByteArray()
 		for i in 8:
-			var c: Color = TRIM_COLORS[mini(i, TRIM_COLORS.size() - 1)]
+			var c: Color = CarShape.TRIM_COLORS[mini(i, CarShape.TRIM_COLORS.size() - 1)]
 			bytes.append(int(c.r * 255.0))
 			bytes.append(int(c.g * 255.0))
 			bytes.append(int(c.b * 255.0))
@@ -191,50 +140,10 @@ static func trim_texture() -> ImageTexture:
 	return _trim_texture
 
 
-static func _trim_index(c: Color) -> int:
-	if c.is_equal_approx(GLASS):
-		return 0
-	if c.is_equal_approx(HEADLIGHT):
-		return 2
-	if c.is_equal_approx(TAILLIGHT):
-		return 3
-	return 4
-
-
-static func _emit_box(st: SurfaceTool, size: Vector3, pos: Vector3, col: Color, uv: Vector2) -> void:
-	var hx := size.x * 0.5
-	var hy := size.y * 0.5
-	var hz := size.z * 0.5
-	var c := [Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz),
-		Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz)]
-	for f: Array in [[3, 2, 6, 7, Vector3.UP], [0, 1, 5, 4, Vector3.DOWN], [0, 1, 2, 3, Vector3.FORWARD],
-			[4, 5, 6, 7, Vector3.BACK], [0, 4, 7, 3, Vector3.LEFT], [1, 5, 6, 2, Vector3.RIGHT]]:
-		for k: int in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(f[4])
-			st.set_color(col)
-			st.set_uv(uv)
-			st.add_vertex(c[f[k]] + pos)
-
-
 ## One generic car (sedan proportions): surface 0 = paint (white, tinted per instance), surface 1 = trim.
 static func parked_mesh() -> ArrayMesh:
-	if _parked_mesh != null:
-		return _parked_mesh
-	var body := SurfaceTool.new()
-	var trim := SurfaceTool.new()
-	body.begin(Mesh.PRIMITIVE_TRIANGLES)
-	trim.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for b: Dictionary in body_boxes(SEDAN, Color.WHITE):
-		if b["body"]:
-			_emit_box(body, b["size"], b["pos"], Color.WHITE, Vector2.ZERO)
-		else:
-			_emit_box(trim, b["size"], b["pos"], Color.WHITE, Vector2((_trim_index(b["col"]) + 0.5) / 8.0, 0.5))
-	var wx := width(SEDAN) * 0.5 - 0.02
-	for x in [-wx, wx]:
-		for z in [-wheel_z(SEDAN), wheel_z(SEDAN)]:
-			_emit_box(trim, Vector3(0.25, 0.7, 0.7), Vector3(x, 0.2, z), Color.WHITE, Vector2(1.5 / 8.0, 0.5))
-	_parked_mesh = body.commit()
-	trim.commit(_parked_mesh)
+	if _parked_mesh == null:
+		_parked_mesh = CarShape.make_parked(SEDAN)
 	return _parked_mesh
 
 
@@ -250,23 +159,16 @@ static func flash_bar(bar: Node3D, phase: float, on: bool) -> void:
 
 
 static func wheel_mesh() -> MeshInstance3D:
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.35
-	cyl.bottom_radius = 0.35
-	cyl.height = 0.25
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.05, 0.05, 0.05)
-	cyl.material = mat
 	var mi := MeshInstance3D.new()
-	mi.mesh = cyl
+	mi.mesh = CarShape.wheel_mesh()
 	mi.rotation_degrees.z = 90.0
 	return mi
 
 
 static func add_static_wheels(parent: Node3D, type := SEDAN) -> void:
-	var wx := width(type) * 0.5 - 0.02
+	var wx := wheel_x(type)
 	for x in [-wx, wx]:
 		for z in [-wheel_z(type), wheel_z(type)]:
 			var w := wheel_mesh()
-			w.position = Vector3(x, 0.2, z)
+			w.position = Vector3(x, CarShape.WHEEL_Y, z)
 			parent.add_child(w)

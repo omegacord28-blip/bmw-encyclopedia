@@ -7,6 +7,7 @@ import math
 import os
 import random
 import struct
+import sys
 import time
 import zlib
 
@@ -230,7 +231,7 @@ def tex_asphalt():
 def tex_sidewalk():
     rng = random.Random(2202)
     W = H = 512
-    T, S = 3.0, 256                        # 3 m tile, 256 px slabs (1.5 m)
+    T, S = 4.0, 256                        # 4 m tile, 256 px slabs (2 m squares: one slab across a 2 m pavement)
     n = W * H
     low = zn(fbm(rng, W, H, cells(T, 0.9), cells(T, 0.9), 3))
     mid = zn(fbm(rng, W, H, cells(T, 0.1), cells(T, 0.1), 2))
@@ -260,16 +261,93 @@ def tex_sidewalk():
     for i in range(W):
         m = (i + 0.5) % S
         dist.append(min(m, S - m))
-    cov = [clamp((0.9 + 0.8 - d) / 1.3) for d in dist]
-    bev = [0.022 * (1.0 - sstep(1.5, 5.0, d)) for d in dist]
+    cov = [clamp((1.4 + 1.1 - d) / 1.3) for d in dist]          # wider, darker joints: the slabs read as slabs
+    bev = [0.03 * (1.0 - sstep(1.5, 6.0, d)) for d in dist]
     for y in range(H):
         cy, by, base = cov[y], bev[y], y * W
-        g[base:base + W] = [(v + (b if b > by else by)) * (1.0 - 0.34 * (c if c > cy else cy))
+        g[base:base + W] = [(v + (b if b > by else by)) * (1.0 - 0.52 * (c if c > cy else cy))
                             for v, c, b in zip(g[base:base + W], cov, bev)]
     for _ in range(4):
         crack(g, W, H, rng, rng.uniform(20, W - 20), rng.uniform(20, H - 20),
               rng.uniform(0, TAU), rng.uniform(60, 150), 0.14)
     save_gray('sidewalk.png', W, H, fit_mean(g, 0.88), (1.0, 0.995, 0.985))
+
+
+# --------------------------------------------------------------------- lawn
+def tex_lawn():
+    """A mown front lawn: fine grass, soft clumps and light / dark mowing stripes 1 m wide (8 m tile)."""
+    rng = random.Random(7707)
+    W = H = 512
+    T = 8.0
+    n = W * H
+    patch_ = zn(fbm(rng, W, H, cells(T, 1.6), cells(T, 1.6), 3))
+    clump = zn(fbm(rng, W, H, cells(T, 0.25), cells(T, 0.25), 2))
+    fine = zn(vnoise(rng, W, H, cells(T, 0.03), cells(T, 0.03)))
+    g = lin(0.86, (patch_, 0.018), (clump, 0.02), (fine, 0.026), (white(rng, n), 0.03))
+    for _ in range(26000):                 # short blades
+        x, y = rng.random() * W, rng.random() * H
+        ang = -math.pi / 2 + rng.uniform(-0.6, 0.6)
+        ln = rng.uniform(2, 5)
+        amp = rng.uniform(0.03, 0.08) * (1 if rng.random() < 0.55 else -1)
+        c, s = math.cos(ang), math.sin(ang)
+        for k in range(int(ln)):
+            splat(g, W, H, x + c * k, y + s * k, amp * (1.0 - k / ln))
+    for y in range(H):                     # mowing stripes along x: 4 light + 4 dark bands per tile
+        f = math.sin(y / H * TAU * 4.0)
+        k = 1.0 + 0.075 * max(-1.0, min(1.0, f * 2.2))
+        g[y * W:(y + 1) * W] = [v * k for v in g[y * W:(y + 1) * W]]
+    save_gray('lawn.png', W, H, fit_mean(g, 0.86), (0.98, 1.0, 0.97))
+
+
+# -------------------------------------------------------------- house siding
+def tex_house():
+    """American house facade: lap siding, white-framed double-hung windows with shutters; 8 x 6.4 m tile, ground
+    floor at the bottom half, three windows per floor. Colour comes from the vertex colour (pastel siding)."""
+    rng = random.Random(8808)
+    W = H = 512
+    n = W * H
+    BH = 16                                # board height in px (0.2 m)
+    nz = lin(0.0, (zn(fbm(rng, W, H, 3, 3, 3)), 0.01), (zn(vnoise(rng, W, H, 4, 120)), 0.012), (white(rng, n), 0.016))
+    wall = []
+    for y in range(H):
+        ly = y % BH
+        b = y // BH
+        shade = (-0.045 if ly == BH - 1 else (-0.03 if ly == BH - 2 else (0.02 if ly < 2 else 0.0)))
+        tone = 0.895 + 0.01 * ((b * 7919) % 5 - 2) + shade
+        row = nz[y * W:(y + 1) * W]
+        wall.extend(tone + v for v in row)
+    wall = fit_mean(wall, 0.88)
+    R, G, B = list(wall), list(wall), list(wall)
+    E = ([0.0] * n, [0.0] * n, [0.0] * n)
+    warm = (1.0, 214 / 255.0, 140 / 255.0)
+    ww, wh, fx, fy = 64, 112, 5, 6
+    litmap = {(0, 1): 0.9, (1, 0): 0.7, (1, 2): 0.8}
+    for fl, y0 in ((0, 72), (1, 328)):
+        for bay in range(3):
+            x0 = 53 + 171 * bay
+            window_surround((R, G, B), W, x0, y0, ww, wh, 6, 0.98)
+            for sx in (x0 - 27, x0 + ww + 3):          # shutters
+                for ly in range(wh):
+                    for lx in range(24):
+                        i = (y0 + ly) * W + sx + lx
+                        v = 0.46 if (ly // 3) % 2 == 0 else 0.40
+                        if lx < 2 or lx > 21:
+                            v = 0.34
+                        R[i] = G[i] = B[i] = v
+    for fl, y0 in ((0, 72), (1, 328)):
+        for bay in range(3):
+            x0 = 53 + 171 * bay
+            lit = (warm, litmap[(fl, bay)]) if (fl, bay) in litmap else None
+            paint_window((R, G, B), E, W, x0, y0, ww, wh, fx, fy, True, True, 2,
+                         rng.uniform(0.15, 0.18), lit, rng.uniform(0.3, 0.6))
+    for y in range(H):                     # darker band at the floor line
+        d = min(abs(y + 0.5 - 256.0), y + 0.5, H - y - 0.5)
+        if d < 10.0:
+            f = 1.0 - 0.08 * math.cos(d / 10.0 * 1.5708) ** 2
+            for arr in (R, G, B):
+                arr[y * W:(y + 1) * W] = [v * f for v in arr[y * W:(y + 1) * W]]
+    save_png('facade_house.png', W, H, R, G, B)
+    save_png('facade_house_emit.png', W, H, *E, dither=False)
 
 
 # ------------------------------------------------------------------- ground
@@ -611,8 +689,10 @@ def tex_industrial():
 
 def main():
     t_all = time.time()
-    for fn in (tex_asphalt, tex_sidewalk, tex_ground, tex_water, tex_roof,
-               tex_brick, tex_glass, tex_industrial):
+    every = (tex_asphalt, tex_sidewalk, tex_ground, tex_water, tex_roof, tex_brick, tex_glass, tex_industrial,
+             tex_lawn, tex_house)
+    only = sys.argv[1:]                    # e.g. `make_textures.py sidewalk lawn house`: just those
+    for fn in [f for f in every if not only or f.__name__[4:] in only]:
         t0 = time.time()
         fn()
         print('%-14s %.1fs' % (fn.__name__[4:], time.time() - t0))

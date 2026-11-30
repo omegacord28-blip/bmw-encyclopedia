@@ -66,6 +66,35 @@ class TerrainField:
         return h11 + (h01 - h11) * (1.0 - fu) + (h10 - h11) * (1.0 - fv)
 
 
+def _resample(pts, step):
+    """The polyline with a vertex every `step` metres at most (the original vertices are kept)."""
+    out = [tuple(pts[0])]
+    for k in range(len(pts) - 1):
+        ax, az = pts[k]
+        bx, bz = pts[k + 1]
+        n = max(1, int(math.ceil(math.hypot(bx - ax, bz - az) / step)))
+        for m in range(1, n + 1):
+            out.append((ax + (bx - ax) * m / n, az + (bz - az) * m / n))
+    return out
+
+
+def _smooth(h):
+    """[1 2 3 2 1] / 9 moving average along a profile (the ends use the neighbours that exist)."""
+    out = []
+    n = len(h)
+    wts = (1.0, 2.0, 3.0, 2.0, 1.0)
+    for i in range(n):
+        s = 0.0
+        ws = 0.0
+        for o in range(-2, 3):
+            if 0 <= i + o < n:
+                w = wts[o + 2]
+                s += h[i + o] * w
+                ws += w
+        out.append(s / ws)
+    return out
+
+
 # ----------------------------------------------------------------- baking cuts into the tiles
 class Lattice:
     """The whole map's height lattice in memory (centimetres), editable, written back as tiles.
@@ -147,6 +176,94 @@ class Lattice:
                         best, floor = d, zs[k] + (zs[k + 1] - zs[k]) * t
                 if best <= reach:
                     self._lower(i, j, int(round(floor * 100)))
+
+    # ------------------------------------------------------------- roads: level cross-section
+    def height_at(self, x, z):
+        """Height (m) of the lattice as it is now, interpolated like the game does (cell split along the
+        (i+1, j) - (i, j+1) diagonal)."""
+        u = min(max((x - self.x0) / self.cell, 0.0), self.gw - 1.001)
+        v = min(max((z - self.z0) / self.cell, 0.0), self.gh - 1.001)
+        i, j = int(u), int(v)
+        fu, fv = u - i, v - j
+        k = j * self.gw + i
+        g = self.g
+        h00, h10, h01, h11 = g[k] * 0.01, g[k + 1] * 0.01, g[k + self.gw] * 0.01, g[k + self.gw + 1] * 0.01
+        if fu + fv <= 1.0:
+            return h00 + (h10 - h00) * fu + (h01 - h00) * fv
+        return h11 + (h01 - h11) * (1.0 - fu) + (h10 - h11) * (1.0 - fv)
+
+    def carve_roads(self, roads):
+        """Levels the ground across every road so the asphalt never has ground sticking out of it.
+        `roads` = [{"p": [(x, z), ...], "flat": m, "blend": m}]: within `flat` metres of the centre line the
+        ground gets the height of the centre line (the DEM along it, lightly smoothed); over the next `blend`
+        metres it eases back into the natural ground (smoothstep). Where roads overlap the one with the
+        largest influence wins (wider roads are handed in first and win ties). Raises or lowers, so call it
+        before the lake beds and tunnel cuts. Returns the number of lattice points changed."""
+        orig = array.array("h", self.g)
+        snap = self.g
+        self.g = orig                                  # height_at() reads the untouched ground
+        best_w = array.array("f", bytes(4 * self.gw * self.gh))
+        best_t = array.array("f", bytes(4 * self.gw * self.gh))
+        best_k = array.array("f", [1e9]) * (self.gw * self.gh)      # distance beyond the carriageway edge of the owner
+        cell, x0, z0, gw, gh = self.cell, self.x0, self.z0, self.gw, self.gh
+        for r in roads:
+            P = _resample(r["p"], cell)
+            if len(P) < 2:
+                continue
+            H = [self.height_at(x, z) for x, z in P]
+            H = _smooth(H)
+            flat, blend = r["flat"], r["blend"]
+            half = r.get("w", 0.0) * 0.5
+            reach = flat + blend
+            reach2 = reach * reach
+            for k in range(len(P) - 1):
+                ax, az = P[k]
+                bx, bz = P[k + 1]
+                ah, bh = H[k], H[k + 1]
+                dx, dz = bx - ax, bz - az
+                ll = dx * dx + dz * dz
+                if ll < 1e-9:
+                    continue
+                inv = 1.0 / ll
+                i0 = max(int(math.floor((min(ax, bx) - reach - x0) / cell)), 0)
+                i1 = min(int(math.ceil((max(ax, bx) + reach - x0) / cell)), gw - 1)
+                j0 = max(int(math.floor((min(az, bz) - reach - z0) / cell)), 0)
+                j1 = min(int(math.ceil((max(az, bz) + reach - z0) / cell)), gh - 1)
+                for j in range(j0, j1 + 1):
+                    pz = z0 + j * cell
+                    row = j * gw
+                    for i in range(i0, i1 + 1):
+                        px = x0 + i * cell
+                        t = ((px - ax) * dx + (pz - az) * dz) * inv
+                        t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+                        ex, ez = px - (ax + dx * t), pz - (az + dz * t)
+                        d2 = ex * ex + ez * ez
+                        if d2 >= reach2:
+                            continue
+                        d = math.sqrt(d2)
+                        if d <= flat:
+                            wt = 1.0
+                        else:
+                            u = (d - flat) / blend
+                            wt = 1.0 - u * u * (3.0 - 2.0 * u)
+                        idx = row + i
+                        # the road whose carriageway the point is closest to (or inside) owns it, so a ramp or an
+                        # overpass at another level never drags the road beside / under it to its height
+                        key = d - half
+                        if key < best_k[idx] - 0.01 or (key <= best_k[idx] + 0.01 and wt > best_w[idx]):
+                            best_k[idx] = key
+                            best_w[idx] = wt
+                            best_t[idx] = ah + (bh - ah) * t
+        self.g = snap
+        changed = 0
+        for idx in range(gw * gh):
+            wt = best_w[idx]
+            if wt > 0.0:
+                cm = int(round((orig[idx] * 0.01 * (1.0 - wt) + best_t[idx] * wt) * 100.0))
+                if cm != self.g[idx]:
+                    self.g[idx] = cm
+                    changed += 1
+        return changed
 
     def write(self, out_dir, extra_info):
         os.makedirs(out_dir, exist_ok=True)

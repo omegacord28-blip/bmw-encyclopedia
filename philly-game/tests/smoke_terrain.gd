@@ -27,7 +27,7 @@ func _init() -> void:
 	var worst := 0.0
 	for r: Array in refs:
 		worst = maxf(worst, absf(Terrain.height(r[0], r[1]) - float(r[2])))
-	check(worst < 0.2, "heights match the DEM (worst error %.3f m)" % worst)
+	check(worst < 0.8, "heights follow the DEM, only road corridors are levelled (worst error %.3f m)" % worst)
 
 	# continuity across chunk borders (x = -125 is the border between chunks -1 and 0)
 	var jump := 0.0
