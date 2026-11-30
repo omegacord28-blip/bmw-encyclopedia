@@ -26,6 +26,7 @@ object ShotLauncher {
         game.debugAutopilot = true
         val pixel = System.getenv("PIXEL") != "0"
         game.debugTimeScale = (System.getenv("TS") ?: "1").toFloat()
+        System.getenv("STEER")?.let { game.debugSteer = it.toFloat() }
         val shots = plan.split(",").map { val (n, f) = it.split("@"); n to f.toInt() }
         var frame = 0
         var tourIdx = 0; var tourFrame = 0

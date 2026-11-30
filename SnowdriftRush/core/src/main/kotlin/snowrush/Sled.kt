@@ -46,6 +46,7 @@ interface SledEvents {
     fun onTrick(s: Sled, points: Int, flips: Int, rolls: Int) {}
     fun onWall(s: Sled, speed: Float) {}
     fun onTurboStart(s: Sled) {}
+    fun onDrift(s: Sled, points: Int, seconds: Float) {}
 }
 
 /** The two rideable machines. Multipliers are relative to the classic snowmobile. */
@@ -111,6 +112,11 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
     var lastTrickName = ""
     var compress = 0f      // suspension squat (visual), set by landings
     var standVis = 0f      // rider standing up in the air (visual)
+    // controlled drift: the tail swings out in hard turns, the line stays under control
+    var drift = 0f         // 0..1 how far into a drift
+    var driftYaw = 0f      // body yaw relative to the direction of travel (visual, rad)
+    var driftTime = 0f     // seconds of the current drift
+    private var hardSteer = 0f
 
     // ---- race bookkeeping ----
     var lapCount = -1
@@ -202,9 +208,23 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
             if (brk > 0.3f && abs(vf) > 8f && abs(st) > 0.2f) g *= 0.45f
             vl *= exp(-g * dt)
             slideAmount = min(1f, abs(vl) / 7f)
-            // steering
-            val sf = max(0.4f, min(1f, abs(vf) / 5f)) * (1f / (1f + abs(vf) / 25f))
+            // drift: steering hard at speed for a moment (or braking into the turn) swings the tail out
+            hardSteer = if (abs(st) > 0.55f && vf > 13f && crashTimer <= 0f) hardSteer + dt else 0f
+            val wantDrift = hardSteer > 0.18f || (brk > 0.3f && vf > 10f && abs(st) > 0.3f)
+            drift = approach(drift, if (wantDrift) 1f else 0f, (if (wantDrift) 3.5f else 3.2f) * dt)
+            val maxAngle = (if (surface == Surface.ICE) 0.75f else if (surface == Surface.DEEP) 0.35f else 0.55f) * (if (type == Vehicle.BIKE) 0.8f else 1f)
+            driftYaw += (st * maxAngle * drift - driftYaw) * min(1f, 5f * dt)
+            if (drift > 0.5f) driftTime += dt
+            else if (driftTime > 0f) {
+                if (driftTime > 0.9f && isPlayer) ev?.onDrift(this, (driftTime * 110f).toInt() / 10 * 10, driftTime)
+                driftTime = 0f
+            }
+            if (drift > 0.3f) turboMeter = min(1f, turboMeter + 0.09f * drift * dt)
+            slideAmount = max(slideAmount, drift * 0.5f)
+            // steering (a drifting machine rotates a little tighter)
+            val sf = max(0.4f, min(1f, abs(vf) / 5f)) * (1f / (1f + abs(vf) / 25f)) * (1f + 0.22f * drift)
             heading += st * Tune.TURN_RATE * steerK * type.turn * sf * (if (vf < 0f) -1f else 1f) * dt
+            vf -= vf * 0.06f * drift * dt   // scrubbing sideways costs a little speed
             // slope acceleration
             val e = 0.8f
             var gx = (groundHeight(track, x + e, z) - groundHeight(track, x - e, z)) / (2f * e)
@@ -232,6 +252,8 @@ class Sled(val id: Int, val name: String, val isPlayer: Boolean, val bodyColor: 
         } else {
             airTime += dt
             slideAmount = 0f
+            // small hops keep the drift going; a real jump unwinds it
+            if (airTime > 0.35f) { drift = approach(drift, 0f, 2f * dt); driftYaw *= exp(-3f * dt); hardSteer = 0f }
             heading += st * 0.35f * dt
             vy -= Tune.G * dt
             val vh = sqrt(vx * vx + vz * vz)

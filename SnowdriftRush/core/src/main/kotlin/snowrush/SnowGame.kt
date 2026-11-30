@@ -113,6 +113,7 @@ class SnowGame : ApplicationListener, RaceEvents {
     var debugAutopilot = false
     var debugTimeScale = 1f
     var debugRoll = false
+    var debugSteer = Float.NaN
     private var bot: AiDriver? = null
     val currentScreen get() = screen
     val currentRace get() = race
@@ -573,7 +574,7 @@ class SnowGame : ApplicationListener, RaceEvents {
         }
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACK) && screen != Screen.MENU) { sound.back(); buildMainMenu() }
         if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) && screen == Screen.MENU) { startRace() }
-        font.drawRight(batch, "V1.4", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
+        font.drawRight(batch, "V1.5", sw - s * 4f, s * 3f, s, Color(1f, 1f, 1f, 0.5f))
         endUi()
     }
 
@@ -780,6 +781,7 @@ class SnowGame : ApplicationListener, RaceEvents {
                 b.update(dt, 1f)
                 r.input.steer = r.player.steer; r.input.throttle = r.player.throttle; r.input.brake = r.player.brake
                 r.input.turbo = r.player.turbo
+                if (!debugSteer.isNaN()) { r.input.steer = debugSteer; r.input.throttle = 1f; r.input.brake = 0f }
                 val pl = r.player
                 if (!pl.onGround && pl.airTime > 0.15f) { r.input.trick1 = pl.flipAcc < Tune.TWO_PI + 0.3f; r.input.trick2 = debugRoll && pl.airTime > 0.5f && pl.rollAcc < Tune.TWO_PI + 0.3f }
             }
@@ -1450,6 +1452,13 @@ class SnowGame : ApplicationListener, RaceEvents {
             mode == Mode.ELIMINATION -> popup("ТИ ВИБУВ - МІСЦЕ $place", RED, 2.4f, 2f)
             else -> popup("ФІНІШ!", GOLD, 2f, 3f)
         }
+    }
+
+    override fun onDrift(s: Sled, points: Int, seconds: Float) {
+        if (!s.isPlayer) return
+        s.trickScore += points
+        popup("ДРИФТ  %.1f С  +$points".format(seconds), CYAN, 1.6f, 1.5f)
+        if (seconds >= 3f) achieve(Achievement.DRIFT)
     }
 
     override fun onPickup(s: Sled, kind: Int) {

@@ -19,7 +19,7 @@ class ReplayRecorder(private val count: Int, private val hz: Int = 30, seconds: 
             acc -= step
             var o = head * count * F
             for (s in sleds) {
-                buf[o] = s.x; buf[o + 1] = s.y; buf[o + 2] = s.z; buf[o + 3] = s.heading; buf[o + 4] = s.pitch; buf[o + 5] = s.roll
+                buf[o] = s.x; buf[o + 1] = s.y; buf[o + 2] = s.z; buf[o + 3] = s.heading + s.driftYaw; buf[o + 4] = s.pitch; buf[o + 5] = s.roll
                 buf[o + 6] = s.spinVis; buf[o + 7] = s.steerVisual; buf[o + 8] = s.standVis; buf[o + 9] = s.compress
                 buf[o + 10] = s.powder; buf[o + 11] = if (s.turboActive) 1f else 0f
                 o += F
@@ -54,7 +54,7 @@ class Replay(val frames: Int, private val count: Int, private val hz: Int, priva
             val a = (i * count + n) * ReplayRecorder.F; val b = ((i + 1) * count + n) * ReplayRecorder.F
             fun lerp(j: Int) = data[a + j] + (data[b + j] - data[a + j]) * k
             fun alerp(j: Int) = data[a + j] + wrapPi(data[b + j] - data[a + j]) * k
-            s.x = lerp(0); s.y = lerp(1); s.z = lerp(2); s.heading = alerp(3); s.pitch = alerp(4); s.roll = alerp(5)
+            s.x = lerp(0); s.y = lerp(1); s.z = lerp(2); s.heading = alerp(3); s.driftYaw = 0f; s.pitch = alerp(4); s.roll = alerp(5)
             s.spinVis = alerp(6); s.steerVisual = lerp(7); s.standVis = lerp(8); s.compress = lerp(9); s.powder = lerp(10)
             s.turboActive = data[a + 11] > 0.5f
             s.onGround = s.standVis < 0.5f

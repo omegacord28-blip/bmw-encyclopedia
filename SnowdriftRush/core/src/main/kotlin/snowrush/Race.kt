@@ -200,6 +200,7 @@ class Race(
         override fun onTrick(s: Sled, points: Int, flips: Int, rolls: Int) { events?.onTrick(s, points, flips, rolls) }
         override fun onWall(s: Sled, speed: Float) { events?.onWall(s, speed) }
         override fun onTurboStart(s: Sled) { events?.onTurboStart(s) }
+        override fun onDrift(s: Sled, points: Int, seconds: Float) { events?.onDrift(s, points, seconds) }
     }
 
     init {
