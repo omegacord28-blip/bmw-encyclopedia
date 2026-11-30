@@ -261,6 +261,21 @@ func _process(_d: float) -> void:
 		print("STATS draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " objects=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
 	if _f % 10 == 0 and OS.get_environment("ISLAND_TRACE") != "":
 		print("TRACE f=", _f, " t=", Time.get_ticks_msec(), " fps=", Engine.get_frames_per_second(), " hp=", player.health, " nades=", m.get_children().filter(func(c): return c is Grenade).size(), " lights=", m.find_children("*", "OmniLight3D", true, false).size())
+	if OS.get_environment("ISLAND_POSE") != "" and _f >= 60:
+		var i := 0
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if (e as Node3D).global_position.distance_to(player.global_position) < 40.0:
+				if e.role == "officer":
+					e._gesture_t = 0.7
+				elif i % 2 == 0:
+					e._kneel_t = 5.0
+				i += 1
+	if OS.get_environment("ISLAND_RELOAD") != "" and _f == 85:
+		player.weapons.reload_left = 0.0
+		var am: Dictionary = player.weapons.ammo[player.weapons.current_id()]
+		am["mag"] = 3
+		player.weapons.start_reload()
+		player.weapons.reload_left = player.weapons.current_def()["reload"] * 0.62
 	if _f == 90 and path != "":
 		get_viewport().get_texture().get_image().save_png(path)
 		get_tree().quit()

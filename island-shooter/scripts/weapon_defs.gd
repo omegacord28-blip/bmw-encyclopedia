@@ -78,13 +78,14 @@ static func build_model(id: String) -> Node3D:
 		"pistol":
 			_vb(root, Vector3(0, 0, -0.1), Vector3(0.05, 0.055, 0.2), metal)
 			_vb(root, Vector3(0, -0.075, -0.02), Vector3(0.045, 0.11, 0.06), Color(0.1, 0.1, 0.11), Vector3(-0.2, 0, 0))
+			_vb(root, Vector3(0, -0.1, -0.01), Vector3(0.035, 0.1, 0.045), Color(0.25, 0.25, 0.27), Vector3(-0.2, 0, 0)).name = "Mag"
 			_vb(root, Vector3(0.0, -0.1, 0.0), Vector3(0.07, 0.07, 0.09), skin)
 			_vb(root, Vector3(0, 0.035, -0.1), Vector3(0.012, 0.015, 0.012), steel)
 			muzzle.position = Vector3(0, 0.0, -0.215)
 		"rifle":
 			_vb(root, Vector3(0, 0, -0.25), Vector3(0.06, 0.09, 0.55), metal)
 			_vb(root, Vector3(0, -0.01, 0.15), Vector3(0.05, 0.08, 0.22), wood)
-			_vb(root, Vector3(0, -0.11, -0.2), Vector3(0.04, 0.14, 0.07), Color(0.2, 0.2, 0.2), Vector3(0.25, 0, 0))
+			_vb(root, Vector3(0, -0.11, -0.2), Vector3(0.04, 0.14, 0.07), Color(0.2, 0.2, 0.2), Vector3(0.25, 0, 0)).name = "Mag"
 			_vb(root, Vector3(0, 0.015, -0.66), Vector3(0.025, 0.025, 0.3), steel)
 			_vb(root, Vector3(0, -0.005, -0.5), Vector3(0.07, 0.07, 0.25), wood)
 			_vb(root, Vector3(0, 0.065, -0.35), Vector3(0.015, 0.04, 0.02), metal)
@@ -93,7 +94,7 @@ static func build_model(id: String) -> Node3D:
 		"shotgun":
 			_vb(root, Vector3(0, 0.02, -0.4), Vector3(0.04, 0.04, 0.7), steel)
 			_vb(root, Vector3(0, -0.025, -0.32), Vector3(0.035, 0.035, 0.55), metal)
-			_vb(root, Vector3(0, -0.025, -0.35), Vector3(0.06, 0.06, 0.2), wood)
+			_vb(root, Vector3(0, -0.025, -0.35), Vector3(0.06, 0.06, 0.2), wood).name = "Pump"
 			_vb(root, Vector3(0, 0, -0.05), Vector3(0.06, 0.09, 0.28), metal)
 			_vb(root, Vector3(0, -0.02, 0.2), Vector3(0.05, 0.1, 0.3), wood)
 			_vb(root, Vector3(0.0, -0.08, -0.35), Vector3(0.07, 0.06, 0.1), skin)
@@ -120,6 +121,7 @@ static func build_model(id: String) -> Node3D:
 			_vb(root, Vector3(0, -0.02, 0.15), Vector3(0.05, 0.1, 0.3), olive)
 			_vc(root, Vector3(0, 0.085, -0.2), 0.03, 0.3, Color(0.08, 0.08, 0.09))
 			_vb(root, Vector3(0.05, 0.03, -0.05), Vector3(0.03, 0.02, 0.05), steel)
+			_vb(root, Vector3(0, -0.07, -0.18), Vector3(0.04, 0.07, 0.09), Color(0.15, 0.15, 0.16)).name = "Mag"
 			_vb(root, Vector3(0.0, -0.08, -0.4), Vector3(0.07, 0.06, 0.1), skin)
 			muzzle.position = Vector3(0, 0.01, -1.13)
 	root.add_child(muzzle)

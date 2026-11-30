@@ -408,8 +408,62 @@ func throw_grenade() -> void:
 	Sfx.play("throw")
 
 # ------------------------------------------------------------------ viewmodel
+var _sway := Vector2.ZERO
+var _last_yaw: float = 0.0
+var _last_pitch: float = 0.0
+var _land: float = 0.0
+var _was_floor: bool = true
+var _fall_speed: float = 0.0
+
+func _animate_parts(delta: float) -> void:
+	var id := current_id()
+	if not _models.has(id):
+		return
+	var model: Node3D = _models[id]
+	var mag := model.get_node_or_null("Mag") as Node3D
+	if mag:
+		if not mag.has_meta("base"):
+			mag.set_meta("base", mag.position)
+		var base: Vector3 = mag.get_meta("base")
+		var off := 0.0
+		if reload_left > 0.0:
+			var d := current_def()
+			var prog := 1.0 - reload_left / maxf(d["reload"], 0.01)
+			if prog < 0.5:
+				off = smoothstep(0.08, 0.38, prog)
+			else:
+				off = 1.0 - smoothstep(0.55, 0.85, prog)
+		mag.position = base + Vector3(0, -0.28, 0.04) * off
+		mag.visible = off < 0.95
+	var pump := model.get_node_or_null("Pump") as Node3D
+	if pump:
+		if not pump.has_meta("base"):
+			pump.set_meta("base", pump.position)
+		var pb: Vector3 = pump.get_meta("base")
+		var t := clampf((0.85 - cooldown) / 0.5, 0.0, 1.0) if cooldown > 0.0 else 1.0
+		pump.position = pb + Vector3(0, 0, 0.11) * sin(t * PI) * (1.0 if cooldown > 0.0 else 0.0)
+
 func _animate(delta: float) -> void:
 	_kick = maxf(0.0, _kick - delta * 11.0)
+	_animate_parts(delta)
+	# weapon inertia: lags behind camera turns
+	var dyaw := wrapf(player.rotation.y - _last_yaw, -PI, PI)
+	var dpitch := player.pitch - _last_pitch
+	_last_yaw = player.rotation.y
+	_last_pitch = player.pitch
+	var target_sway := Vector2(clampf(dyaw * 6.0, -0.6, 0.6), clampf(dpitch * 6.0, -0.6, 0.6)) * (0.3 if aiming else 1.0)
+	_sway = _sway.lerp(target_sway, 1.0 - exp(-10.0 * delta))
+	# landing dip
+	var on_floor := player.is_on_floor()
+	if not on_floor:
+		_fall_speed = minf(_fall_speed, player.velocity.y)
+	elif not _was_floor and _fall_speed < -4.0:
+		_land = clampf(-_fall_speed / 12.0, 0.3, 1.0)
+		_fall_speed = 0.0
+	if on_floor:
+		_fall_speed = 0.0
+	_was_floor = on_floor
+	_land = maxf(0.0, _land - delta * 4.0)
 	_ads_t = move_toward(_ads_t, 1.0 if aiming else 0.0, delta * 8.0)
 	var speed := Vector2(player.velocity.x, player.velocity.z).length()
 	_bob_t += delta * (6.0 + speed)
@@ -425,11 +479,13 @@ func _animate(delta: float) -> void:
 	if reload_left > 0.0:
 		var d := current_def()
 		var prog := 1.0 - reload_left / maxf(d["reload"], 0.01)
-		var s := sin(prog * PI)
-		pos.y -= 0.14 * s
-		pos.x -= 0.05 * s
-		rot.x += -0.5 * s
-		rot.z += 0.3 * s
+		var s := smoothstep(0.0, 0.15, prog) * (1.0 - smoothstep(0.85, 1.0, prog))
+		pos.y -= 0.03 * s
+		pos.x -= 0.07 * s
+		pos.z += 0.04 * s
+		rot.x += 0.18 * s
+		rot.z += 0.55 * s
+		rot.y += 0.25 * s
 	if Ctl.held["sprint"] and Ctl.move.y > 0.3 and not aiming:
 		rot.y += 0.35
 		pos.y -= 0.05
@@ -438,6 +494,10 @@ func _animate(delta: float) -> void:
 		rot.z += sw * 0.9
 		rot.y -= sw * 0.4
 		pos.x -= sw * 0.1
+	pos.x += _sway.x * 0.05
+	pos.y += _sway.y * 0.04 - _land * 0.07
+	rot.y += _sway.x * 0.25
+	rot.x += _sway.y * 0.2 + _land * 0.12
 	_view.position = pos
 	_view.rotation = rot
 

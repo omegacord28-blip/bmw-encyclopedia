@@ -315,6 +315,9 @@ func force_alert(pos: Vector3) -> void:
 	_tactic_t = 0.4
 	_crouch = false
 	_flanker = randf() < 0.4 and role == "soldier"
+	if role == "officer" and _gesture_t <= 0.0:
+		_gesture_t = 1.4
+		Sfx.play("shout", global_position, 2.0)
 
 func _enter_suspicious() -> void:
 	state = S.SUSPICIOUS
@@ -424,6 +427,12 @@ func _update_icon() -> void:
 func _physics_process(delta: float) -> void:
 	if dead or not active:
 		return
+	if _kneel_t > 0.0:
+		_halt(delta)
+		velocity.y -= 22.0 * delta
+		move_and_slide()
+		_kneel_t -= 0.0
+		return
 	_frame += 1
 	_perc_t -= delta
 	if _perc_t <= 0.0:
@@ -441,10 +450,20 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_check_stuck(delta)
 
+var _flinch: float = 0.0
+var _flinch_dir: float = 1.0
+var _kneel_t: float = 0.0
+var _kneel_k: float = 0.0
+var _gesture_t: float = 0.0
+
 func _process(delta: float) -> void:
 	if dead or not active or _body == null:
 		return
 	_speed_now = Vector2(velocity.x, velocity.z).length()
+	_flinch = maxf(0.0, _flinch - delta * 5.0)
+	_kneel_t = maxf(0.0, _kneel_t - delta)
+	_gesture_t = maxf(0.0, _gesture_t - delta)
+	_kneel_k = move_toward(_kneel_k, 1.0 if _kneel_t > 0.0 else 0.0, delta * 6.0)
 	_anim += delta * (3.0 + _speed_now * 1.6)
 	var sw := sin(_anim) * clampf(_speed_now / 3.0, 0.0, 1.0) * 0.7
 	if _legs.size() == 2:
@@ -464,6 +483,21 @@ func _process(delta: float) -> void:
 		_gun.rotation.x = lerpf(0.9, 0.0, _aim_blend)
 	var s := 0.72 if _crouch else 1.0
 	_body.scale.y = lerpf(_body.scale.y, s, 1.0 - exp(-10.0 * delta))
+	# whole-body pose: running lean, step bob, hit flinch, stagger to one knee
+	var run := clampf((_speed_now - 2.5) / 3.0, 0.0, 1.0)
+	var amt2 := clampf(_speed_now / 3.0, 0.0, 1.0)
+	_body.position.y = absf(sin(_anim)) * 0.04 * amt2 - _kneel_k * 0.38
+	_body.rotation.x = -0.14 * run + _flinch * 0.3 + _kneel_k * 0.08
+	_body.rotation.z = _flinch * 0.18 * _flinch_dir
+	if _kneel_k > 0.0 and _legs.size() == 2 and _knees.size() == 2:
+		_legs[0].rotation.x = lerpf(_legs[0].rotation.x, -1.0, _kneel_k)
+		_knees[0].rotation.x = lerpf(_knees[0].rotation.x, 1.4, _kneel_k)
+		_legs[1].rotation.x = lerpf(_legs[1].rotation.x, 0.25, _kneel_k)
+		_knees[1].rotation.x = lerpf(_knees[1].rotation.x, 1.7, _kneel_k)
+	if _gesture_t > 0.0 and _arms.size() == 2:
+		var g := clampf(minf(_gesture_t, 1.4 - _gesture_t) * 5.0, 0.0, 1.0)
+		_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -2.6, g)
+		_arms[0].rotation.z = lerpf(0.0, -0.3, g)
 	# sniper laser
 	if _laser:
 		_laser.visible = role == "sniper" and state == S.COMBAT and can_see and _aim_t > 0.0
@@ -796,6 +830,10 @@ func take_hit(dmg: float, hit_pos: Vector3, _dir: Vector3, headshot: bool, sourc
 		_die(headshot, source)
 		return 2
 	Fx.damage_number(hit_pos + Vector3(0, 0.3, 0), str(int(dmg)), Color(1, 0.35, 0.25) if headshot else Color(1, 1, 1))
+	_flinch = 1.0
+	_flinch_dir = 1.0 if randf() < 0.5 else -1.0
+	if role != "heavy" and (dmg >= 30.0 or (health < max_health * 0.35 and randf() < 0.4)) and _kneel_t <= 0.0:
+		_kneel_t = 0.8
 	if state != S.COMBAT:
 		var p := _player()
 		force_alert(p.global_position if p else global_position + Vector3(1, 0, 1))
