@@ -25,7 +25,12 @@ LEISURE = {"park", "garden", "playground", "pitch", "nature_reserve", "golf_cour
 NATURAL = {"water", "wood", "scrub", "grassland", "sand", "wetland", "tree_row"}
 WATERWAY = {"riverbank", "stream", "river", "canal"}
 RAILWAY = {"rail", "light_rail", "tram", "subway", "narrow_gauge"}
-NODE_HIGHWAY = {"traffic_signals", "stop", "crossing"}
+NODE_HIGHWAY = {"traffic_signals", "stop", "crossing", "street_lamp", "give_way", "bus_stop"}
+# stage 23: the small things of a street (fences, walls, hedges, rails; lamps, signs, furniture, bumps ...)
+BARRIER_WAY = {"fence", "wall", "hedge", "retaining_wall", "guard_rail", "city_wall", "jersey_barrier", "handrail"}
+BARRIER_NODE = {"bollard", "gate", "lift_gate", "cycle_barrier", "block", "kerb"}
+AMENITY_NODE = {"bench", "post_box", "letter_box", "waste_basket", "waste_disposal", "bicycle_parking"}
+CALMING = {"bump", "hump", "table", "cushion"}
 
 
 def way_wanted(t):
@@ -33,12 +38,16 @@ def way_wanted(t):
         return True
     return (t.get("leisure") in LEISURE or t.get("natural") in NATURAL
             or t.get("waterway") in WATERWAY or t.get("amenity") in POI_AMENITY
-            or "shop" in t or t.get("railway") in RAILWAY)
+            or "shop" in t or t.get("railway") in RAILWAY or t.get("barrier") in BARRIER_WAY)
 
 
 def node_wanted(t):
     return (t.get("highway") in NODE_HIGHWAY or t.get("natural") == "tree"
-            or t.get("amenity") in POI_AMENITY or "shop" in t)
+            or t.get("amenity") in POI_AMENITY or "shop" in t
+            or t.get("barrier") in BARRIER_NODE or t.get("amenity") in AMENITY_NODE
+            or t.get("emergency") == "fire_hydrant" or t.get("traffic_sign") is not None
+            or t.get("traffic_calming") in CALMING or t.get("man_made") == "flagpole"
+            or t.get("leisure") == "picnic_table")
 
 
 def assemble_rings(segments):

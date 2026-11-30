@@ -96,6 +96,7 @@ func _ready() -> void:
 	await get_tree().process_frame      # let the loading notice reach the screen first
 	await get_tree().process_frame
 
+	MapPacks.mount_all()                # detailed map packs (test areas) replace chunks of the base map
 	_meta = WorldData.load_meta()
 	Terrain.setup()                     # real ground elevation (the ground is flat if the data is missing)
 	if _meta.is_empty():

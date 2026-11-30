@@ -1,0 +1,80 @@
+{
+ "version": 1,
+ "area": "ta1",
+ "name": "TA-1 Woodhaven Road / Thornton Road, Somerton (ZIP 19116)",
+ "chunks": [
+  [
+   8,
+   13
+  ],
+  [
+   9,
+   13
+  ],
+  [
+   8,
+   14
+  ],
+  [
+   9,
+   14
+  ]
+ ],
+ "rect_m": {
+  "x0": 2000.0,
+  "z0": 3250.0,
+  "x1": 2500.0,
+  "z1": 3750.0,
+  "x_east": true,
+  "z_south": true
+ },
+ "bbox_latlon_s_w_n_e": [
+  40.0978132,
+  -74.9885013,
+  40.1023048,
+  -74.9826267
+ ],
+ "sources_used": [
+  "osm",
+  "usgs_3dep_dem"
+ ],
+ "sources_missing": [
+  "usgs_3dep_lpc",
+  "phl_footprints",
+  "phl_3d",
+  "phl_imagery",
+  "phl_landcover",
+  "naip"
+ ],
+ "provenance": {
+  "buildings": 262,
+  "height_mapped_pct": 82.1,
+  "height_from_lidar_pct": 0.0,
+  "height_from_city_footprints_pct": 0.0,
+  "height_from_levels_pct": 1.9,
+  "height_guessed_pct": 16.0,
+  "roof_inferred_pct": 33.6,
+  "houses_dressed_by_rule_pct": 68.3,
+  "trees": 658,
+  "trees_mapped_pct": 0.0,
+  "trees_from_lidar_pct": 0.0,
+  "trees_in_mapped_woods_pct": 81.5,
+  "trees_decoration_pct": 18.5,
+  "road_pieces": 59,
+  "road_width_class_default_pct": 79.7,
+  "road_width_from_lanes_pct": 20.3,
+  "mapped_barriers": 0,
+  "mapped_objects": 4
+ },
+ "attribution": "Map data (c) OpenStreetMap contributors (ODbL); elevation: USGS 3D Elevation Program",
+ "licences": {
+  "osm": {
+   "licence": "ODbL 1.0 (c) OpenStreetMap contributors",
+   "commercial": "yes"
+  },
+  "usgs_3dep_dem": {
+   "licence": "US federal government work, public domain (USGS asks for credit)",
+   "commercial": "yes"
+  }
+ }
+}

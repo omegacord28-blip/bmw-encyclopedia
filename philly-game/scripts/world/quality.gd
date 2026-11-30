@@ -76,6 +76,7 @@ func apply(lv: int) -> void:
 			else BaseMaterial3D.SHADING_MODE_PER_VERTEX
 	ChunkBuilder.shadows = p["shadows"]
 	ChunkBuilder.tree_range = p["trees"]
+	ChunkBuilder.occluders = level >= 1                 # the occlusion test costs a little CPU: not on the low preset
 	if sun != null:
 		sun.shadow_enabled = p["shadows"]
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL

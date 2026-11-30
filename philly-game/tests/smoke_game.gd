@@ -308,9 +308,9 @@ func _real_world_checks(main: Node) -> void:
 	for entry: Variant in WorldData.load_services().slice(0, 0):
 		pass
 	var best := 0.0
-	var dirp := DirAccess.get_files_at("res://data/world/chunks")
-	for f in dirp:
-		var d: Dictionary = WorldData.read_json("res://data/world/chunks/" + f) as Dictionary
+	# (the chunk list comes from meta.osmc: once a map pack is mounted a development run cannot list res:// folders)
+	for entry: Array in WorldData.load_meta().get("chunks", []):
+		var d: Dictionary = WorldData.load_chunk(int(entry[0]), int(entry[1]))
 		for a: Dictionary in d.get("a", []):
 			if a["k"] == "water" and (a["p"] as Array).size() > 12:
 				var poly := PackedVector2Array()

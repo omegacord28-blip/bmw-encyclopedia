@@ -20,7 +20,8 @@ static func load_meta() -> Dictionary:
 
 
 static func load_chunk(cx: int, cz: int) -> Dictionary:
-	var c: Variant = read_json(ROOT + "chunks/c_%d_%d.osmc" % [cx, cz])
+	var pack := MapPacks.chunk_path(cx, cz)             # a map pack (stage 23) replaces the base chunk
+	var c: Variant = read_json(pack if not pack.is_empty() else ROOT + "chunks/c_%d_%d.osmc" % [cx, cz])
 	return c if c is Dictionary else {}
 
 

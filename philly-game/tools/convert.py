@@ -71,6 +71,11 @@ TREE_AREAS = {
     "grass": (45.0, 0.3, (0.8, 1.25), 0.1),
 }
 STREAM_W = {"stream": 2.5, "river": 18.0, "canal": 8.0}
+# stage 23: barrier ways -> (kind code, default height m). The game draws them as real fences, walls, hedges, rails.
+BARRIERS = {"fence": (1, 1.8), "wall": (2, 1.8), "city_wall": (2, 3.0), "hedge": (3, 1.4), "retaining_wall": (4, 1.5),
+            "guard_rail": (5, 0.8), "jersey_barrier": (6, 0.8), "handrail": (7, 1.0)}
+CALMING_KINDS = {"bump", "hump", "table", "cushion"}
+MAX_BARRIER_LEN = 600.0
 # default total lanes (both directions) by class
 DEFAULT_LANES = {
     "motorway": 4, "motorway_link": 1, "trunk": 4, "trunk_link": 1, "primary": 4,
@@ -193,10 +198,13 @@ def building_params(tags):
     levels = parse_num(tags.get("building:levels"))
     if h_tag is not None:
         h = h_tag
+        hs = 0                      # a mapped height
     elif levels:
         h = levels * LEVEL_H
+        hs = 1                      # derived from the number of storeys (3.2 m each)
     else:
         h = DEFAULT_H
+        hs = 2                      # a guess: nothing is known about this building's height
 
     roof = ROOF_MAP.get(str(tags.get("roof:shape", "flat")).lower())
     rh = 0.0
@@ -214,6 +222,10 @@ def building_params(tags):
     min_h = min(max(min_h, 0.0), h - 1.0)
 
     out = {"h": round(h, 2)}
+    if hs:
+        out["hs"] = hs
+    if "roof:shape" not in tags:
+        out["rs"] = 1               # roof shape not mapped: the game picks one by the building's kind
     if min_h > 0:
         out["m"] = round(min_h, 2)
     if roof and rh > 0:
@@ -230,6 +242,42 @@ def building_params(tags):
         out.pop("r", None)
         out.pop("rh", None)
     return out
+
+
+def object_kind(tags):
+    """The kind of a small street object that stands on one node, or None."""
+    hw = tags.get("highway")
+    if hw == "street_lamp":
+        return "lamp"
+    if hw == "give_way":
+        return "yield"
+    if hw == "bus_stop":
+        return "busstop"
+    bar = tags.get("barrier")
+    if bar == "bollard":
+        return "bollard"
+    if bar in ("gate", "lift_gate", "cycle_barrier", "block"):
+        return "gate"
+    am = tags.get("amenity")
+    if am == "bench":
+        return "bench"
+    if am in ("post_box", "letter_box"):
+        return "postbox"
+    if am in ("waste_basket", "waste_disposal"):
+        return "bin"
+    if am == "bicycle_parking":
+        return "bike"
+    if tags.get("emergency") == "fire_hydrant":
+        return "hydrant"
+    if tags.get("traffic_calming") in CALMING_KINDS:
+        return "bump"
+    if tags.get("man_made") == "flagpole":
+        return "flag"
+    if tags.get("leisure") == "picnic_table":
+        return "picnic"
+    if tags.get("traffic_sign") and hw != "stop":
+        return "sign"
+    return None
 
 
 def wall_kind(tags, height, area):
@@ -260,7 +308,9 @@ def road_params(tags):
         if o != 0 and lanes > 1 and hw not in ("residential", "unclassified"):
             lanes = max(1, lanes // 2)
     width = parse_length(tags.get("width"))
+    ws = 0                                   # width source: 0 mapped width, 1 from the mapped lane count, 2 a class default
     if width is None:
+        ws = 1 if parse_num(tags.get("lanes")) else 2
         width = lanes * LANE_W
         if hw == "service":
             width = 4.0
@@ -269,6 +319,8 @@ def road_params(tags):
     sd = sidewalk_sides(tags, hw)
     out = {"hw": hw, "w": round(width, 2), "l": lanes, "o": o, "sw": 1 if sd == 3 else 0, "sd": sd,
            "br": 1 if tags.get("bridge") not in (None, "no") else 0}
+    if ws:
+        out["ws"] = ws
     srf = surface_class(tags)
     if srf:
         out["s"] = srf
@@ -453,12 +505,115 @@ def road_corridors(chunks, stats):
     return roads
 
 
+UNDER_CLEAR = 4.6         # m: less ground-to-deck clearance than this under a bridge means the DEM is filled in
+UNDER_ANCHOR = 18.0       # m: how far outside the filled stretch the underpass road's own level is looked for
+UNDER_SAMPLE = 2.0
+
+
+def _sample_line(pts, step):
+    """(x, z, arc) samples every `step` metres along a polyline (the end is included)."""
+    out = []
+    arc = 0.0
+    for k in range(len(pts) - 1):
+        a, b = pts[k], pts[k + 1]
+        seg = dist(a, b)
+        n = max(1, int(math.ceil(seg / step)))
+        for m in range(0 if k == 0 else 1, n + 1):
+            t = m / n
+            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, arc + seg * t))
+        arc += seg
+    return out
+
+
+def underpass_cuts(chunks, lat, stats):
+    """A bridge over a road: the 1 m DEM is a bare-earth model, so under a deck it is interpolated from one
+    abutment to the other and the road below runs up an embankment to the deck's height (the cars could not
+    drive under the bridge).  For every ground road (and path) that passes under a bridge deck where the
+    ground comes closer than UNDER_CLEAR to the deck, the ground in a corridor along that road is cut down to
+    the road's own level: a straight line between the lowest ground found UNDER_ANCHOR metres outside the
+    filled stretch on either side (the real approach).  Returns the cut corridors; run before carve_roads."""
+    bridges, ground, seen = [], [], set()
+    for data in chunks.values():
+        for r in data["r"]:
+            key = (r.get("i"), tuple(r["p"][0]), len(r["p"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            if int(r.get("st", 0)) == 1 and r.get("z"):
+                bridges.append(r)
+            elif int(r.get("st", 0)) == 0 and int(r.get("br", 0)) == 0 and len(r["p"]) >= 2:
+                ground.append(r)
+    cuts = []
+    for b in bridges:
+        bp = [tuple(p) for p in b["p"]]
+        half = float(b.get("w", 7.0)) * 0.5 + 1.5
+        bx0 = min(p[0] for p in bp) - half - 2.0
+        bx1 = max(p[0] for p in bp) + half + 2.0
+        bz0 = min(p[1] for p in bp) - half - 2.0
+        bz1 = max(p[1] for p in bp) + half + 2.0
+        barcs = wi.arcs_of(bp)
+        for g in ground:
+            gp = [tuple(p) for p in g["p"]]
+            if max(p[0] for p in gp) < bx0 or min(p[0] for p in gp) > bx1 or max(p[1] for p in gp) < bz0 or min(p[1] for p in gp) > bz1:
+                continue
+            S = _sample_line(gp, UNDER_SAMPLE)
+            filled = []
+            for i, (x, z, _a) in enumerate(S):
+                best, deck = 1e9, 0.0
+                for k in range(len(bp) - 1):
+                    ax, az = bp[k]
+                    cx, cz = bp[k + 1]
+                    dx, dz = cx - ax, cz - az
+                    ll = dx * dx + dz * dz
+                    t = 0.0 if ll < 1e-9 else min(max(((x - ax) * dx + (z - az) * dz) / ll, 0.0), 1.0)
+                    d = math.hypot(x - (ax + dx * t), z - (az + dz * t))
+                    if d < best:
+                        best, deck = d, b["z"][k] + (b["z"][k + 1] - b["z"][k]) * t
+                if best <= half and lat.height_at(x, z) > deck - UNDER_CLEAR:
+                    filled.append((i, deck))
+            if not filled:
+                continue
+            i0, i1 = filled[0][0], filled[-1][0]
+            if i0 < 2 or i1 > len(S) - 3:          # the road ends at the bridge (it is the approach), not under it
+                continue
+            n_out = int(UNDER_ANCHOR / UNDER_SAMPLE)
+
+            def anchor(rng):
+                hs = [lat.height_at(S[j][0], S[j][1]) for j in rng if 0 <= j < len(S)]
+                return min(hs) if hs else None
+            h0 = anchor(range(i0 - n_out, i0))
+            h1 = anchor(range(i1 + 1, i1 + 1 + n_out + 1))
+            if h0 is None:
+                h0 = h1
+            if h1 is None:
+                h1 = h0
+            if h0 is None:
+                continue
+            lo, hi = max(i0 - 2, 0), min(i1 + 2, len(S) - 1)
+            deck_min = min(d for _i, d in filled)
+            floor0, floor1 = h0, h1
+            if max(floor0, floor1) > deck_min - 3.2:          # no room for a car even after the cut: leave it
+                stats["underpass_no_room"] = stats.get("underpass_no_room", 0) + 1
+                continue
+            a0, a1 = S[lo][2], S[hi][2]
+            pts = [(S[j][0], S[j][1]) for j in range(lo, hi + 1)]
+            zs = [floor0 + (floor1 - floor0) * (S[j][2] - a0) / max(a1 - a0, 0.1) for j in range(lo, hi + 1)]
+            paved = bool(g.get("sp") or g.get("sn"))
+            reach = float(g.get("w", 6.0)) * 0.5 + (SIDEWALK_REACH if paved else 1.0) + 1.5
+            cuts.append((pts, zs, reach))
+            stats["underpasses"] = stats.get("underpasses", 0) + 1
+    for pts, zs, reach in cuts:
+        lat.carve_corridor(pts, zs, reach)
+    return cuts
+
+
 def bake_terrain(raw_dir, out_dir, chunks, stats):
     """Writes the terrain tiles the game loads: the raw DEM with lake / river beds and tunnel corridors
     cut in, so Terrain.height() in the game is the truth everywhere (roads next to a tunnel portal,
     traffic, physics...). Features are taken from the converted chunks (each is listed in every chunk
     it touches; ids de-duplicate)."""
     lat = tfield.Lattice(raw_dir)
+    underpass_cuts(chunks, lat, stats)
     stats["terrain_road_points_levelled"] = lat.carve_roads(road_corridors(chunks, stats))
     done = set()
     for data in chunks.values():
@@ -607,7 +762,8 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
     proj = Projection(lat0, lon0)
 
     chunks = collections.defaultdict(lambda: {
-        "b": [], "r": [], "a": [], "rl": [], "sg": [], "st": [], "cr": [], "poi": [], "wl": [], "tr": [], "tn": []})
+        "b": [], "r": [], "a": [], "rl": [], "sg": [], "st": [], "cr": [], "poi": [], "wl": [], "tr": [], "tn": [],
+        "fe": [], "ob": []})
     streets = []
     stats = collections.Counter()
 
@@ -808,6 +964,21 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
                     stats["areas_" + kind] += 1
                     if tkey:
                         tree_areas.append((w_["id"], ring, tkey, tg))
+        # fences, walls, hedges, guard rails (stage 23)
+        bar = tg.get("barrier")
+        if bar in BARRIERS and len(pts) >= 2 and tg.get("building") in (None, "no"):
+            kind_code, h_default = BARRIERS[bar]
+            h_tag = parse_length(tg.get("height"))
+            line = pts + ([pts[0]] if closed and len(pts) > 2 else [])
+            if sum(dist(line[i], line[i + 1]) for i in range(len(line) - 1)) <= MAX_BARRIER_LEN:
+                for key, idx in split_polyline(line):
+                    rec = {"k": kind_code, "h": round(min(max(h_tag or h_default, 0.3), 8.0), 2),
+                           "p": [list(line[i]) for i in idx]}
+                    if h_tag is None:
+                        rec["hs"] = 2           # height not mapped: the usual one for this kind
+                    chunks[key]["fe"].append(rec)
+                    stats["barrier_pieces"] += 1
+                    stats["barrier_" + bar] += 1
         # POIs (also on buildings)
         am, shop = tg.get("amenity"), tg.get("shop")
         if (am in POI_AMENITY or shop) and closed:
@@ -841,6 +1012,19 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
         elif tg.get("natural") == "tree":
             conifer = str(tg.get("leaf_type", "")).lower() == "needleleaved"
             data_trees.append((x, z, wi.make_rng(nd["id"]).uniform(0.85, 1.2), 1 if conifer else 0))
+        kind = object_kind(tg)
+        if kind:
+            rec = {"k": kind, "x": x, "z": z}
+            dx, dz, w = tangent(nd["id"])
+            if w:
+                rec.update({"dx": dx, "dz": dz, "w": w})
+            if kind == "sign":
+                rec["v"] = str(tg.get("traffic_sign", ""))[:24]
+            elif kind == "bump":
+                rec["v"] = tg.get("traffic_calming")
+            chunks[chunk_of(x, z)]["ob"].append(rec)
+            stats["objects"] += 1
+            stats["object_" + kind] += 1
         am, shop = tg.get("amenity"), tg.get("shop")
         if am in POI_AMENITY or shop:
             chunks[chunk_of(x, z)]["poi"].append(
@@ -869,7 +1053,7 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
     # --- pass 4: trees
     trees = collections.defaultdict(list)
     for x, z, sc, t in data_trees:
-        trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, sc, t, roads))
+        trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, sc, t, roads) + [0])
         stats["trees_mapped"] += 1
     for wid, ring, tkey, tg in tree_areas:
         spacing, keep, scale, conifer = TREE_AREAS[tkey]
@@ -879,7 +1063,7 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
         elif leaf == "mixed":
             conifer = 0.5
         for t in wi.scatter_polygon(ring, spacing, keep, wi.make_rng(wid), roads, buildings, scale, conifer):
-            trees[chunk_of(t[0], t[1])].append(t)
+            trees[chunk_of(t[0], t[1])].append(list(t) + [1])
             stats["trees_in_" + tkey] += 1
     street_reach = [(r["pts"], r["prm"]["w"] * 0.5 + ((2.0 * CURB_W + SIDEWALK_W) if r["prm"]["sd"] else 0.5))
                     for r in road_ways if r["prm"]["hw"] in DRIVABLE and r["prm"]["hw"] != "service"
@@ -893,11 +1077,11 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
                 d = math.sqrt(area) * 0.5 + rng.uniform(4.0, 7.5)
                 x, z = c[0] + math.cos(ang) * d, c[1] + math.sin(ang) * d
                 if not buildings.contains(x, z, 1.5) and roads.clearance(x, z) > 3.0:
-                    trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, rng.uniform(0.7, 1.15), 0, roads))
+                    trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, rng.uniform(0.7, 1.15), 0, roads) + [2])
                     stats["trees_yards"] += 1
         for x, z, sc in street_tree_spots:
             if not buildings.contains(x, z, 1.0) and roads.clearance(x, z) > 0.8:
-                trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, sc, 0, roads))
+                trees[chunk_of(x, z)].append(wi.tree_tuple(x, z, sc, 0, roads) + [2])
                 stats["trees_street"] += 1
     import random
     for key, lst in trees.items():
@@ -908,6 +1092,7 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
         chunks[key]["tr"] = lst
         stats["trees"] += len(lst)
 
+    provenance(chunks, stats)
     sig_group = {signals[i]["id"]: group_of[i] for i in range(len(signals))}
     graph = build_graph(road_ways, node_use, sig_group, stop_ids)
     stats["graph_nodes"] = len(graph["nodes"])
@@ -928,6 +1113,41 @@ def convert(raw, bbox_arg=None, decor_trees=True, terrain=None):
     x1, z1 = proj(bbox[0], bbox[3])     # south-east corner
     meta["bounds"] = [chunk_of(x0, z0)[0], chunk_of(x0, z0)[1], chunk_of(x1, z1)[0], chunk_of(x1, z1)[1]]
     return meta, chunks, streets, graph
+
+
+def provenance(chunks, stats):
+    """Per chunk (`pv`) and map-wide (stats `prov_*`): how much of what the game shows comes from a mapped value
+    and how much is a rule-based reconstruction.  Keys:
+        b      buildings;  b_h1 height from storeys, b_h2 height guessed, b_roof_inferred roof not mapped,
+               b_dressed houses whose door / garage / porch / lawn are rule-based
+        r      road pieces;  r_w1 width from lanes, r_w2 width a class default
+        tr_s0  trees mapped in OSM, tr_s1 scattered in a mapped wood/park/lawn, tr_s2 decoration (yards, street)
+        fe, ob mapped barriers / street objects (all real)
+    """
+    for data in chunks.values():
+        pv = collections.Counter()
+        for b in data["b"]:
+            pv["b"] += 1
+            if b.get("hs"):
+                pv["b_h%d" % b["hs"]] += 1
+            pv["b_roof_inferred"] += b.get("rs", 0)
+            pv["b_dressed"] += 1 if "t" in b else 0
+        for r in data["r"]:
+            pv["r"] += 1
+            if r.get("ws"):
+                pv["r_w%d" % r["ws"]] += 1
+        for t in data["tr"]:
+            pv["tr_s%d" % (t[5] if len(t) > 5 else 2)] += 1
+        pv["fe"] += len(data["fe"])
+        pv["ob"] += len(data["ob"])
+        data["pv"] = {k: v for k, v in pv.items() if v}
+    total = collections.Counter()
+    for data in chunks.values():
+        total.update(data["pv"])
+    for k in [k for k in stats if str(k).startswith("prov_")]:
+        del stats[k]                                    # idempotent: convert() and apply_twin() both call this
+    for k, v in total.items():
+        stats["prov_" + k] = v
 
 
 def write_world(out_dir, meta, chunks, streets, graph):
@@ -967,6 +1187,9 @@ def main():
                     help="raw terrain tiles from dem_build.py; the tiles the game loads are written to "
                     "<out>/terrain with lake beds and tunnel cuts baked in (without raw tiles the ground, "
                     "bridges, tunnels and lakes stay flat)")
+    ap.add_argument("--twin", help="folder with buildings.json / trees.json from tools/twin.py build (LiDAR, City footprints); "
+                    "their values replace the rule-based ones and are marked hs 3 / 4, tree source 3")
+    ap.add_argument("--twin-rect", default="2000,3250,2500,3750", help="x0,z0,x1,z1 (local metres) of the area the twin trees replace")
     ap.add_argument("--no-decor-trees", action="store_true",
                     help="only trees that OSM maps or that stand in mapped woods/parks/grass")
     args = ap.parse_args()
@@ -980,6 +1203,10 @@ def main():
     terrain = tfield.TerrainField.load(args.terrain)
     print("terrain: %s" % (args.terrain if terrain else "none (flat ground)"), file=sys.stderr)
     meta, chunks, streets, graph = convert(raw, bbox, not args.no_decor_trees, terrain)
+    if args.twin:
+        from twin import derive
+        derive.apply_twin(chunks, args.twin, [float(v) for v in args.twin_rect.split(",")], meta["stats"])
+        provenance(chunks, meta["stats"])            # counted again with the twin values in
     write_world(args.out, meta, chunks, streets, graph)
     if terrain is not None:
         bake_terrain(args.terrain, os.path.join(args.out, "terrain"), chunks, meta["stats"])

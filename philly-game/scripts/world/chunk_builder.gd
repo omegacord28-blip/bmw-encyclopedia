@@ -128,6 +128,15 @@ const POI_COLOR := {
 # set by the quality settings
 static var tree_range := 260.0
 static var shadows := false
+static var occluders := true             # occlusion culling by big boxy buildings (Quality: medium and high)
+
+# Occluders (stage 23): a big, nearly rectangular building hides what is behind it from the renderer. The box is the
+# footprint's rectangle shrunk by OCC_INSET and cut short of the roof, so it is always inside the real walls.
+const OCC_MIN_AREA := 140.0
+const OCC_MIN_H := 5.0
+const OCC_MAX := 160
+const OCC_INSET := 0.6
+const OCC_FILL := 0.9                    # the footprint must fill this much of its bounding rectangle
 
 
 ## Triangle soup with normals, colours and UVs.
@@ -184,6 +193,8 @@ var water_polys: Array[PackedVector2Array] = []
 var parked_data := PackedFloat32Array()
 var parked_boxes := PackedFloat32Array()       # per parked car: centre xyz, yaw, half extents xyz (collision, one shape each)
 var parked_count := 0
+var occ_verts := PackedVector3Array()
+var occ_idx := PackedInt32Array()
 var tree_data: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 var tree_count: Array[int] = [0, 0, 0, 0]
 var grid := PackedFloat32Array()         # this chunk's ground lattice (65 x 65), water / tunnels carved in
@@ -228,6 +239,8 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 		b._add_building(bd, b.lo, false, true)
 	for s: Dictionary in data.get("st", []):
 		b._add_stop_sign(s)
+	StreetObjects.add_all(b, data)
+	b._add_occluders(data)
 	for p: Dictionary in data.get("poi", []):
 		b._add_poi(p)
 	for t: Array in data.get("tr", []):
@@ -252,6 +265,7 @@ static func prepare(data: Dictionary, center: Vector3, chunk_size: float) -> Dic
 		"trees": [[b.tree_count[0], b.tree_data[0]], [b.tree_count[1], b.tree_data[1]], [b.tree_count[2], b.tree_data[2]], [b.tree_count[3], b.tree_data[3]]],
 		"parked": [b.parked_count, b.parked_data, b.parked_boxes],
 		"water": b.water_polys,
+		"occluder": [b.occ_verts, b.occ_idx],
 		"roads": data.get("r", []),
 		"size": chunk_size,
 	}
@@ -294,6 +308,15 @@ static func assemble(prep: Dictionary, center: Vector3) -> Node3D:
 		var mp := _mesh("Props", prep["props"], false)
 		mp.visibility_range_end = PROPS_RANGE
 		root.add_child(mp)
+	var occ: Array = prep.get("occluder", [])
+	if occ.size() == 2 and not (occ[1] as PackedInt32Array).is_empty():
+		var ao := ArrayOccluder3D.new()
+		ao.set_arrays(occ[0], occ[1])
+		var oi := OccluderInstance3D.new()
+		oi.name = "Occluder"
+		oi.occluder = ao
+		oi.visible = occluders
+		root.add_child(oi)
 	if int(prep["parked"][0]) > 0:
 		root.add_child(_parked_instances(int(prep["parked"][0]), prep["parked"][1]))
 		root.add_child(_parked_body(prep["parked"][2]))
@@ -303,6 +326,58 @@ static func assemble(prep: Dictionary, center: Vector3) -> Node3D:
 			root.add_child(_tree_instances(kind, int(entry[0]), entry[1]))
 		kind += 1
 	return root
+
+
+## Boxes for the occluder of this chunk (chunk-local coordinates, like every other vertex).
+func _add_occluders(data: Dictionary) -> void:
+	var count := 0
+	for bd: Dictionary in data.get("b", []):
+		if count >= OCC_MAX:
+			break
+		if bd.has("m"):                                  # parts that start above the ground
+			continue
+		var h := float(bd.get("h", 7.0))
+		if h < OCC_MIN_H:
+			continue
+		var poly := _poly(bd["p"])
+		if poly.size() < 3:
+			continue
+		var area := absf(_signed_area(poly))
+		if area < OCC_MIN_AREA:
+			continue
+		var rect := _min_rect(poly)
+		if area < OCC_FILL * float(rect["area"]):         # L / U shaped: the box would be bigger than the building
+			continue
+		var la := float(rect["la"]) - OCC_INSET
+		var lb := float(rect["lb"]) - OCC_INSET
+		if la < 2.0 or lb < 2.0:
+			continue
+		var c: Vector2 = rect["c"]
+		var a: Vector2 = rect["a"]
+		var e := Vector2(-a.y, a.x)
+		var y0 := INF
+		var gsum := 0.0
+		for p in poly:
+			var g := _ty(p)
+			y0 = minf(y0, g)
+			gsum += g
+		var top := gsum / float(poly.size()) + h - 0.4
+		y0 += 0.6
+		if top - y0 < 2.0:
+			continue
+		var base := occ_verts.size()
+		for sy in [0, 1]:
+			for sa in [-1.0, 1.0]:
+				for sb in [-1.0, 1.0]:
+					var q: Vector2 = c + a * (la * sa) + e * (lb * sb)
+					occ_verts.append(Vector3(q.x, y0 if sy == 0 else top, q.y))
+		# vertex index = sy * 4 + sa_i * 2 + sb_i (each 0 / 1); both windings so the box occludes from outside either way
+		for f: Array in [[4, 5, 7, 6], [0, 2, 3, 1], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]:
+			for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+				occ_idx.append(base + int(f[tri[0]]))
+				occ_idx.append(base + int(f[tri[1]]))
+				occ_idx.append(base + int(f[tri[2]]))
+		count += 1
 
 
 static func _mesh(node_name: String, surfaces: Array, cast_shadows: bool) -> MeshInstance3D:
@@ -1064,6 +1139,11 @@ func _add_road(r: Dictionary) -> void:
 
 	# footpaths / cycleways / steps / tracks: just a narrow strip
 	if lanes == 0:
+		if hw == "steps":
+			StreetObjects.build_steps(self, pts, arcs, maxf(w, 1.2))
+			if st == 1:
+				_add_deck(pts, dz, w, Y_FOOT, true)
+			return
 		if srf == 2 or hw == "track":
 			_ribbon_uv(ground["ground"], pts, norms, arcs, -w * 0.5, w * 0.5, Y_FOOT, ROAD_DIRT_COLOR, 8.0, 8.0, 0.0, dz)
 		else:

@@ -247,6 +247,8 @@ func apply_quality(shadows: bool, tree_range: float) -> void:
 			if child is MeshInstance3D and (child.name == "BuildingsHi" or child.name == "TerrainHi"):
 				(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows \
 					else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			elif child is OccluderInstance3D:
+				(child as OccluderInstance3D).visible = ChunkBuilder.occluders
 			elif child is MultiMeshInstance3D:
 				var mmi := child as MultiMeshInstance3D
 				mmi.visibility_range_end = tree_range

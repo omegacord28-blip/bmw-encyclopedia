@@ -29,7 +29,8 @@ No third-party game names, logos or assets.
 | 19 | **The look of the city**: ground levelled under every road (no earth sticking out of the asphalt), American houses (siding / brick, gable roofs, chimneys, doors, garages, drives, mown front lawns), 2 m concrete-slab sidewalks, real car shapes | done |
 | 20 | **Living streets**: people with real shapes (shoulders, head with hair and eyes, hands, shoes), four tree species, mailboxes / hydrants / bins / picket fences / family cars on driveways / utility poles with wires, brake lights | done |
 | 21 | **Pedestrians keep off the road**: they follow the pavement lines round corners, turn round on the same pavement, run away along the pavement; a carjacked driver runs for the nearest pavement | done |
-| 22 | **Radio and city sounds**: a car radio with three synthesised stations (rock, jazz, hip-hop; button / R, saved), footsteps, birds by day, crickets at night | **done (this commit)** |
+| 22 | **Radio and city sounds**: a car radio with three synthesised stations (rock, jazz, hip-hop; button / R, saved), footsteps, birds by day, crickets at night | done |
+| 23 | **Digital twin, foundation**: import system `tools/twin` (sources + licences, coordinate systems, LiDAR / City footprints / land cover readers), the OSM street objects (fences, walls, hedges, guard rails, lamps, signs, hydrants, benches, bumps, stairs, flags), cars drive under bridges (the DEM fill under decks is cut), test area TA-1 (500 x 500 m) with a map pack, occluders, a provenance count of what is real and what is reconstructed | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -90,6 +91,8 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+python3 tools/test_twin.py                   # coordinate systems, tile names, LiDAR (synthetic LAS), footprints, GeoTIFF, provenance
+godot --headless -s tests/smoke_stage23.gd   # OSM street objects, barriers block, bumps, stairs, TA-1: a car on the deck and one under it, occluders, LOD, map packs
 godot --headless -s tests/smoke_stage22.gd   # station files, Radio (loop, cycle, volume, off), footsteps, birds by day, crickets at night, the button / R / saved station
 godot --headless -s tests/smoke_stage21.gd   # 57 000 pedestrian samples off the asphalt, dead end, corners (both hands), running away, a carjacked driver
 godot --headless -s tests/smoke_stage20.gd   # person meshes, tree species, yard and street props, driveway cars, brake lights, pedestrians + player
@@ -488,6 +491,98 @@ crosses; every dead-end turn and corner of both hands tested stays at least 0.3 
 - Not done: radio news / talk, DJ voices, ads, radio in other people's cars, positional sound for parked radios,
   separate footstep sounds for grass / water, doors.
 
+## Digital twin: import system and test area TA-1 (stage 23)
+
+The goal is the most exact copy of the real Northeast Philadelphia that licensed, available data allows, and an honest
+account of what is **not** real. Nothing is invented without a mark: `tools/convert.py` counts, per chunk (`pv`) and map
+wide (`prov_*` in `meta.osmc`), what comes from a mapped value and what from a rule.
+
+**What the data really says (whole map, 41 950 buildings):** 79 % of the buildings have a mapped height (OSM `height`,
+which came from the City's footprints), 0.5 % a height from `building:levels`, **20.6 % a guessed 7 m**; the roof shape is
+mapped for only 5 % (the game picks one by the kind of building), 77 % of all buildings are dressed as houses (doors,
+garages, porches, lawns) by rule; of 128 000 trees **218 are mapped** (the rest are scattered in mapped woods and parks, or decoration);
+**82 % of the road pieces have a class-default width** (OSM has `width` on 56 ways, `lanes` on 1 155).
+
+### Sources (`tools/twin/sources.json`, licences, hosts)
+
+| source | use | licence | commercial | reachable from the build machine |
+|---|---|---|---|---|
+| OpenStreetMap PBF | roads, buildings, barriers, objects, trees | ODbL (attribution; **share-alike for the derived database**) | yes, with obligations | local file |
+| USGS 3DEP 1 m DEM | terrain | public domain | yes | yes (`prd-tnm.s3.amazonaws.com`) |
+| USGS 3DEP LiDAR LAZ (PA_17County_D24) | heights, roofs, trees, bridge decks | public domain | yes | **no** (`rockyweb.usgs.gov` is blocked; the S3 bucket holds only the index) |
+| City footprints (OpenDataPhilly / ArcGIS) | height attributes | City of Philadelphia License, "Public Use; Free" | **verify the terms** | no |
+| Philadelphia Building 3D Models (PASDA 2008/2010/2015) | building models | not read | **verify** | no (format unknown) |
+| Aerial photography 2022 / 2023, Land Cover 2018 (PASDA) | lawns, parking, trees | City of Philadelphia License | **verify** | no |
+
+Hosts the environment does not allow were not reachable, so **no City / LiDAR file has been downloaded or used**: those
+readers (`lidar.py`, `footprints.py`, `raster.py`) are tested on synthetic files only (`tools/test_twin.py`) and have never
+seen a real file. `python3 tools/twin.py check` shows the hosts, `plan` writes `docs/twin/ta1/manual_downloads.md` with
+the exact file names and the area in every coordinate system, `fetch` downloads the LiDAR tiles when `rockyweb.usgs.gov`
+is reachable, `build` derives the layers (`tools/twin/derive.py`) and builds the pack source, `pack` makes the `.pck`.
+`convert.py --twin source/twin/derived` then replaces the rule-based heights / roofs / trees by the measured ones
+(marked `hs` 3 = LiDAR, 4 = City footprint; trees source 3).
+
+### One coordinate system
+
+Everything meets in the game's local frame (x east, z south, equirectangular around 40.1315 N, -75.012 E - the frame
+`convert.py` and `dem_build.py` already use). `tools/twin/crs.py` converts WGS84, UTM 18N (EPSG:26918, USGS) and the City's
+Pennsylvania South State Plane in US feet (EPSG:2272) to lat/lon first and then to the local frame (never by adding an
+offset), and gives the USGS tile names. Tested against `dem_fetch.utm18` to 1 mm, round trips to 1 mm, and against the real
+tile names of the USGS listing. The map bounds are read from the PBF header (40.054..40.209 N, -75.058..-74.966 W; the
+nodes stretch a little beyond, 40.031..40.215 N, -75.118..-74.888 W).
+
+### The street objects of OSM (`StreetObjects`, converter lists `fe` / `ob`)
+
+Fences (chain-link with posts, rails and wires), walls, hedges, retaining walls, guard rails, jersey barriers and
+handrails block (collision) and are drawn by kind; street lamps, bollards, gates, benches, post boxes, bins, bike racks,
+fire hydrants, yield signs, traffic signs, bus stops, flag poles with a flag, picnic tables; **speed bumps / humps / tables /
+cushions** (raised, with collision); **stairs** (`highway=steps`: treads and risers following the ground). The mapped data
+is small (74 fence pieces, 91 hydrants, 41 benches, 38 bumps, 145 gates, 6 lamps ...): the street lamps along streets and the
+utility poles stay rule-based.
+
+### Bridges: over and under
+
+A bridge deck was always a separate solid with piers; what was missing was the road *under* it: the 1 m DEM is bare earth
+and is interpolated across a bridge, so a road under an overpass ran up a 5 m embankment to the deck (Woodhaven Road /
+Thornton Road: ground 28.5 m, deck 34 m, DEM 34 m under the deck). `convert.underpass_cuts` finds every ground road or
+path that passes under a deck with less than 4.6 m of clearance and cuts the ground in a corridor along it down to the
+road's own level (a line between the lowest ground 18 m outside the filled stretch on either side). 24 underpasses map
+wide; 23 places had no room (a low culvert, an approach road) and were left alone. Test: a car on the deck and one on the
+street drive through the same spot at the same time.
+
+### TA-1, the test area (500 x 500 m)
+
+Chunks (8,13) (9,13) (8,14) (9,14): local x 2000..2500, z 3250..3750, **Woodhaven Road / Thornton Road, Somerton, ZIP
+19116** (40.0978..40.1023 N, -74.9885..-74.9826 W; UTM 18N E 500 980..501 481, N 4 438 614..4 439 112; State Plane ft
+x 2 740 871..2 742 565, y 290 567..292 254). A motorway overpass, a stream, woods, rows of houses and apartments with a
+parking lot, 262 buildings. `docs/twin/ta1/report.md` lists what is real and what is reconstructed in it (82 % of the
+heights mapped, 16 % guessed, 0 trees mapped, 80 % of the road widths a class default).
+
+### Map packs (`MapPacks`, `tools/make_pack.gd`)
+
+The detail of an area lives in its own `.pck` (`packs/twin_ta1.pck`, 98 KB today): `manifest.osmc` (area, sources,
+licences, provenance) and the area's chunks, which replace those of the base map in `WorldData.load_chunk`. Packs are read
+from `user://packs/` (on Android `.../Android/data/com.example.phillysandbox/files/packs/`, so a bigger one can be put there
+by hand) and from the APK (`res://packs/`, copied to `user://packs/` first). **Rebuild the pack after every `convert.py`**
+(`twin.py build && twin.py pack`): the test fails when the shipped pack is out of date.
+
+### Streaming, LOD, instancing, occlusion
+
+Already in the game and now checked by tests: chunks are prepared on worker threads (3 jobs) and installed on the main
+thread within 4 ms per frame; terrain and buildings have two LODs switched at 320 m; trees and parked cars are
+`MultiMesh`es; at most 6 mesh draws per chunk. New: `OccluderInstance3D` per chunk with boxes for big, nearly rectangular
+buildings (inside the walls, below the roof; off on the low graphics preset).
+
+### Not done / honest limits
+
+- No LiDAR, City footprint, 3D model, aerial photo or land-cover file was available, so tree positions, building roofs,
+  road widths, lawns and parking are still rule-based reconstructions (see the numbers above), and the City's 3D models
+  were not examined at all (their format is unknown). The importers exist and are tested on synthetic data only.
+- Roads, sidewalks and curbs keep their generated widths (2 m sidewalk, 12 cm curb); the OSM `footway=sidewalk` ways
+  (1 244) are not used yet.
+- Terrain stays at 3.9 m cells; a 1 m lattice for TA-1 (the DEM has it) is the next step for the pack.
+- Power lines (573 pylons mapped) are not drawn.
+
 ## Physics notes
 
 - Collision per chunk: a `HeightMapShape3D` over the terrain lattice (surface 16 cm above the drawn ground, see
@@ -511,6 +606,6 @@ crosses; every dead-end turn and corner of both hands tested stays at least 0.3 
 - Driving values (power, grip, steering) are first guesses; tune in `scripts/actors/car.gd`.
 - No car-vs-pedestrian interaction; NPC cars have no right-of-way logic at unsignalised junctions.
 - Night: lit windows and lamps are fake (texture / emissive), only the player's headlights cast light.
-- Occlusion culling is enabled in project settings but no occluders are baked yet.
+- Occlusion culling uses boxes for big rectangular buildings only (stage 23); its effect on a phone is unmeasured.
 - Multipolygons: outer rings are joined end to end, holes (courtyards, islands) are ignored.
 - Cull mode is disabled on the city materials (OSM footprints have no guaranteed winding).

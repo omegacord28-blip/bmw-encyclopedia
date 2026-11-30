@@ -1,0 +1,116 @@
+{
+ "key": "ta1",
+ "name": "TA-1 Woodhaven Road / Thornton Road, Somerton (ZIP 19116)",
+ "why": "a motorway overpass (cars drive over and under), a stream, woods, rows of houses, apartments with a parking lot - about 260 buildings in 500 x 500 m",
+ "chunks": [
+  [
+   8,
+   13
+  ],
+  [
+   9,
+   13
+  ],
+  [
+   8,
+   14
+  ],
+  [
+   9,
+   14
+  ]
+ ],
+ "local_rect_m": {
+  "x0": 2000.0,
+  "z0": 3250.0,
+  "x1": 2500.0,
+  "z1": 3750.0,
+  "x_east": true,
+  "z_south": true
+ },
+ "size_m": [
+  500.0,
+  500.0
+ ],
+ "origin_latlon": [
+  40.1315,
+  -75.012
+ ],
+ "bbox_latlon_s_w_n_e": [
+  40.0978132,
+  -74.9885013,
+  40.1023048,
+  -74.9826267
+ ],
+ "bbox_utm18n_e0_n0_e1_n1": [
+  500980.06,
+  4438613.68,
+  501480.86,
+  4439112.29
+ ],
+ "bbox_pa_south_ft_x0_y0_x1_y1": [
+  2740871.0,
+  290567.0,
+  2742564.8,
+  292253.9
+ ],
+ "corners": {
+  "NW": {
+   "local_m": [
+    2000.0,
+    3250.0
+   ],
+   "lat": 40.1023048,
+   "lon": -74.9885013,
+   "utm18_e": 500980.06,
+   "utm18_n": 4439112.21,
+   "pa_south_ft_x": 2740871.0,
+   "pa_south_ft_y": 292202.4
+  },
+  "NE": {
+   "local_m": [
+    2500.0,
+    3250.0
+   ],
+   "lat": 40.1023048,
+   "lon": -74.9826267,
+   "utm18_e": 501480.77,
+   "utm18_n": 4439112.29,
+   "pa_south_ft_x": 2742513.5,
+   "pa_south_ft_y": 292253.9
+  },
+  "SE": {
+   "local_m": [
+    2500.0,
+    3750.0
+   ],
+   "lat": 40.0978132,
+   "lon": -74.9826267,
+   "utm18_e": 501480.86,
+   "utm18_n": 4438613.76,
+   "pa_south_ft_x": 2742564.8,
+   "pa_south_ft_y": 290618.5
+  },
+  "SW": {
+   "local_m": [
+    2000.0,
+    3750.0
+   ],
+   "lat": 40.0978132,
+   "lon": -74.9885013,
+   "utm18_e": 500980.12,
+   "utm18_n": 4438613.68,
+   "pa_south_ft_x": 2740922.1,
+   "pa_south_ft_y": 290567.0
+  }
+ },
+ "usgs_lpc_tiles": [
+  "USGS_LPC_PA_17County_D24_18TWK500438.laz",
+  "USGS_LPC_PA_17County_D24_18TWK500439.laz",
+  "USGS_LPC_PA_17County_D24_18TWK501438.laz",
+  "USGS_LPC_PA_17County_D24_18TWK501439.laz"
+ ],
+ "usgs_dem_tiles": [
+  "USGS_1M_18_x50y444_PA_17County_D24.tif"
+ ]
+}
