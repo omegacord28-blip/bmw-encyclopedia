@@ -10,6 +10,7 @@ signal weather_mode_changed(mode: int)
 signal time_skip(hours: float)
 signal time_set(hour: float)
 signal volume_changed(volume: float)
+signal new_game_requested
 signal closed
 
 const PAGES := ["Керування", "Графіка", "Погода і час", "Звук і інше"]
@@ -50,6 +51,8 @@ var _tilt_row := HBoxContainer.new()
 var _tilt_bar := TiltBar.new()
 var _grabber: ImageTexture
 var _syncing := false
+var _confirm_new := false
+var _new_game_btn: Button
 
 
 func _init() -> void:
@@ -87,7 +90,7 @@ static func _circle(r: int, col: Color) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-func _style_btn(b: Button, selected_look := false) -> void:
+static func style_button(b: Button, selected_look := false) -> void:
 	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
 		var sb := StyleBoxFlat.new()
 		sb.set_corner_radius_all(12)
@@ -109,15 +112,15 @@ func _style_btn(b: Button, selected_look := false) -> void:
 	b.custom_minimum_size = Vector2(0, 62)
 
 
-func _button(text: String) -> Button:
+static func make_button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
-	_style_btn(b)
+	style_button(b)
 	return b
 
 
-func _label(text: String, size := 26, col := Color.WHITE) -> Label:
+static func make_label(text: String, size := 26, col := Color.WHITE) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
@@ -133,7 +136,7 @@ func _segment(name: String, titles: Array, pick: Callable) -> HBoxContainer:
 	var group := ButtonGroup.new()
 	var buttons: Array[Button] = []
 	for i in titles.size():
-		var b := _button(String(titles[i]))
+		var b := make_button(String(titles[i]))
 		b.toggle_mode = true
 		b.button_group = group
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -155,7 +158,7 @@ func _select(name: String, index: int) -> void:
 func _slider_row(name: String, title: String, lo: float, hi: float, step: float, on_change: Callable) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
-	var t := _label(title)
+	var t := make_label(title)
 	t.custom_minimum_size = Vector2(290, 0)
 	row.add_child(t)
 	var s := HSlider.new()
@@ -181,7 +184,7 @@ func _slider_row(name: String, title: String, lo: float, hi: float, step: float,
 	s.add_theme_stylebox_override("grabber_area", fill)
 	s.add_theme_stylebox_override("grabber_area_highlight", fill)
 	row.add_child(s)
-	var v := _label("", 26)
+	var v := make_label("", 26)
 	v.custom_minimum_size = Vector2(90, 0)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(v)
@@ -196,7 +199,7 @@ func _slider_row(name: String, title: String, lo: float, hi: float, step: float,
 
 ## A big on / off button: the accent colour and the text say which.
 func _check(name: String, text: String, on_toggle: Callable) -> Button:
-	var c := _button(text)
+	var c := make_button(text)
 	c.toggle_mode = true
 	c.set_meta("title", text)
 	c.toggled.connect(func(on: bool) -> void:
@@ -226,12 +229,12 @@ func _build() -> void:
 	root.add_theme_constant_override("separation", 12)
 	_panel.add_child(root)
 	var head := HBoxContainer.new()
-	var title := _label("Налаштування", 38)
+	var title := make_label("Налаштування", 38)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	var close := _button("Закрити")
+	var close := make_button("Закрити")
 	close.custom_minimum_size = Vector2(220, 64)
-	close.add_theme_stylebox_override("normal", _flat(Color(0.75, 0.18, 0.18)))
+	close.add_theme_stylebox_override("normal", flat_style(Color(0.75, 0.18, 0.18)))
 	close.pressed.connect(close_screen)
 	head.add_child(close)
 	root.add_child(head)
@@ -249,7 +252,7 @@ func _build() -> void:
 	body.add_child(content)
 	var group := ButtonGroup.new()
 	for i in PAGES.size():
-		var tb := _button(String(PAGES[i]))
+		var tb := make_button(String(PAGES[i]))
 		tb.toggle_mode = true
 		tb.button_group = group
 		tb.custom_minimum_size = Vector2(0, 76)
@@ -262,7 +265,7 @@ func _build() -> void:
 	show_page(0)
 
 
-func _flat(col: Color) -> StyleBoxFlat:
+static func flat_style(col: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = col
 	sb.set_corner_radius_all(12)
@@ -273,7 +276,7 @@ func _flat(col: Color) -> StyleBoxFlat:
 
 func _build_controls() -> Control:
 	var p := _page()
-	p.add_child(_label("Кермо", 28, Color(0.7, 0.85, 1.0)))
+	p.add_child(make_label("Кермо", 28, Color(0.7, 0.85, 1.0)))
 	p.add_child(_segment("steer_mode", MODE_NAMES, func(i: int) -> void:
 		_store("steer_mode", i)
 		_update_help()))
@@ -284,7 +287,7 @@ func _build_controls() -> Control:
 	p.add_child(_mode_help)
 	var hand := HBoxContainer.new()
 	hand.add_theme_constant_override("separation", 14)
-	var ht := _label("Керування для")
+	var ht := make_label("Керування для")
 	ht.custom_minimum_size = Vector2(290, 0)
 	hand.add_child(ht)
 	var hs := _segment("left_hand", ["Правші", "Лівші"], func(i: int) -> void: _store("left_hand", i == 1))
@@ -295,7 +298,7 @@ func _build_controls() -> Control:
 	p.add_child(_slider_row("button_scale", "Розмір кнопок", 0.8, 1.4, 0.05, func(x: float) -> void: _store("button_scale", x)))
 	p.add_child(_slider_row("button_opacity", "Видимість кнопок", 0.4, 1.0, 0.05, func(x: float) -> void: _store("button_opacity", x)))
 	_tilt_row.add_theme_constant_override("separation", 14)
-	var cal := _button("Відкалібрувати")
+	var cal := make_button("Відкалібрувати")
 	cal.custom_minimum_size = Vector2(250, 62)
 	cal.pressed.connect(func() -> void:
 		if hud != null:
@@ -313,7 +316,7 @@ func _build_controls() -> Control:
 
 func _build_graphics() -> Control:
 	var p := _page()
-	p.add_child(_label("Якість графіки", 28, Color(0.7, 0.85, 1.0)))
+	p.add_child(make_label("Якість графіки", 28, Color(0.7, 0.85, 1.0)))
 	p.add_child(_segment("quality", QUALITY_NAMES, func(i: int) -> void:
 		quality_changed.emit(i, bool((_checks["auto_quality"] as Button).button_pressed))
 		_update_help()))
@@ -324,22 +327,22 @@ func _build_graphics() -> Control:
 	p.add_child(_quality_help)
 	p.add_child(_check("auto_quality", "Авто-зниження якості (< 27 к/с)", func(on: bool) -> void:
 		quality_changed.emit(_selected("quality"), on)))
-	p.add_child(_label("Автозниження ніколи не підвищує якість само: ви вибираєте рівень тут.", 20, Color(0.7, 0.75, 0.85)))
+	p.add_child(make_label("Автозниження ніколи не підвищує якість само: ви вибираєте рівень тут.", 20, Color(0.7, 0.75, 0.85)))
 	return p
 
 
 func _build_weather() -> Control:
 	var p := _page()
-	p.add_child(_label("Погода", 28, Color(0.7, 0.85, 1.0)))
+	p.add_child(make_label("Погода", 28, Color(0.7, 0.85, 1.0)))
 	p.add_child(_segment("weather_mode", WEATHER_NAMES, func(i: int) -> void:
 		SaveData.set_setting("weather_mode", i - 1)
 		weather_mode_changed.emit(i - 1)))
-	p.add_child(_label("«Авто» — погода змінюється сама кожні 2–4 хвилини. Інакше лишається обрана.", 20, Color(0.7, 0.75, 0.85)))
-	p.add_child(_label("Час доби", 28, Color(0.7, 0.85, 1.0)))
+	p.add_child(make_label("«Авто» — погода змінюється сама кожні 2–4 хвилини. Інакше лишається обрана.", 20, Color(0.7, 0.75, 0.85)))
+	p.add_child(make_label("Час доби", 28, Color(0.7, 0.85, 1.0)))
 	p.add_child(_segment("time_of_day", TIME_NAMES, func(i: int) -> void:
 		time_set.emit(float(TIME_HOURS[i]))
 		_select("time_of_day", -1)))
-	var skip := _button("Проспати 3 години")
+	var skip := make_button("Проспати 3 години")
 	skip.custom_minimum_size = Vector2(0, 62)
 	skip.pressed.connect(func() -> void: time_skip.emit(3.0))
 	p.add_child(skip)
@@ -351,13 +354,13 @@ func _build_other() -> Control:
 	p.add_child(_slider_row("volume", "Гучність", 0.0, 1.0, 0.05, func(x: float) -> void:
 		SaveData.set_setting("volume", x)
 		volume_changed.emit(x)))
-	var cr := _button("Автори та джерела даних")
+	var cr := make_button("Автори та джерела даних")
 	cr.pressed.connect(func() -> void:
 		close_screen()
 		if hud != null:
 			hud.show_credits())
 	p.add_child(cr)
-	var reset := _button("Скинути налаштування керування")
+	var reset := make_button("Скинути налаштування керування")
 	reset.pressed.connect(func() -> void:
 		for k in ["steer_mode", "left_hand", "sensitivity", "button_scale", "button_opacity", "tilt_invert", "tilt_neutral"]:
 			var spec: Variant = SaveData.SETTINGS[k]
@@ -366,7 +369,20 @@ func _build_other() -> Control:
 			hud.apply_settings()
 		sync_from_profile())
 	p.add_child(reset)
-	p.add_child(_label("Керування: Esc або кнопка «Назад» відкриває / закриває це меню.", 20, Color(0.7, 0.75, 0.85)))
+	var new_game := make_button("Нова гра (гроші, машина, позиція)")
+	new_game.add_theme_stylebox_override("normal", flat_style(Color(0.55, 0.2, 0.2)))
+	new_game.pressed.connect(func() -> void:
+		if not _confirm_new:
+			_confirm_new = true
+			new_game.text = "Ще раз: усе буде втрачено!"
+			return
+		_confirm_new = false
+		new_game.text = "Нова гра (гроші, машина, позиція)"
+		new_game_requested.emit()
+		close_screen())
+	_new_game_btn = new_game
+	p.add_child(new_game)
+	p.add_child(make_label("Прогрес (місце, машина, тюнінг, гроші) зберігається сам. Esc або «Назад» відкриває / закриває це меню.", 20, Color(0.7, 0.75, 0.85)))
 	return p
 
 
@@ -397,6 +413,9 @@ func _update_tilt_row() -> void:
 
 
 func show_page(i: int) -> void:
+	if _confirm_new and _new_game_btn != null:
+		_confirm_new = false
+		_new_game_btn.text = "Нова гра (гроші, машина, позиція)"
 	for k in _pages.size():
 		_pages[k].visible = k == i
 	for k in _tab_buttons.size():
@@ -479,7 +498,9 @@ func _notification(what: int) -> void:
 
 ## Back closes the map if it is open, otherwise toggles this screen.
 func _back() -> void:
-	if hud != null and hud.map.visible:
+	if hud != null and hud.shop.visible:
+		hud.shop.close_screen()
+	elif hud != null and hud.map.visible:
 		hud.map.close()
 	else:
 		toggle()

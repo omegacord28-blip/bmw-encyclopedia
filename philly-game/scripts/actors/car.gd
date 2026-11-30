@@ -13,6 +13,12 @@ const MAX_STEER := 0.5           # rad
 const MAX_HEALTH := 1000.0
 const BURN_TIME := 4.0
 
+## Tuning (bought at a repair shop): 0 engine, 1 tyres, 2 brakes, 3 body. Each has TUNE_MAX levels.
+const TUNE_NAMES := ["Двигун", "Шини", "Гальма", "Корпус"]
+const TUNE_EFFECTS := ["потужність +15 %, швидкість +6 %", "зчеплення з дорогою +12 %", "гальмування +20 %", "пошкодження −15 %"]
+const TUNE_MAX := 3
+const TUNE_COST := [250, 500, 900]        # price of level 1, 2, 3 of any upgrade
+
 ## Emitted when the car hits another body hard (relative speed in m/s).
 signal crashed(other: Node, speed: float)
 ## Any hard knock: `dv` = velocity change in one physics step (m/s). Used for driver injuries.
@@ -29,6 +35,7 @@ var steer_in := 0.0
 var driven := false
 var car_type := CarModel.SEDAN
 var color := Color.WHITE
+var tune: Array[int] = [0, 0, 0, 0]
 
 var _flip_time := 0.0
 var _wheels: Array[VehicleWheel3D] = []
@@ -170,10 +177,52 @@ func _make_particles(fire: bool, pos: Vector3) -> CPUParticles3D:
 	return p
 
 
+func set_tune(index: int, level: int) -> void:
+	tune[index] = clampi(level, 0, TUNE_MAX)
+
+
+func power_mult() -> float:
+	return 1.0 + 0.15 * tune[0]
+
+
+func top_speed() -> float:
+	return MAX_SPEED * (1.0 + 0.06 * tune[0])
+
+
+func grip_mult() -> float:
+	return 1.0 + 0.12 * tune[1]
+
+
+func brake_mult() -> float:
+	return 1.0 + 0.2 * tune[2]
+
+
+func damage_mult() -> float:
+	return 1.0 - 0.15 * tune[3]
+
+
+## What a save file keeps of this car (see `Car.from_record`).
+func record() -> Dictionary:
+	return {"t": car_type, "c": color.to_html(false), "h": health, "u": tune.duplicate()}
+
+
+static func from_record(d: Dictionary) -> Car:
+	var code := String(d.get("c", ""))
+	var col := Color.html(code) if Color.html_is_valid(code) else CarModel.PALETTE[0]
+	var car := Car.new(clampi(int(d.get("t", CarModel.SEDAN)), 0, CarModel.TYPE_NAMES.size() - 1), col)
+	var u: Array = d.get("u", [])
+	for i in mini(u.size(), car.tune.size()):
+		car.set_tune(i, int(u[i]))
+	car.health = clampf(float(d.get("h", MAX_HEALTH)), 1.0, MAX_HEALTH)
+	car._update_fx()
+	return car
+
+
 ## Body damage in health points. 0 -> on fire -> explodes after BURN_TIME.
 func take_damage(amount: float) -> void:
 	if wrecked or amount <= 0.0:
 		return
+	amount *= damage_mult()
 	health = maxf(health - amount, 0.0)
 	_update_fx()
 	if health <= 0.0 and not burning:
@@ -265,10 +314,11 @@ func heading() -> float:
 
 
 func _physics_process(delta: float) -> void:
-	if absf(_wheel_grip - grip_scale) > 0.002:       # wet road: the tyres slip earlier
-		_wheel_grip = grip_scale
+	var grip_now := grip_scale * grip_mult()
+	if absf(_wheel_grip - grip_now) > 0.002:         # wet road: the tyres slip earlier; tyre tuning grips more
+		_wheel_grip = grip_now
 		for w in _wheels:
-			w.wheel_friction_slip = 4.0 * grip_scale
+			w.wheel_friction_slip = 4.0 * grip_now
 	var fwd := forward_speed()
 	var eng := 0.0
 	var brk := 0.0
@@ -294,15 +344,15 @@ func _physics_process(delta: float) -> void:
 			elif fwd > -MAX_REVERSE:
 				eng = -REVERSE_POWER * brake_in * _power_scale * hp
 		elif throttle > 0.05:
-			if fwd < MAX_SPEED:
-				eng = ENGINE_POWER * throttle * _power_scale * hp
+			if fwd < top_speed():
+				eng = ENGINE_POWER * throttle * _power_scale * hp * power_mult()
 		else:
 			brk = 1.5   # engine braking
 	else:
 		brk = 20.0 if linear_velocity.length() < 3.0 else 2.0   # parked: handbrake
 	_prev_vel = linear_velocity
 	engine_force = -eng   # VehicleBody3D drives toward +Z for positive force; our nose is -Z
-	brake = brk * _power_scale * pow(grip_scale, 1.6)       # wet road: the brakes bite less
+	brake = brk * _power_scale * pow(grip_scale, 1.6) * brake_mult()       # wet road: the brakes bite less
 	steering = move_toward(steering, steer_target, 3.0 * delta)
 
 	# Flip recovery: turned over for 2.5 s -> set upright.

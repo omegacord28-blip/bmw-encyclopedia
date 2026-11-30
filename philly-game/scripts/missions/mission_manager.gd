@@ -433,6 +433,15 @@ func fail_active(message: String) -> void:
 		_finish(false, 0, message)
 
 
+## New game: no mission, no money, no race record.
+func reset_progress() -> void:
+	fail_active("Нова гра")
+	money = 0
+	best_race = 0.0
+	money_changed.emit(0)
+	SaveData.write(0, 0.0)
+
+
 ## Takes up to `amount` dollars (fines). Returns what was actually taken.
 func charge(amount: int) -> int:
 	var taken := mini(amount, money)

@@ -7,6 +7,7 @@ signal interact_pressed
 signal camera_pressed
 signal map_pressed
 signal menu_pressed
+signal tune_pressed
 
 ## Steering modes (setting "steer_mode").
 enum { STEER_STICK, STEER_ARROWS, STEER_WHEEL, STEER_TILT }
@@ -22,10 +23,12 @@ var tilt_bar := TiltBar.new()
 var gas_btn := TouchButton.new("ГАЗ", 78.0, Color(0.3, 0.95, 0.4))
 var brake_btn := TouchButton.new("ГАЛЬМО", 62.0, Color(1.0, 0.3, 0.25))
 var interact_btn := TouchButton.new("Сісти", 62.0, Color(1.0, 0.85, 0.2))
+var tune_btn := TouchButton.new("Тюнінг", 54.0, Color(0.25, 0.85, 1.0))
 var cam_btn := TouchButton.new("Камера", 46.0, Color(0.75, 0.88, 1.0))
 var map_btn := TouchButton.new("Карта", 46.0, Color(0.75, 0.88, 1.0))
 var menu_btn := TouchButton.new("Меню", 46.0, Color(1.0, 1.0, 1.0))
 var settings := SettingsScreen.new()
+var shop := ShopScreen.new()
 var map := MapScreen.new()
 
 # settings (see SaveData.SETTINGS); apply_settings() reads them
@@ -58,6 +61,7 @@ var _big_time := 0.0
 var _credits := Credits.new()
 var _in_car := false
 var _can_interact := false
+var _can_tune := false
 var _jack := false
 var _arrow := 0.0                 # eased value of the two arrow buttons
 var _tilt := 0.0                  # filtered tilt steering
@@ -68,9 +72,9 @@ func _ready() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_flash)
 	process_mode = Node.PROCESS_MODE_ALWAYS       # the map screen runs while the game is paused
-	for c: Control in [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, cam_btn, map_btn,
+	for c: Control in [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, tune_btn, cam_btn, map_btn,
 			menu_btn, _attrib, minimap, stars, bars, _clock, _mission, _money, _navigation, _toast, _big, _info, _street, _notice,
-			_speed, _credits, map, settings]:
+			_speed, _credits, map, settings, shop]:
 		add_child(c)
 	settings.hud = self
 	_style(_info, 22, 6)
@@ -96,6 +100,7 @@ func _ready() -> void:
 	interact_btn.tapped.connect(func() -> void: interact_pressed.emit())
 	cam_btn.tapped.connect(func() -> void: camera_pressed.emit())
 	menu_btn.tapped.connect(func() -> void: menu_pressed.emit())
+	tune_btn.tapped.connect(func() -> void: tune_pressed.emit())
 	_attrib.text = "© учасники OpenStreetMap · ліцензія ODbL · висоти: USGS 3DEP"
 	_style(_attrib, 15, 4)
 	_attrib.modulate = Color(1, 1, 1, 0.75)
@@ -134,11 +139,11 @@ func apply_settings() -> void:
 			c.call("set_scale_factor", minf(button_scale, 1.15) if c == wheel else button_scale)
 		c.modulate.a = button_opacity
 	_layout()
-	set_context(_in_car, _can_interact, _jack)
+	set_context(_in_car, _can_interact, _jack, _can_tune)
 
 
 func _touch_controls() -> Array[Control]:
-	return [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, cam_btn, map_btn, menu_btn]
+	return [move_stick, look_stick, wheel, left_btn, right_btn, tilt_bar, gas_btn, brake_btn, interact_btn, tune_btn, cam_btn, map_btn, menu_btn]
 
 
 ## x of a point `x` px from the left edge; with left-hand mode it is mirrored to the right edge.
@@ -175,6 +180,7 @@ func layout_for(s: Vector2) -> void:
 			minf(left_btn.position.y, tilt_bar.position.y))
 		stack_x = move_stick.position.x + move_stick.size.x * 0.5
 	_place(interact_btn, Vector2(stack_x, stack_top - 16.0 - interact_btn.radius))
+	_place(tune_btn, Vector2(stack_x - interact_btn.radius - 14.0 - tune_btn.radius, stack_top - 16.0 - interact_btn.radius))
 	# top right: camera, map, menu
 	var tr := menu_btn.radius
 	var ty := 62.0 + tr
@@ -186,6 +192,9 @@ func layout_for(s: Vector2) -> void:
 	settings.position = Vector2.ZERO
 	settings.size = s
 	settings.layout()
+	shop.position = Vector2.ZERO
+	shop.size = s
+	shop.layout()
 	_attrib.position = Vector2(s.x * 0.5 - 150, s.y - 26)
 	minimap.position = Vector2(14, 104)
 	_clock.position = Vector2(s.x * 0.5 - 40, 56)
@@ -212,10 +221,11 @@ func layout_for(s: Vector2) -> void:
 
 
 ## Shows the controls that make sense right now. In a car only the chosen steering control is shown.
-func set_context(in_car: bool, can_interact: bool, jack := false) -> void:
+func set_context(in_car: bool, can_interact: bool, jack := false, can_tune := false) -> void:
 	_in_car = in_car
 	_can_interact = can_interact
 	_jack = jack
+	_can_tune = can_tune and in_car
 	look_stick.visible = not in_car
 	move_stick.visible = not in_car or steer_mode == STEER_STICK
 	wheel.visible = in_car and steer_mode == STEER_WHEEL
@@ -226,6 +236,7 @@ func set_context(in_car: bool, can_interact: bool, jack := false) -> void:
 	brake_btn.visible = in_car
 	_speed.visible = in_car
 	interact_btn.visible = can_interact
+	tune_btn.visible = _can_tune
 	interact_btn.set_label("Вийти" if in_car else ("Викрасти" if jack else "Сісти"))
 
 

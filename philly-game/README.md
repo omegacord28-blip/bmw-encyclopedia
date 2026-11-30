@@ -24,7 +24,8 @@ No third-party game names, logos or assets.
 | 14 | **Real terrain**: USGS 3DEP 1 m elevation (hills, valleys, slopes), everything draped on it, bridges / tunnels / lake beds, terrain chunks with LOD and heightmap collision | done |
 | 15 | **Parked cars you can take** (15 000 in lots) and **weather**: clear / cloudy / rain / fog, wet roads, rain sound, grip and traffic react | done |
 | 16 | **Wanted level 2.0**: police helicopter with a searchlight (4+ stars, blocked by tunnels / bridges / buildings), roadblocks ahead of a fleeing driver (3+ stars) | done |
-| 17 | **Settings and controls**: settings screen (graphics, weather, time, sound), four steering modes (joystick / arrows / wheel / tilt), left-handed layout, button size and opacity, clearly visible buttons | **done (this commit)** |
+| 17 | **Settings and controls**: settings screen (graphics, weather, time, sound), four steering modes (joystick / arrows / wheel / tilt), left-handed layout, button size and opacity, clearly visible buttons | done |
+| 18 | **Your game, your car**: the game continues where you left off (position, car, damage, time), tuning shop at the repair shops (engine / tyres / brakes / body, 3 levels), new game | **done (this commit)** |
 
 ## Data pipeline (Python 3, stdlib only)
 
@@ -85,6 +86,7 @@ godot --headless -s tests/smoke_stage3.gd     # 3 min of simulated traffic: ligh
 godot --headless -s tests/smoke_stage4.gd     # pedestrians on sidewalks, minimap labels, day/night
 godot --headless -s tests/smoke_stage5.gd     # delivery, race, timeouts, persistence
 godot --headless -s tests/smoke_game.gd      # whole game: every script compiles, Main boots, spawn, HUD layout, walk, drive, sound, route, missions
+godot --headless -s tests/smoke_stage18.gd   # tuning numbers and physics, shop prices, saved game: autosave, restore (in a car and on foot), damaged saves, new game
 godot --headless -s tests/smoke_stage17.gd   # settings screen + saved profile, four steering modes, left-handed layout, no overlapping buttons, graphics / weather / time / volume from the menu
 godot --headless -s tests/smoke_stage16.gd   # helicopter (flies in, circles, sight blocked in the tunnel, leaves), roadblocks (ahead, solid, removed)
 godot --headless -s tests/smoke_stage15.gd   # take a parked car (box off, stays gone after reload, crime only near police), weather states, wet grip / braking
@@ -363,6 +365,26 @@ agrees to 0.1 mm). World y = real elevation, so nothing stands at y = 0 any more
 - Not done / unverified: the tilt direction has been checked only against the documented accelerometer sign
   (Android reports minus gravity) - there is no phone here, so use *Інвертувати* if it feels backwards;
   the sensitivity slider scales the touch controls only (the keyboard always gives full lock); no key rebinding.
+
+## Your game, your car (stage 18)
+
+- **The game continues where you left off** (`SaveData.save_game` / `Main._autosave` / `Main._restore_game`): the profile
+  (`user://save.json`, key `game`) keeps your position and heading, whether you were in the car, the time of day and
+  the car you drive: type, colour, damage and tuning, and where it stands (it can be parked away from you).
+  It is written every 10 s, when you open the menu, when you get in or out of a car, and when the app goes to the
+  background or closes (`NOTIFICATION_APPLICATION_PAUSED`, `..._FOCUS_OUT`, `WM_CLOSE_REQUEST`). Nothing is written
+  while you are dead, drowning, in a wreck / burning car or with no ground under you. At the start the saved car replaces the
+  spawn car and you stand where you were ("Гру продовжено"). A damaged record (missing parts, text for numbers,
+  infinite values, a place outside the map or with no ground) is ignored and you start at the usual spot. Wanted level,
+  missions and other cars are not saved. Headless runs do not save unless a test turns `SaveData.game_enabled` on.
+- **Нова гра** (menu -> *Звук і інше*, two taps): money, race record, mission, saved game, car (a plain sedan again) and
+  tuning start from zero; settings stay.
+- **Tuning** (`Car.tune`, bought at any repair shop: stop inside its ring in a car and press *Тюнінг*, or U): four upgrades with
+  3 levels each, price of level 1 / 2 / 3 = $250 / $500 / $900 (all four fully = $6 600; a mission pays $150-800).
+  Engine: +15 % power and +6 % top speed per level. Tyres: +12 % grip per level (also on wet roads). Brakes: +20 %
+  braking per level. Body: -15 % damage per level. Tuning belongs to the car: take another car and it is plain, the tuned one
+  stays where you left it. The shop (`ShopScreen`) pauses the game; Esc / back closes it.
+- Not done: other paint colours or looks in the shop, buying cars, a garage that keeps several cars, nitro.
 
 ## Physics notes
 

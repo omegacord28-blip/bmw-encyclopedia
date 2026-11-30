@@ -4,6 +4,8 @@ extends RefCounted
 
 static var path := "user://save.json"
 static var _data := {}
+## The game position is saved only where this is true (not in headless test runs, unless a test asks for it).
+static var game_enabled := DisplayServer.get_name() != "headless"
 
 
 ## Settings screen values and their limits (key -> [default, min, max]; bools and ints have no limits).
@@ -41,6 +43,8 @@ static func load_data() -> Dictionary:
 			for k: String in SETTINGS:
 				if parsed.has(k):
 					_data[k] = _clean(k, parsed[k])
+			if parsed.get("game") is Dictionary:
+				_data["game"] = parsed["game"]
 	return _data.duplicate()
 
 
@@ -69,6 +73,58 @@ static func set_setting(key: String, value: Variant) -> void:
 	if _data.is_empty():
 		load_data()
 	_data[key] = _clean(key, value)
+	_save()
+
+
+## The saved game position: {x, y, z, yaw, in_car, hours, car: {x, y, z, yaw, t, c, h, u}} or {} when there is none
+## (or it is damaged: every number must be finite and the car record complete).
+static func load_game() -> Dictionary:
+	if _data.is_empty():
+		load_data()
+	var g: Variant = _data.get("game")
+	if not (g is Dictionary) or not _valid_game(g):
+		return {}
+	return (g as Dictionary).duplicate(true)
+
+
+static func _valid_game(g: Dictionary) -> bool:
+	for k in ["x", "y", "z", "yaw", "hours"]:
+		if not _finite(g.get(k)):
+			return false
+	var c: Variant = g.get("car")
+	if not (c is Dictionary):
+		return false
+	for k in ["x", "y", "z", "yaw", "t", "h"]:
+		if not _finite((c as Dictionary).get(k)):
+			return false
+	return (c as Dictionary).get("c") is String and (c as Dictionary).get("u") is Array
+
+
+static func _finite(v: Variant) -> bool:
+	return (v is float or v is int) and is_finite(float(v))
+
+
+static func save_game(g: Dictionary) -> void:
+	if _data.is_empty():
+		load_data()
+	_data["game"] = g
+	_save()
+
+
+static func clear_game() -> void:
+	if _data.is_empty():
+		load_data()
+	_data.erase("game")
+	_save()
+
+
+## New game: money, best race and the saved game go; settings (controls, graphics, volume ...) stay.
+static func reset_progress() -> void:
+	if _data.is_empty():
+		load_data()
+	_data["money"] = 0
+	_data["best_race"] = 0.0
+	_data.erase("game")
 	_save()
 
 

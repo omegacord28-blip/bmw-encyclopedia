@@ -9,6 +9,7 @@ const JACK_DISTANCE := 5.0
 const JACK_MAX_SPEED := 7.0   # m/s: you can pull a driver out of a slow-moving car
 const MAX_EXIT_SPEED := 8.0   # m/s
 const MAX_PARKED := 4
+const AUTOSAVE_EVERY := 10.0   # seconds
 
 var _state := State.ON_FOOT
 var _cam: ChaseCamera
@@ -47,6 +48,7 @@ var _hud_timer := 0.0
 var _spawn_car := Transform3D.IDENTITY
 var _meta: Dictionary = {}
 var _last_car_pos := Vector3.ZERO
+var _save_timer := AUTOSAVE_EVERY
 
 
 func _ready() -> void:
@@ -171,10 +173,16 @@ func _ready() -> void:
 	_hud.settings.quality_changed.connect(_quality.set_level)
 	_find_spawn()
 	_reset_actors()
+	if _restore_game():
+		_hud.toast("Гру продовжено", 2.5)
 	_loader.load_around_now(1)          # the first frame already shows the surroundings
 	_hud.set_notice("")
 	_hud.interact_pressed.connect(_on_interact)
 	_hud.camera_pressed.connect(_cam.cycle_mode)
+	_hud.tune_pressed.connect(_open_shop)
+	_hud.shop.buy_requested.connect(_buy_tune)
+	_hud.settings.new_game_requested.connect(_new_game)
+	_hud.menu_pressed.connect(_autosave)
 
 
 ## Puts the car on a straight stretch of a main road close to the map centre.
@@ -216,6 +224,140 @@ func _reset_actors() -> void:
 	_loader.ensure_loaded_at(_spawn_car.origin)
 	_cam.set_context(true)
 	_cam.yaw = _spawn_car.basis.get_euler().y
+
+
+# ------------------------------------------------------------------ saved game
+## What the profile keeps: where you are, the car you drive (type, colour, damage, tuning) and the time of day.
+func _game_record() -> Dictionary:
+	var a: Node3D = _player if _state == State.ON_FOOT else _car
+	var cp := _car.global_position
+	var rec := _car.record()
+	rec["x"] = cp.x
+	rec["y"] = cp.y
+	rec["z"] = cp.z
+	rec["yaw"] = _car.heading()
+	return {"x": a.global_position.x, "y": a.global_position.y, "z": a.global_position.z,
+		"yaw": _car.heading() if _state == State.IN_CAR else _cam.yaw,
+		"in_car": _state == State.IN_CAR, "hours": _daynight.hours, "car": rec}
+
+
+## Writes the game position to the profile. Not while dead, drowning, in a wreck or with no ground under you.
+func _autosave() -> void:
+	if not SaveData.game_enabled or _player == null or _car == null or not is_instance_valid(_car) or _loader == null:
+		return
+	if _player.health <= 0.0 or _drowning or _car.wrecked or _car.burning or _car.flooded:
+		return
+	var a: Node3D = _player if _state == State.ON_FOOT else _car
+	if not _loader.has_ground(a.global_position) or _below_ground(a.global_position, 3.0) or _below_ground(_car.global_position, 3.0):
+		return
+	SaveData.save_game(_game_record())
+
+
+## A sane height for a saved position: the saved one if it is near the ground, else the ground itself.
+func _saved_y(p: Vector3) -> float:
+	var gy := Terrain.height(p.x, p.z)
+	return p.y if (p.y > gy - 0.6 and p.y < gy + 40.0) else gy + 0.6
+
+
+## Puts you back where the profile says (same car, same place, same time). False = nothing usable saved,
+## the normal start stays.
+func _restore_game() -> bool:
+	if not SaveData.game_enabled:
+		return false
+	var g := SaveData.load_game()
+	if g.is_empty():
+		return false
+	var cd: Dictionary = g["car"]
+	var cpos := Vector3(float(cd["x"]), float(cd["y"]), float(cd["z"]))
+	var ppos := Vector3(float(g["x"]), float(g["y"]), float(g["z"]))
+	for p: Vector3 in [cpos, ppos]:
+		if not _loader.in_world(_loader.chunk_of(p)):
+			return false
+	_loader.ensure_loaded_at(cpos)
+	_loader.ensure_loaded_at(ppos)
+	for p: Vector3 in [cpos, ppos]:
+		if not _loader.has_ground(p):
+			return false
+	var car := Car.from_record(cd)
+	car.transform = Transform3D(Basis(Vector3.UP, float(cd["yaw"])), Vector3(cpos.x, _saved_y(cpos) + 0.15, cpos.z))
+	_replace_car(car)
+	_state = State.ON_FOOT
+	_player.set_active(true)
+	_player.global_position = Vector3(ppos.x, _saved_y(ppos) + 0.3, ppos.z)
+	_player.velocity = Vector3.ZERO
+	_loader.target = _player
+	_cam.set_context(true)
+	_cam.yaw = float(g["yaw"])
+	if bool(g["in_car"]):
+		_enter(car)
+	_daynight.set_hour(float(g["hours"]))
+	_last_place = _services.place_at(Vector2(ppos.x, ppos.z), bool(g["in_car"])) if _services != null else -1
+	return true
+
+
+## The current car goes away and `car` (already placed) takes its place.
+func _replace_car(car: Car) -> void:
+	var old := _car
+	if old != null and is_instance_valid(old):
+		_cars.erase(old)
+		old.queue_free()
+	add_child(car)
+	car.reset_motion()
+	_register_car(car)
+	_set_current_car(car)
+
+
+## Settings -> Нова гра: money, record, mission, car, tuning and position all start again.
+func _new_game() -> void:
+	if _player == null:
+		return
+	SaveData.reset_progress()
+	if _mission != null:
+		_mission.reset_progress()
+	if _police != null:
+		_police.clear()
+	var fresh := Car.new(CarModel.SEDAN, CarModel.PALETTE[0])
+	fresh.transform = _spawn_car
+	_replace_car(fresh)
+	_player.heal(Player.MAX_HEALTH)
+	_reset_actors()
+	_daynight.set_hour(10.0)
+	_last_place = -2
+	_hud.toast("Нова гра", 2.5)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_autosave()
+
+
+# ------------------------------------------------------------------ tuning shop
+## In a car, almost stopped, inside the zone of a repair shop.
+func _can_tune() -> bool:
+	return _state == State.IN_CAR and _services != null and not _car.wrecked and not _car.burning \
+		and _car.linear_velocity.length() < 4.0 \
+		and _services.place_at(Vector2(_car.global_position.x, _car.global_position.z), true) >= 0
+
+
+func _open_shop() -> void:
+	if _player == null or _mission == null or not _can_tune() or _hud.settings.visible or _hud.map.visible:
+		return
+	_hud.shop.open_screen(_car, _mission.money)
+
+
+func _buy_tune(index: int) -> void:
+	var level := _car.tune[index]
+	if level >= Car.TUNE_MAX:
+		return
+	var cost: int = Car.TUNE_COST[level]
+	if _mission.money < cost:
+		_hud.shop.message("Не вистачає грошей: потрібно $%d" % cost)
+		return
+	_mission.charge(cost)
+	_car.set_tune(index, level + 1)
+	_hud.shop.refresh(_car, _mission.money)
+	_hud.shop.message("%s: рівень %d. Дякуємо!" % [Car.TUNE_NAMES[index], level + 1])
+	_autosave()
 
 
 # ------------------------------------------------------------------ cars
@@ -321,6 +463,7 @@ func _on_interact() -> void:
 		_player.set_active(true)
 		_loader.target = _player
 		_cam.set_context(true)
+	_autosave()
 
 
 func _enter(car: Car) -> void:
@@ -615,6 +758,12 @@ func _process(delta: float) -> void:
 		_hud.stars.set_state(_police.stars, _police.escaping())
 	if Input.is_action_just_pressed("time_skip"):
 		_daynight.advance(3.0)
+	if Input.is_action_just_pressed("tune"):
+		_open_shop()
+	_save_timer -= delta
+	if _save_timer <= 0.0:
+		_save_timer = AUTOSAVE_EVERY
+		_autosave()
 	_map_timer -= delta
 	if _map_timer <= 0.0:
 		_map_timer = 0.066
@@ -640,7 +789,7 @@ func _process(delta: float) -> void:
 	_hud.bars.set_values(_player.health / Player.MAX_HEALTH, _car.health / Car.MAX_HEALTH if _state == State.IN_CAR else -1.0)
 	_hud.set_context(_state == State.IN_CAR,
 		(_state == State.ON_FOOT and target != null) or (_state == State.IN_CAR and can_exit),
-		target is NpcCar)
+		target is NpcCar, _can_tune())
 	var npc_n := _traffic.npc_count() if _traffic != null else 0
 	_hud.update_info("%d FPS  |  машин %d  |  x %.0f z %.0f  |  висота %.0f м" % [
 		Engine.get_frames_per_second(), npc_n, active.global_position.x, active.global_position.z, active.global_position.y],
@@ -795,7 +944,7 @@ func _apply_volume(v: float) -> void:
 func _setup_inputs() -> void:
 	var keys := {
 		"move_forward": KEY_W, "move_back": KEY_S, "move_left": KEY_A, "move_right": KEY_D,
-		"interact": KEY_F, "cam_next": KEY_C, "time_skip": KEY_T, "map": KEY_M,
+		"interact": KEY_F, "cam_next": KEY_C, "time_skip": KEY_T, "map": KEY_M, "tune": KEY_U,
 	}
 	for action: String in keys:
 		if not InputMap.has_action(action):

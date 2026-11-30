@@ -189,8 +189,8 @@ func _init() -> void:
 					SaveData.set_setting("left_hand", hand)
 					hud.apply_settings()
 					hud.layout_for(size)
-					for ctx in [[false, false], [false, true], [true, false], [true, true]]:
-						hud.set_context(ctx[0], ctx[1])
+					for ctx in [[false, false, false], [false, true, false], [true, false, false], [true, true, false], [true, true, true]]:
+						hud.set_context(ctx[0], ctx[1], false, ctx[2])
 						var ctrls := _visible_controls(hud)
 						tested += 1
 						for c in ctrls:
