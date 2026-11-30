@@ -267,11 +267,20 @@ func _terrain_color(h: float, nrm: Vector3, x: float, z: float) -> Color:
 	var rd := road_dist_at(x, z)
 	if rd < 5.0:
 		c = c.lerp(Color(0.56, 0.44, 0.29).lerp(Color(0.62, 0.5, 0.33), n), 1.0 - smoothstep(2.6, 5.0, rd))
+	c.a = (1.0 - smoothstep(2.4, 4.8, rd)) if h > 0.5 else 0.0
 	return c
 
 func _build_terrain() -> void:
 	terrain_mat = ShaderMaterial.new()
-	terrain_mat.shader = load("res://shaders/terrain.gdshader")
+	var tsh: Shader = load("res://shaders/terrain.gdshader")
+	if Game.quality == 0:
+		var low := Shader.new()
+		low.code = tsh.code.replace("// QUALITY_DEFINES", "#define LOW_Q")
+		tsh = low
+	terrain_mat.shader = tsh
+	for k in ["sand", "grass", "forest", "rock", "road"]:
+		terrain_mat.set_shader_parameter(k + "_alb", load("res://textures/terrain/%s_albedo.jpg" % k))
+		terrain_mat.set_shader_parameter(k + "_nrm", load("res://textures/terrain/%s_normal.jpg" % k))
 	var dt := _noise_tex(0.02, false, 5)
 	dt.width = 512
 	dt.height = 512
@@ -316,7 +325,10 @@ func _build_terrain() -> void:
 					var z := -HALF + j * STEP
 					verts.append(Vector3(x, h, z))
 					norms.append(nrm)
-					cols.append(_terrain_color(h, nrm, x, z))
+					var tc := _terrain_color(h, nrm, x, z)
+					if tc.a > 0.999 and road_dist_at(x, z) > 4.8:
+						tc.a = 0.0
+					cols.append(tc)
 					var tg := Vector3(1, 0, 0) - nrm * nrm.x
 					tg = tg.normalized()
 					tans.append_array(PackedFloat32Array([tg.x, tg.y, tg.z, 1.0]))
