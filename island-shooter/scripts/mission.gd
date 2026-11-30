@@ -149,6 +149,7 @@ func _on_event(id: String) -> void:
 			main.structures.director._pending = 5.0
 			main.structures.director._cd = 0.0
 		hud.message("Найманці контратакують! Тікайте!", 4.0)
+		get_tree().create_timer(14.0).timeout.connect(spawn_heli)
 
 func set_flag_captured() -> void:
 	var f: MeshInstance3D = main.structures.flag_mesh
@@ -325,6 +326,7 @@ func _spawn_wave(n: int) -> void:
 			e.force_alert(Game.poi["village"] if p == null else p.global_position)
 			wave.append(e)
 	if n == 3:
+		spawn_heli()
 		var pj := PatrolJeep.new()
 		main.add_child(pj)
 		pj.global_position = spawns[0] + Vector3(0, 1.2, 0)
@@ -402,3 +404,13 @@ func _physics_process(delta: float) -> void:
 		_between = false
 		_spawn_wave(stage)
 		save_game("wave%d" % stage)
+
+func spawn_heli() -> void:
+	if finished or not is_inside_tree():
+		return
+	var p := Game.player as Player
+	var base := p.global_position if p else Vector3.ZERO
+	var h := Helicopter.new()
+	main.add_child(h)
+	var ang := randf() * TAU
+	h.global_position = base + Vector3(cos(ang) * 280.0, 70.0, sin(ang) * 280.0)

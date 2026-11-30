@@ -12,6 +12,9 @@ const DEFS := {
 	"shotgun": {"name": "Дробовик «Бурелом»", "kind": "gun", "mag": 6, "start_reserve": 24, "max_reserve": 48,
 		"dmg": 11.0, "rate": 0.85, "auto": false, "spread": 5.5, "spread_ads": 4.2, "pellets": 9,
 		"kick": 4.0, "reload": 2.4, "range": 50.0, "ads_fov": 65.0, "noise": 95.0, "pickup_ammo": 12},
+	"rpg": {"name": "РПГ «Грім»", "kind": "launcher", "mag": 1, "start_reserve": 3, "max_reserve": 6,
+		"dmg": 170.0, "rate": 1.0, "auto": false, "spread": 1.0, "spread_ads": 0.2, "pellets": 1,
+		"kick": 6.0, "reload": 2.8, "range": 300.0, "ads_fov": 50.0, "noise": 110.0, "pickup_ammo": 2},
 	"mg": {"name": "Кулемет", "kind": "gun", "mag": 100, "start_reserve": 0, "max_reserve": 0,
 		"dmg": 10.0, "rate": 0.09, "auto": true, "spread": 3.0, "spread_ads": 1.0, "pellets": 1,
 		"kick": 1.0, "reload": 4.0, "range": 200.0, "ads_fov": 55.0, "noise": 100.0, "pickup_ammo": 0},
@@ -95,6 +98,14 @@ static func build_model(id: String) -> Node3D:
 			_vb(root, Vector3(0, -0.02, 0.2), Vector3(0.05, 0.1, 0.3), wood)
 			_vb(root, Vector3(0.0, -0.08, -0.35), Vector3(0.07, 0.06, 0.1), skin)
 			muzzle.position = Vector3(0, 0.02, -0.76)
+		"rpg":
+			_vc(root, Vector3(0, 0.02, -0.25), 0.055, 1.0, olive)
+			_vc(root, Vector3(0, 0.02, -0.83), 0.075, 0.2, Color(0.35, 0.38, 0.3))
+			_vb(root, Vector3(0, -0.1, -0.15), Vector3(0.05, 0.14, 0.06), metal)
+			_vb(root, Vector3(0, -0.1, -0.45), Vector3(0.05, 0.12, 0.05), metal)
+			_vb(root, Vector3(0.07, 0.09, -0.35), Vector3(0.02, 0.05, 0.12), metal)
+			_vb(root, Vector3(0.0, -0.08, -0.5), Vector3(0.07, 0.06, 0.1), skin)
+			muzzle.position = Vector3(0, 0.02, -0.95)
 		"mg":
 			_vb(root, Vector3(0, 0, -0.3), Vector3(0.09, 0.12, 0.7), metal)
 			_vb(root, Vector3(0, 0.02, -0.95), Vector3(0.045, 0.045, 0.7), steel)

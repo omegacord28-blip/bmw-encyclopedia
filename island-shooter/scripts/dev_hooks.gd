@@ -18,6 +18,31 @@ func _process(_d: float) -> void:
 	if OS.get_environment("ISLAND_VTEST") != "":
 		_veh(player, world)
 		return
+	if OS.get_environment("ISLAND_HTEST") != "":
+		var hs := get_tree().get_nodes_in_group("enemy_boats").filter(func(n): return n is Helicopter)
+		if _f == 5:
+			player.global_position = Vector3(300, 0, 0)
+			player.global_position = Vector3(40, (m.world as IslandWorld).get_height(40, 300) + 1.0, 300)
+			_hold = player.global_position
+			m.mission.spawn_heli()
+			player.weapons.give_weapon("rpg", 6)
+		if _hold != Vector3.ZERO:
+			player.global_position = _hold
+			player.velocity = Vector3.ZERO
+		var h: Helicopter = hs[0] if not hs.is_empty() else null
+		if _f % 120 == 0:
+			print("HTEST t=", _f / 60, "s heli=", "none" if h == null else "d=%d hp=%d shots=%d losfail=%d y=%d" % [int(h.global_position.distance_to(player.global_position)), int(h.hp), h.shots, h.los_fail, int(h.global_position.y - player.global_position.y)], " player_hp=", int(player.health), " ach=", Game.ach.has("heli"))
+		if h and _f >= 900 and _f % 90 == 0 and player.weapons.cooldown <= 0.0 and player.weapons.reload_left <= 0.0:
+			# aim at the helicopter (lead a little) and fire a rocket
+			var tgt := h.global_position + h.velocity * (h.global_position.distance_to(player.global_position) / 70.0)
+			var to := tgt - player.cam.global_position
+			player.rotation.y = atan2(-to.x, -to.z)
+			player.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+			player.head.rotation.x = player.pitch
+			player.weapons._shoot()
+		if _f == 2400:
+			get_tree().quit()
+		return
 	if OS.get_environment("ISLAND_M3LIVE") != "":
 		var mi: Mission = m.mission
 		if mi._prep > 1.0 and mi.stage == 0:
@@ -186,6 +211,13 @@ func _process(_d: float) -> void:
 		player.velocity = Vector3.ZERO
 	if OS.get_environment("ISLAND_DRIVE") != "":
 		Ctl.touch_move = Vector2(0.15, 1)
+	if OS.get_environment("ISLAND_HELI") != "" and _f > 1:
+		for hh in get_tree().get_nodes_in_group("enemy_boats"):
+			if hh is Helicopter:
+				var to: Vector3 = hh.global_position - player.cam.global_position
+				player.rotation.y = atan2(-to.x, -to.z) + 0.12
+				player.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+				player.head.rotation.x = player.pitch
 	if _f == 1:
 		var pos := OS.get_environment("ISLAND_POS")
 		if pos != "":
@@ -199,6 +231,11 @@ func _process(_d: float) -> void:
 		if tod != "":
 			world.tod = float(tod)
 			Game.day_night = false
+		if OS.get_environment("ISLAND_HELI") != "":
+			var hh := Helicopter.new()
+			m.add_child(hh)
+			hh.global_position = player.global_position + Vector3(0, 30, -45)
+			player.weapons.give_weapon("rpg", 4)
 		if OS.get_environment("ISLAND_RAIN") != "":
 			var wt: Weather = m.get_node("Weather")
 			wt.rain = 1.0

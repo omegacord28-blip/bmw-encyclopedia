@@ -62,6 +62,22 @@ func play(sound: String, pos: Variant = null, vol_db: float = 0.0) -> void:
 		p2.pitch_scale = _rng.randf_range(0.96, 1.04)
 		p2.play()
 
+func stream(sound: String) -> AudioStream:
+	return _streams.get(sound)
+
+func _heli_loop() -> AudioStreamWAV:
+	# 1 s loop, 14 blade "chops" per second over low rumbling noise
+	var n := LOW_RATE
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var f := 0.0
+	for i in n:
+		var t := float(i) / LOW_RATE
+		f += (_noise() - f) * 0.12
+		var chop := pow(absf(sin(PI * 14.0 * t)), 8.0)
+		out[i] = f * (0.35 + 1.4 * chop) * 1.6 + sin(TAU * 42.0 * t) * 0.12
+	return _wav(out, true, LOW_RATE)
+
 func engine(which: String, speed01: float, throttle: float) -> void:
 	var p: AudioStreamPlayer = _eng.get(which)
 	if p == null:
@@ -318,6 +334,8 @@ func _build_streams() -> void:
 	_streams["surf"] = _loop_noise(6.0, 0.07, 6.0, 0.25, 1.5, 0.35)
 	_streams["wind"] = _loop_noise(5.0, 0.03, 5.0, 0.4, 1.1)
 	_streams["rain"] = _loop_noise(4.0, 0.45, 4.0, 0.85, 0.55, 0.7)
+	_streams["heli"] = _heli_loop()
+	_streams["rocket"] = _sweep_noise(0.9, 0.5, 0.08, 0.9, 0.2)
 	_streams["eng_boat"] = _engine(60.0, 30, 1.2)
 	_streams["eng_jeep"] = _engine(40.0, 20, 0.8)
 	# optional overrides from res://audio/

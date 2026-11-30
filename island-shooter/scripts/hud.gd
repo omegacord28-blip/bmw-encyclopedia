@@ -218,7 +218,7 @@ func _draw_status(p: Player, ws: WeaponSystem, sz: Vector2) -> void:
 		var sel: bool = i == inf["cur"]
 		canvas.draw_rect(Rect2(bx, 108, 46, 22), Color(1, 0.9, 0.3, 0.45) if sel else Color(0, 0, 0, 0.4))
 		if slots[i] != "":
-			var short: String = {"knife": "НІЖ", "pistol": "ПІСТ", "rifle": "АВТ", "shotgun": "ДРОБ", "sniper": "СНАЙ"}.get(slots[i], "?")
+			var short: String = {"knife": "НІЖ", "pistol": "ПІСТ", "rifle": "АВТ", "shotgun": "ДРОБ", "sniper": "СНАЙ", "rpg": "РПГ"}.get(slots[i], "?")
 			_txt(Vector2(bx, 125), short, 12, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 46)
 
 func _draw_minimap(p: Player) -> void:

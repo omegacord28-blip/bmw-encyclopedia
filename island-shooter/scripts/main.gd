@@ -89,7 +89,7 @@ func _ready() -> void:
 	if save.is_empty():
 		_tutorial()
 	Game.alarm.connect(_on_alarm_hint)
-	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "" or OS.get_environment("ISLAND_M2TEST") != "" or OS.get_environment("ISLAND_M3TEST") != "" or OS.get_environment("ISLAND_M3LIVE") != "":
+	if OS.get_environment("ISLAND_SHOT") != "" or OS.get_environment("ISLAND_AITEST") != "" or OS.get_environment("ISLAND_VTEST") != "" or OS.get_environment("ISLAND_MTEST") != "" or OS.get_environment("ISLAND_WTEST") != "" or OS.get_environment("ISLAND_TTEST") != "" or OS.get_environment("ISLAND_STEST") != "" or OS.get_environment("ISLAND_NTEST") != "" or OS.get_environment("ISLAND_PTEST") != "" or OS.get_environment("ISLAND_JTEST") != "" or OS.get_environment("ISLAND_M2TEST") != "" or OS.get_environment("ISLAND_M3TEST") != "" or OS.get_environment("ISLAND_M3LIVE") != "" or OS.get_environment("ISLAND_HTEST") != "":
 		var dev := DevHooks.new()
 		dev.m = self
 		add_child(dev)
@@ -101,6 +101,7 @@ func _start_mission3() -> void:
 	player.global_position = v + Vector3(4, 1.0, 8)
 	player.weapons.give_weapon("rifle", 150)
 	player.weapons.give_weapon("shotgun", 24)
+	Pickup.spawn(v + Vector3(6, 0, 2), "weapon", "rpg", 4, "m3_rpg")
 	player.weapons.add_grenades(3)
 	player.armor = 50.0
 	world.tod = 18.2
@@ -224,6 +225,7 @@ func _spawn_pickups() -> void:
 		var key: String = mod_spots[mod]
 		var mc: Vector3 = Game.poi["village"] if key == "village" else Vector3(world.sites[key]["x"], world.sites[key]["h"], world.sites[key]["z"])
 		Pickup.spawn(mc + Vector3(0, 0, -6), "mod", mod, 1, "mod_" + mod)
+	Pickup.spawn(Game.poi["terminal"] + Vector3(2.5, 0, 1.5), "weapon", "rpg", 4, "rpg_base")
 	var base_c: Vector3 = Game.poi["base"]
 	Pickup.spawn(base_c + Vector3(-2, 0, -4), "armor", "", 50, "sup_arm_base")
 	Pickup.spawn(base_c + Vector3(2, 0, -4), "health", "", 50, "sup_h_base")

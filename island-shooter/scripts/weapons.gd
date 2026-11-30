@@ -296,6 +296,9 @@ func _shoot() -> void:
 		return
 	a["mag"] -= 1
 	cooldown = d["rate"]
+	if d["kind"] == "launcher":
+		_launch(d)
+		return
 	var from := cam.global_position
 	var fwd := -cam.global_transform.basis.z
 	var deg := spread_degrees()
@@ -458,3 +461,22 @@ func _eject_casing() -> void:
 		mi.global_position = at + vel * t + Vector3(0, -6.0, 0) * t * t
 		mi.rotation = spin * t, 0.0, 0.6, 0.6)
 	tw.tween_callback(mi.queue_free)
+
+func _launch(d: Dictionary) -> void:
+	var r := Rocket.new()
+	r.exclude = [player.get_rid()]
+	Game.main.add_child(r)
+	var fwd := _spread_dir(-cam.global_transform.basis.z, spread_degrees())
+	r.global_position = (_muzzle.global_position if _muzzle else cam.global_position) + fwd * 0.3
+	r.velocity = fwd * 70.0
+	_flash_t = 0.08
+	_kick = 2.5
+	var k := deg_to_rad(d["kick"])
+	player.pitch += k
+	recoil_acc += k
+	player.shake(0.12)
+	Game.noise.emit(player.global_position, d["noise"], "shot")
+	Sfx.play("rocket")
+	var a: Dictionary = ammo[current_id()]
+	if a["mag"] == 0 and a["reserve"] > 0:
+		start_reload()
